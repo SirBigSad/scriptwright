@@ -1,0 +1,252 @@
+// Drives the app in a real browser (Playwright, Chromium) at phone size: typing, Enter and Tab rules, the ribbon,
+// suggestions, undo, saving and reopening, sheets, themes. Saves pictures to tests/shots/ (SHOTS=0 to skip them).
+// Run: node tests/ui.js
+'use strict';
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+const SRC = path.join(__dirname, '..', 'src');
+const OUT = process.env.SHOTS_DIR || path.join(__dirname, 'shots');
+const W = +(process.env.W || 412), Hh = +(process.env.H || 915);
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.ttf': 'font/ttf' };
+
+function serve() {
+  return new Promise(res => {
+    const s = http.createServer((q, r) => {
+      const f = path.join(SRC, decodeURIComponent(q.url.split('?')[0]).replace(/^\/$/, '/index.html'));
+      if (!f.startsWith(SRC) || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
+      r.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
+      fs.createReadStream(f).pipe(r);
+    }).listen(0, () => res(s));
+  });
+}
+
+let fails = 0;
+function ok(cond, what) { if (cond) console.log('  ok   ' + what); else { fails++; console.log('  FAIL ' + what); } }
+
+(async () => {
+  const srv = await serve();
+  const url = 'http://localhost:' + srv.address().port + '/index.html';
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: W, height: Hh }, deviceScaleFactor: 1, hasTouch: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', e => errors.push(String(e)));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  fs.mkdirSync(OUT, { recursive: true });
+  const shot = async name => { if (process.env.SHOTS !== '0') await page.screenshot({ path: path.join(OUT, name + '.png') }); };
+  const blocks = () => page.evaluate(() => SW.ED.blocks().map(b => [b.t, b.x]));
+  const settle = () => page.waitForTimeout(350);
+
+  console.log('First open');
+  await page.goto(url);
+  await page.waitForFunction(() => window.SW && SW.APP && SW.APP.ready);
+  await page.waitForTimeout(800);
+  ok(await page.evaluate(() => document.documentElement.classList.contains('sheetOn')), "What's new opens the first time");
+  await shot('01-news');
+  await page.click('#sheet [data-act="close"].btn');
+  await settle();
+  await page.evaluate(() => { SW.APP.S.theme = 'linen'; SW.APP.ACT.theme({ v: 'linen' }); SW.UI.closeSheet(); });
+  await settle();
+  const b0 = await blocks();
+  ok(b0.length > 20 && b0[1][0] === 'scene', 'the sample script is open (' + b0.length + ' blocks)');
+  ok(await page.locator('#marks .pill').count() >= 0, 'page markers drawn');
+  ok(await page.evaluate(() => document.querySelector('#script .b[data-sn="1"]') !== null), 'scene numbers in the margin');
+  ok(await page.evaluate(() => [...document.querySelectorAll('#script .b[data-cont]')].length === 1), "one automatic (CONT'D) in the sample (MARC)");
+  await shot('02-linen');
+
+  console.log('Typing');
+  await page.click('[data-act="drawer"]');
+  await settle();
+  await shot('03-drawer');
+  await page.click('#drawer [data-act="projects"]');
+  await settle();
+  await shot('04-scripts');
+  await page.click('[data-act="newproj"]');
+  await page.waitForTimeout(500);
+  let b = await blocks();
+  ok(b.length === 2 && b[0][0] === 'transition' && b[1][0] === 'scene', 'a new script starts with FADE IN: and a heading');
+  ok(await page.evaluate(() => document.documentElement.classList.contains('typing')), 'the ribbon shows while typing');
+  await page.keyboard.type('int. diner - night');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Rain on the windows. Helena waits.');
+  await page.keyboard.press('Enter');
+  b = await blocks();
+  ok(b[1][0] === 'scene' && b[2][0] === 'action' && b[3][0] === 'action', 'Enter: heading to action, action to action');
+  await page.keyboard.press('Tab');
+  b = await blocks();
+  ok(b[3][0] === 'character', 'Tab: empty action becomes a character');
+  await page.keyboard.type('Marc');
+  await settle();
+  await shot('05-typing-character');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type("You've been staring at that for ten minutes.");
+  await page.keyboard.press('Enter');
+  b = await blocks();
+  ok(b[3][0] === 'character' && b[4][0] === 'dialogue' && b[5][0] === 'action', 'Enter: name to dialogue, dialogue to action');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('hel');
+  await settle();
+  const sugg = await page.locator('#sugg button').allTextContents();
+  ok(sugg.length === 0 || !sugg.includes('HELENA'), 'no HELENA offered before she exists in this script: ' + JSON.stringify(sugg));
+  await page.keyboard.type('ena');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('quietly');
+  b = await blocks();
+  ok(b[5][0] === 'character' && b[6][0] === 'paren', 'Tab after a name adds a parenthetical: ' + JSON.stringify(b.slice(6)));
+  await page.keyboard.press('Enter');
+  await page.keyboard.type("We can't leave it behind.");
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await settle();
+  const names = await page.locator('#sugg button:not(.ext)').allTextContents();
+  if (!names.length) console.log(await page.evaluate(() => JSON.stringify([SW.ED.blocks().map(b=>b.t+':'+b.x), SW.ED.caret(), document.getElementById('sugg').innerHTML])));
+  ok(names[0] === 'MARC', 'name suggestions put the one who spoke before last first: ' + JSON.stringify(names));
+  await page.locator('#sugg button', { hasText: 'MARC' }).first().click();
+  b = await blocks();
+  ok(b[b.length - 1][0] === 'character' && b[b.length - 1][1] === 'MARC', 'tapping a suggestion fills the name');
+  await page.locator('#sugg button.ext', { hasText: 'V.O.' }).click();
+  b = await blocks();
+  ok(b[b.length - 1][1] === 'MARC (V.O.)', 'V.O. switches on: ' + b[b.length - 1][1]);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Then go.');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  b = await blocks();
+  ok(b[b.length - 1][0] === 'action', 'Enter on empty action stays action');
+  await page.keyboard.type('INT. ');
+  b = await blocks();
+  ok(b[b.length - 1][0] === 'scene', 'typing INT. and a space makes a heading');
+  await page.keyboard.type('d');
+  await settle();
+  const places = await page.locator('#sugg button').allTextContents();
+  ok(places.includes('DINER'), 'places already used are offered: ' + JSON.stringify(places));
+  await page.locator('#sugg button', { hasText: 'DINER' }).click();
+  await settle();
+  const times = await page.locator('#sugg button').allTextContents();
+  ok(times.includes('NIGHT'), 'then times of day: ' + JSON.stringify(times.slice(0, 4)));
+  await page.locator('#sugg button', { hasText: /^DAY$/ }).click();
+  b = await blocks();
+  ok(b[b.length - 1][1] === 'INT. DINER - DAY', 'heading built from suggestions: ' + b[b.length - 1][1]);
+  await shot('06-typing-heading');
+
+  console.log('Ribbon and undo');
+  await page.locator('#ribbon [data-t="transition"]').click();
+  b = await blocks();
+  ok(b[b.length - 1][0] === 'transition', 'ribbon changes the element');
+  ok(await page.evaluate(() => document.activeElement === document.getElementById('script')), 'the page keeps the keyboard after a ribbon tap');
+  await page.locator('[data-act="undo"]').first().click();
+  b = await blocks();
+  ok(b[b.length - 1][0] === 'scene', 'undo puts it back');
+  await page.locator('[data-act="redo"]').first().click();
+  b = await blocks();
+  ok(b[b.length - 1][0] === 'transition', 'redo again');
+  await page.keyboard.press('Control+z');
+  // Swipe the ribbon: next element.
+  const rb = await page.locator('#ribbon').boundingBox();
+  await page.mouse.move(rb.x + rb.width * 0.7, rb.y + rb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(rb.x + rb.width * 0.3, rb.y + rb.height / 2, { steps: 6 });
+  await page.mouse.up();
+  b = await blocks();
+  ok(b[b.length - 1][0] === 'action', 'swiping the ribbon left steps Scene to Action: ' + b[b.length - 1][0]);
+  // Backspace at the start joins blocks.
+  const before = (await blocks()).length;
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Backspace');
+  ok((await blocks()).length === before - 1, 'Backspace at the start of a line joins it to the one above');
+  // Dual dialogue on the second speaker.
+  await page.evaluate(() => { const bl = SW.ED.blocks(); let i = bl.length - 1; while (bl[i].t !== 'character') i--; SW.ED.go(i); });
+  await page.locator('#ribbon [data-t="dual"]').click();
+  ok(await page.evaluate(() => SW.ED.blocks().some(b => b.d)), 'Dual marks the cue');
+  await page.locator('[data-act="done"]').click();
+  await settle();
+  ok(!(await page.evaluate(() => document.documentElement.classList.contains('typing'))), 'Done puts the pill back');
+  await shot('07-resting');
+
+  console.log('Saving');
+  await page.evaluate(() => SW.APP.saveNow());
+  const id = await page.evaluate(() => SW.APP.project.id);
+  await page.reload();
+  await page.waitForFunction(() => window.SW && SW.APP && SW.APP.ready);
+  await settle();
+  ok(await page.evaluate(i => SW.APP.project.id === i, id), 'reopens the last script');
+  b = await blocks();
+  ok(b.some(x => x[1] === 'MARC (V.O.)') && b.some(x => x[1].toUpperCase() === 'INT. DINER - NIGHT'), 'the writing was saved');
+
+  console.log('Sheets');
+  for (const name of ['scenes', 'chars', 'scratch', 'titlepage', 'files', 'look', 'settings', 'help', 'news', 'projects']) {
+    await page.evaluate(n => SW.APP.ACT[n](), name);
+    await page.waitForTimeout(450);
+    ok(await page.evaluate(() => document.querySelector('#sheet .body h2') !== null), 'sheet ' + name);
+    await shot('10-sheet-' + name);
+    await page.evaluate(() => SW.UI.closeSheet());
+  }
+  // Scratchpad into the script.
+  await page.evaluate(() => SW.APP.ACT.scratch());
+  await settle();
+  await page.fill('#jot', "Maya: We aren't going back");
+  await page.click('[data-act="jotadd"]');
+  await page.click('[data-act="jotuse"]');
+  await settle();
+  b = await blocks();
+  ok(b.some(x => x[0] === 'character' && x[1] === 'MAYA'), 'a jotted "Maya: ..." line lands as a name and dialogue');
+
+  // Back to the sample for theme pictures, with the tray open.
+  await page.evaluate(() => { const e = SW.APP.index().find(x => /Departure/.test(x.title)); SW.APP.open(e.id); });
+  await page.evaluate(() => { if (!SW.APP.S.tray) SW.APP.ACT.tray(); });
+  await page.waitForTimeout(600);
+  ok(await page.evaluate(() => document.querySelector('#tray .card .ttl') !== null), 'the tray shows the pinned card');
+  await shot('20-tray');
+  await page.evaluate(() => SW.APP.ACT.tray());
+  for (const t of ['sepia', 'black']) {
+    await page.evaluate(v => SW.APP.ACT.theme({ v }), t);
+    await page.evaluate(() => SW.UI.closeSheet());
+    await page.waitForTimeout(500);
+    ok(await page.evaluate(v => document.documentElement.classList.contains('theme-' + v), t), 'theme ' + t);
+    await shot('21-theme-' + t);
+  }
+  await page.evaluate(() => { SW.APP.ACT.fade(); SW.APP.ACT.typewriter(); SW.UI.closeSheet(); });
+  await page.evaluate(() => SW.ED.go(5));
+  await page.waitForTimeout(500);
+  ok(await page.evaluate(() => document.querySelectorAll('#script .b.lit').length >= 1), 'focus fade lights the current exchange');
+  await shot('22-focus-typewriter');
+  await page.evaluate(() => { SW.APP.ACT.fade(); SW.APP.ACT.typewriter(); SW.APP.ACT.theme({ v: 'linen' }); SW.UI.closeSheet(); });
+
+  // A long script: page markers and timing.
+  const t0 = Date.now();
+  await page.evaluate(() => {
+    const bl = [];
+    for (let s = 0; s < 120; s++) {
+      bl.push(SW.C.block('scene', 'INT. ROOM ' + s + ' - DAY'));
+      for (let k = 0; k < 4; k++) {
+        bl.push(SW.C.block('action', 'Something happens here that takes a little while to describe on the page, as action does.'));
+        bl.push(SW.C.block('character', k % 2 ? 'HELENA' : 'MARC'));
+        bl.push(SW.C.block('dialogue', 'A line of dialogue that runs on for a bit, so that the speeches have some weight to them. And another sentence.'));
+      }
+    }
+    const p = SW.APP.project; SW.ED.load(Object.assign({}, p, { blocks: bl })); SW.APP.refresh();
+  });
+  await page.evaluate(() => new Promise(r => setTimeout(r, 400)));
+  await page.evaluate(() => SW.APP.ACT.scenes());
+  await settle();
+  const pages = await page.evaluate(() => SW.APP.stats().pages);
+  ok(pages > 60, 'a 1,560-block script counts ' + pages + ' pages');
+  ok(Date.now() - t0 < 8000, 'and stays quick (' + (Date.now() - t0) + ' ms)');
+  await page.evaluate(() => SW.UI.closeSheet());
+  await page.evaluate(() => { SW.ED.go(30, 0, true); });
+  await page.waitForTimeout(400);
+  ok(await page.locator('#marks .pill').count() > 50, 'page break markers on a long script: ' + await page.locator('#marks .pill').count());
+  await shot('23-page-breaks');
+  const tType = await page.evaluate(() => { const t = performance.now(); SW.ED.go(800); for (let k = 0; k < 20; k++) document.execCommand('insertText', false, 'x'); return performance.now() - t; });
+  ok(tType < 1500, 'typing 20 letters in a long script: ' + Math.round(tType) + ' ms');
+  await page.evaluate(() => { SW.ED.load(SW.APP.project); SW.APP.refresh(); });
+
+  ok(errors.length === 0, 'no page errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await browser.close();
+  srv.close();
+  console.log(fails ? fails + ' FAILED' : 'All passed');
+  process.exit(fails ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(1); });

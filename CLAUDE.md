@@ -1,0 +1,64 @@
+# Scriptwright
+
+A personal screenwriting app for Android (built for the Galaxy S26 Ultra), from the owner's design spec "Scriptwright — Galaxy S26 Ultra Screenwriting Studio Design Specification". Calm editorial look, no accounts, no tracking, no internet. Owner: SirBigSad.
+
+## How the owner works
+
+- They use a phone, not a computer. Explain things in plain words. No jargon without a one-line explanation.
+- Pushing to `main` is the release. GitHub Actions builds the APK and posts it under Releases as `Scriptwright.apk` ("Scriptwright build N"). If you work on a branch, the app does not update until it is merged to `main`.
+- After a push, confirm the Actions run finished and say so. Say plainly what was and was not tested. Nothing has been tried on a real phone yet.
+- They like depth. When asked for ideas, give a list they can pick from, then build everything they pick.
+
+## The plan (stages agreed with the owner)
+
+1. **Writing** (done, What's new id `stage1`): the page, every element, Enter/Tab rules, the pill and the ribbon with swipe-to-cycle, suggestions, auto (CONT'D), page-break markers, three themes plus time of day, focus fade, typewriter mode, scenes, characters and the reference tray, scratchpad (and the "Quick capture" icon shortcut), title page, Fountain in and out, backups.
+2. **Pages and export**: true page preview, PDF export (Courier Prime 12 pt, (MORE)/(CONT'D) from `C.paginate`), Final Draft .fdx in and out, dual dialogue side by side on the page.
+3. **Structure**: scene cards with edge ribbons, beat board, outline, story map, templates (Save the Cat, Story Circle, 3-Act, Half-Hour), shot lists.
+4. **S Pen**: ink margin notes and redlines, the doodle strip, handwriting to script, hover previews.
+5. **Production**: revision colours and asterisks, locked scenes and A-pages, takes and snapshots, voice typing, table read with voices, the scene stopwatch, analytics.
+6. **Showrunner**: episodes, plotlines, character web, continuity and callback tracker, encrypted backups.
+
+Told to the owner as not possible as written: writing on the screen while it is off (only Samsung's own app can; we have the Quick capture shortcut), S Pen Air Actions (Samsung closed it to other apps; map the pen button instead), and "everything Final Draft 13 has".
+
+## Layout
+
+Plain JavaScript in an Android WebView. No npm, no build step for the web part. Every file attaches to one global, `SW`:
+
+```js
+(function (SW) { ... })(typeof window !== 'undefined' ? (window.SW = window.SW || {}) : (global.SW = global.SW || {}));
+```
+
+| File | What it holds |
+| --- | --- |
+| `src/core.js` | `SW.C`, pure (runs in node): element types and rules (`ENTER`, `EMPTY_ENTER`, `tab`, `cycle`), names (`name`, `exts`), headings, `scenes`, suggestions, auto (CONT'D) `contd`, the page layout `paginate` (54 lines on Letter, 58 on A4; heading and cue never end a page; speeches split at sentence ends with (MORE) and NAME (CONT'D)), `eighths`, `stats`, `fromJot`, `tidy` (repairs any project) |
+| `src/fountain.js` | `SW.F.parse` / `SW.F.write`: Fountain with title page, sections, synopses, notes, boneyard (kept as notes), forced elements, dual carets |
+| `src/sample.js` | The sample script opened the first time |
+| `src/store.js` | `SW.store`: `Native.get/put/del/list` (files/data/*.json with a .bak each) or localStorage `scriptwright.*` in a browser. Names: `settings`, `index`, `errors`, `p-<id>` |
+| `src/editor.js` | `SW.ED`: one contenteditable `#script` with a `<div class="b" data-t data-id>` per block. Block objects are never changed in place (undo keeps references). Enter, Tab, Backspace/Delete at an edge, paste and undo are handled here; the browser handles typing inside a block and `sync()` reads the page back (and repairs it) |
+| `src/ui.js` | `SW.UI`: icons, toast, the sheet and drawer, and every sheet's HTML (scenes, scripts, characters, tray cards, scratchpad, title page, files, look, settings, what's new, help) |
+| `src/app.js` | `SW.APP`: settings `S`, scripts on disk (`index`, autosave 700 ms after a change and on leaving), decorating the page (scene numbers, (CONT'D), page-break pills drawn in `#marks` beside the text, never inside it), the caret (indicators, ribbon, suggestions, focus fade, typewriter), the `ACT` map of every `data-act` button, swipes, back, files |
+| `src/news.js` | `SW.NEWS`: "What's new" card and the Releases text (`node src/news.js`). New `id` and items every release; end with what was tried on a phone |
+| `src/style.css` | Themes `theme-linen` (#FAF7F0 / #1E1B18), `theme-sepia` (#F4ECD8 / #2C2218), `theme-black` (#000 / #E4DFD7, dividers #1F1F1F); terracotta, sage, slate accents; Courier Prime for the script, Inter for the rest (both in `src/fonts/`, OFL) |
+| `android/` | `MainActivity.java` (WebView at `https://scriptwright.local`, the `Native` bridge: `get`, `put`, `del`, `list`, `saveFile(name, mime, text)`, `openFile`, `takeFile`, `takeFileName`, `takeOpen`, `share`, `haptic`, `bars(hex, light)`), manifest (no internet permission; "Open with" for text files; the Quick capture shortcut in `res/xml/shortcuts.xml`), icons |
+| `.github/workflows/build.yml` | Checks, builds and releases on every push to `main`; the browser test runs beside it as a warning only |
+
+Buttons: every tappable thing has `data-act="name"` and goes through `ACT[name](data)` in app.js. Buttons with `data-keep` never take focus from the page, so the keyboard stays up.
+
+## Rules that must hold
+
+1. **Never lose writing.** Saves go through a temporary file and keep the previous version as `.bak`. A new project field goes through `C.tidy` with a default, so old saves keep opening.
+2. **Nothing leaves the phone** unless the writer exports or shares. No internet permission, no analytics.
+3. **Keep the help true.** If a screen, label or feature changes, update `UI.help` in ui.js.
+4. **Wording:** plain, short, concrete. Never "click"; it is a phone.
+
+## Checks before every push
+
+```
+for f in src/*.js; do node --check "$f"; done
+node tests/core.js                  # page rules, Fountain round trip, repairs
+NODE_PATH=$(npm root -g) node tests/ui.js                       # Playwright at 412x915: typing, Enter/Tab, ribbon, undo, saving, sheets, pictures in tests/shots/
+NODE_PATH=$(npm root -g) W=360 H=640 SHOTS_DIR=tests/shots-small node tests/ui.js
+NODE_PATH=$(npm root -g) W=915 H=412 SHOTS_DIR=tests/shots-wide node tests/ui.js    # landscape / DeX: the scenes pane
+```
+
+Look at the pictures after a change. The keystore `android/release.p12` is the owner's shared Orbit key, committed on purpose so every build installs over the last; never replace it.
