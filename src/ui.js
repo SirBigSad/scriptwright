@@ -49,7 +49,11 @@
     lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
     clock: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 1h4',
     chart: 'M4 20V10M10 20V4M16 20v-7M2 20h20',
-    layers: 'M12 3 3 8l9 5 9-5zM3 13l9 5 9-5'
+    layers: 'M12 3 3 8l9 5 9-5zM3 13l9 5 9-5',
+    tv: 'M3 7h18v13H3zM8 3l4 4 4-4',
+    web: 'M10 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M3 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 18a2 2 0 1 0 4 0a2 2 0 1 0-4 0M11 6.8 6 16.3M13 6.8l5 9.5M7 18h10',
+    check: 'M4 12l5 5L20 6',
+    key: 'M11.5 11.5a4.5 4.5 0 1 1 1-1L21 19M16 15l2-2M18.5 17.5l2-2'
   };
   UI.icon = function (n) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (P[n] || '') + '"/></svg>';
@@ -176,6 +180,10 @@
       r('voice', 'mic', 'Voice typing', 'Say it, then put it in') +
       r('clock', 'clock', 'Scene stopwatch', 'Time this scene') +
       r('report', 'chart', 'Analytics', 'Pages, places, who talks, pace, writing days') +
+      '<span class="lbl">Showrunner</span>' +
+      r('series', 'tv', 'Series and episodes', p.show && SW.SERIES && SW.SERIES.cur() ? esc(SW.SERIES.cur().name) + ' · ' + SW.SERIES.label(p.show) : 'Episodes, season map, series bible') +
+      r('web', 'web', 'Character web', 'Who shares scenes, who talks to whom') +
+      r('cont', 'check', 'Continuity', 'Checks, facts, setups and payoffs, echoes') +
       r('files', 'io', 'Export and import', 'PDF, Final Draft, Fountain, backups') +
       '<span class="lbl">The app</span>' +
       r('look', 'look', 'Look and focus', 'Themes, text size, focus fade, typewriter') +
@@ -211,15 +219,25 @@
 
   // ---------- scripts ----------
   UI.projects = function () {
-    var A = SW.APP, list = A.index();
+    var A = SW.APP, list = A.index(), SR = SW.SERIES, shows = SR ? SR.list() : [];
+    var row = function (e, lab) {
+      var here = e.id === A.project.id;
+      return '<div class="row"><button class="grow" data-act="openproj" data-id="' + e.id + '" style="text-align:left"><div class="t1">' + (lab ? '<span class="epn">' + esc(lab) + '</span>' : '') + esc(e.title) + (here ? ' <span class="chip" style="height:22px;font-size:11px;margin-left:6px">Open</span>' : '') + '</div><div class="t2">' +
+        (e.pages || 1) + (e.pages === 1 ? ' page' : ' pages') + ' · ' + when(e.saved) + '</div></button>' +
+        '<button class="ib" data-act="projmenu" data-id="' + e.id + '" aria-label="More">' + UI.icon('more') + '</button></div>';
+    };
+    var inShow = {}, groups = '';
+    shows.forEach(function (sh) {
+      var eps = SW.SH.episodes(list, sh.id);
+      if (!eps.length) return;
+      var one = SW.SH.seasons(eps).length < 2;
+      eps.forEach(function (e) { inShow[e.id] = 1; });
+      groups += '<div class="sect"><span class="lbl">' + UI.icon('tv') + esc(sh.name) + '</span>' + eps.map(function (e) { return row(e, SW.SH.label(e.show, one)); }).join('') + '</div>';
+    });
+    var rest = list.filter(function (e) { return !inShow[e.id]; });
     return head('Scripts', 'Everything stays on this phone.') +
       '<div class="actions" style="margin:4px 0 12px"><button class="btn primary" data-act="newproj">' + UI.icon('plus') + 'New script</button><button class="btn" data-act="importf">Import Fountain</button></div>' +
-      list.map(function (e) {
-        var here = e.id === A.project.id;
-        return '<div class="row"><button class="grow" data-act="openproj" data-id="' + e.id + '" style="text-align:left"><div class="t1">' + esc(e.title) + (here ? ' <span class="chip" style="height:22px;font-size:11px;margin-left:6px">Open</span>' : '') + '</div><div class="t2">' +
-          (e.pages || 1) + (e.pages === 1 ? ' page' : ' pages') + ' · ' + when(e.saved) + '</div></button>' +
-          '<button class="ib" data-act="projmenu" data-id="' + e.id + '" aria-label="More">' + UI.icon('more') + '</button></div>';
-      }).join('');
+      groups + (groups && rest.length ? '<div class="sect"><span class="lbl">Scripts</span>' : '') + rest.map(function (e) { return row(e, ''); }).join('') + (groups && rest.length ? '</div>' : '');
   };
   UI.projMenu = function (e) {
     return head(e.title, (e.pages || 1) + (e.pages === 1 ? ' page' : ' pages')) +
@@ -265,6 +283,7 @@
     var line1 = [c.age ? 'Age ' + esc(c.age) : '', c.job ? esc(c.job) : ''].filter(Boolean).join(' · ');
     return '<div class="card ribbon" style="--edge:var(--terra)"><div class="ttl">' + esc(n) + (c.role ? ' <span class="role">· ' + esc(c.role) + '</span>' : '') + '</div>' +
       (line1 ? '<div class="kv">' + line1 + '</div>' : '') + kv('goal', 'Goal') + kv('conflict', 'Key conflict') + kv('voice', 'Voice') + kv('notes', 'Notes') +
+      (SW.SERIES ? SW.SERIES.factsFor(n).map(function (f) { return '<div class="kv"><b>Fact:</b> ' + esc(f.x) + '</div>'; }).join('') : '') +
       (!line1 && !c.goal && !c.conflict && !c.voice && !c.notes ? '<div class="kv" style="color:var(--ink3)">An empty card. Open Characters to fill it in.</div>' : '') + '</div>';
   };
   UI.tray = function () {
@@ -319,8 +338,9 @@
       '<div class="sect"><span class="lbl">Bring one in</span>' +
       r('importf', 'file', 'Open a file', 'Final Draft (.fdx), Fountain or a backup. It becomes a new script; nothing is replaced') + '</div>' +
       '<div class="sect"><span class="lbl">Every script</span>' +
-      r('backup', 'copy', 'Back up everything', 'One .scriptwright file with all your scripts') +
-      r('restore', 'inbox', 'Restore a backup', 'Adds the scripts in it; yours stay') + '</div>';
+      r('backup', 'copy', 'Back up everything', 'One .scriptwright file with all your scripts, series and snapshots') +
+      r('backlock', 'key', 'Back up with a password', 'The same, locked: nobody can read it without the password') +
+      r('restore', 'inbox', 'Restore a backup', 'Adds the scripts in it; yours stay. Asks for the password of a locked one') + '</div>';
   };
 
   // ---------- the page view ----------
@@ -430,6 +450,9 @@
       '<h3>Table read</h3><p>Menu, Table read. Give each character a voice and a pitch (the play button tries it), and one to the narrator for headings and action. Read From this scene or From the top. The line being read is lit; the pill has back, pause, next and stop. Only voices on the phone are used. A scene read from its heading to its end is timed and the time kept.</p>' +
       '<h3>Scene stopwatch</h3><p>Menu, Scene stopwatch (the scene you are in), or the button on a scene\'s card. Start, stop, Keep this time. Each time shows against what the page says (about a minute a page).</p>' +
       '<h3>Analytics</h3><p>Menu, Analytics: the numbers of this script. Pages and running time; inside and outside; day and night; places; who talks most; every speaking part; who is in which scene; the pace chart (dialogue and action in each scene, tap a bar to read it); the longest scenes and speeches; scene times; and words written each day for the last 30 days (tap a day).</p>' +
+      '<h3>Series and episodes</h3><p>Menu, Series and episodes. Start a series with the script you are in (it becomes episode 1), or add it to a series you have. In a series, the character cards, the plotlines (here they are the season\'s arcs), the facts and what people are to each other are shared by every episode. <b>Episodes</b>: open one, start a New episode (it comes with the series\' characters and arcs), add a script you already have, or tap … to set its season, number and logline. Share the outline sends every episode\'s logline and scenes as text. <b>Season map</b>: how many scenes each arc has in each episode; tap a number to see those scenes in Structure. <b>Series bible</b>: the characters, who is in which episode, the facts, and the series\' name. Ending a series keeps every script. In Scripts, episodes are listed under their series.</p>' +
+      '<h3>Character web</h3><p>Menu, Character web. Everyone who speaks, as circles: a bigger circle speaks more, a thicker line means more scenes together and more back and forth. Tap a name to see their links and write what they are to each other (sister, boss, ex); it shows on the line. In a series, Whole series puts every episode together.</p>' +
+      '<h3>Continuity</h3><p>Menu, Continuity. <b>Checks</b>: the same person given two ages, or not the age on their card; someone speaking before they are introduced in capitals; names a letter apart (MARC and MARK); the same place written two ways. Go takes you to the line. <b>Facts</b>: things that must stay true (a scar, a car), about a person or a thing, from the scene you are in; a person\'s facts show on their card in the tray. <b>Setups</b>: plant the line you are on as a setup; when it comes back, put the caret on that line and tap Paid off on this line. Setups and payoffs get a mark in the left margin, and waiting ones are listed until they pay off, across every episode of a series. <b>Echoes</b>: four or more words said or written again in another scene or episode; a callback if you meant it, a repeat to fix if not.</p>' +
       '<h3>Structure</h3><p>Menu, Structure. <b>Cards</b>: one card per scene. Drag the dots in a card\'s corner to move the scene; tap a card for its synopsis, plotlines, status, beat, shot list, and to move or delete it. <b>Beats</b>: the turns of your story; hold a card a moment and drag it anywhere, tap it to link scenes. <b>Outline</b>: acts and their scenes; + adds an act. Acts are Section lines in the script and are never printed. <b>Map</b>: every scene along the running time, one row per plotline; tap one to go there.</p>' +
       '<h3>Plotlines and templates</h3><p>Plotlines (A, B and C stories to start) colour the edge of each card; tap one above the cards to see only its scenes. Story templates (Save the Cat, Story Circle, 3-Act, Half-Hour) fill the beat board; on an empty script they also write an act heading for each act and a scene for each beat.</p>' +
       '<h3>Shot lists</h3><p>Menu, Shot list (or the button on a scene\'s card): each shot\'s kind, what we see and a sound cue. Share every shot list as text from there.</p>' +
@@ -439,12 +462,26 @@
       '<h3>Page view</h3><p>The page button at the top (or Page view in the menu) shows the script as printed pages: US Letter or A4, 12 pt Courier Prime, 1.5" left margin, page numbers, (MORE) and (CONT\'D) where speeches cross a page, and dual dialogue side by side. Tap any line to go back to writing right there. Write on the pill takes you back too.</p>' +
       '<h3>Export</h3><p>Export in the menu (or on the pill in page view) makes a PDF, a Final Draft (.fdx) file or a Fountain file. Save puts it where you choose; Share hands it to email, messages or Drive. The PDF can have a title page, scene numbers, and a watermark with a reader\'s name, across each page or at the foot.</p>' +
       '<h3>Bringing scripts in</h3><p>Open a file takes Final Draft (.fdx), Fountain and backups; each becomes a new script. You can also open an .fdx or .fountain file from another app with Scriptwright. Final Draft settings in an opened file (page layout, SmartType and the like) are kept and go back out with it, and lines you have not changed go back out exactly as they came in.</p>' +
-      '<h3>Backups</h3><p>Back up everything makes one file of all your scripts; keep it somewhere safe.</p>' +
+      '<h3>Backups</h3><p>Back up everything makes one file of all your scripts, series and snapshots; keep it somewhere safe. Back up with a password locks that file on the phone (AES-256) before it is saved: nobody can read it without the password, and there is no way to reset a forgotten one. Restore a backup asks for the password of a locked one.</p>' +
       '<h3>Keyboard</h3><ul><li><kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> step through elements</li><li><kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>6</kbd>: Scene, Action, Character, Paren, Dialogue, Transition; <kbd>Ctrl</kbd>+<kbd>8</kbd> Note</li>' +
       '<li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> dual dialogue; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo; <kbd>Ctrl</kbd>+<kbd>J</kbd> scenes</li></ul>' +
       '<h3>Saving</h3><p>Everything saves by itself a moment after you stop typing, and again when you leave the app.</p></div>';
   };
 
+  UI.backLock = function () {
+    return head('Back up with a password', 'Every script, series and snapshot in one locked file.') +
+      '<label class="field"><span>Password</span><input id="bk1" type="password" autocomplete="new-password" maxlength="200"></label>' +
+      '<label class="field"><span>The same again</span><input id="bk2" type="password" autocomplete="new-password" maxlength="200"></label>' +
+      '<div class="card warn"><b>Write the password down somewhere safe.</b> Without it the backup cannot be opened, by you or by anyone. There is no way to reset it.</div>' +
+      '<div class="actions"><button class="btn primary" data-act="backlockgo">Lock and save</button><button class="btn" data-act="close">Cancel</button></div>' +
+      '<p class="muted">Locked on this phone with AES-256 before it is saved. Keep the file anywhere: a drive, an email to yourself. Restore a backup opens it with the password.</p>';
+  };
+  UI.unseal = function () {
+    return head('A locked backup', 'Its password opens it.') +
+      '<label class="field"><span>Password</span><input id="bkpw" type="password" autocomplete="current-password" maxlength="200"></label>' +
+      '<div class="actions"><button class="btn primary" data-act="unsealgo">Open it</button><button class="btn" data-act="close">Cancel</button></div>' +
+      '<p class="muted">The scripts in it are added; yours stay as they are.</p>';
+  };
   UI.confirm = function (title, text, act, label, id) {
     return head(title, '') + '<p class="muted">' + text + '</p><div class="actions"><button class="btn danger" data-act="' + act + '" data-id="' + esc(id || '') + '" data-sure="1">' + label + '</button><button class="btn" data-act="close">Keep it</button></div>';
   };

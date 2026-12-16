@@ -8,6 +8,8 @@ require('../src/pdf.js');
 require('../src/structure.js');
 require('../src/ink.js');
 require('../src/prod.js');
+require('../src/show.js');
+require('../src/vault.js');
 const fs = require('fs');
 const C = SW.C, F = SW.F;
 let fails = 0;
@@ -269,5 +271,91 @@ console.log('Production');
   ok(pdfB.pages === 1 && pdfA.pages === 9, 'revised pages only: ' + pdfB.pages + ' of ' + pdfA.pages);
 }
 
-console.log(fails ? fails + ' FAILED' : 'All passed');
-process.exit(fails ? 1 : 0);
+console.log('Showrunner');
+{
+  const SH = SW.SH;
+  // Repairs and labels.
+  const p0 = SH.tidy({ show: { id: 'x', s: 'a', e: -3 }, cb: [{ a: 'b1', pay: { id: 5 } }, null], rel: { 'A|B': 3, 'A|C': 'sister' }, facts: [{ x: '' }, { x: 'Has a scar', who: 'ANA' }] });
+  ok(p0.show.s === 1 && p0.show.e === 0 && p0.cb.length === 1 && p0.cb[0].pay === null && Object.keys(p0.rel).join() === 'A|C' && p0.facts.length === 1, 'broken showrunner data repaired');
+  ok(SH.tidy({ show: { s: 2 } }).show === null, 'a link with no series is dropped');
+  ok(SH.label({ s: 2, e: 5 }) === 'S2 E5' && SH.label({ s: 1, e: 3 }, true) === 'E3' && SH.label({ s: 1, e: 0 }, true) === 'Extra', 'episode labels');
+  const idx = [{ id: 'c', title: 'Three', show: { id: 'h', s: 1, e: 3 } }, { id: 'a', title: 'One', show: { id: 'h', s: 1, e: 1 } }, { id: 'z', title: 'Other' }, { id: 'd', title: 'Next', show: { id: 'h', s: 2, e: 1 } }];
+  const eps = SH.episodes(idx, 'h');
+  ok(eps.map(e => e.id).join() === 'a,c,d' && SH.nextEp(eps, 1) === 4 && SH.nextEp(eps, 2) === 2 && SH.seasons(eps).join() === '1,2', 'episodes in order, the next number, the seasons');
+  // Arcs and cards shared by a series.
+  const sh = SH.tidyShow({ id: 'h', name: 'Show', arcs: [{ id: 'l1', name: 'A story', c: 'terra' }] });
+  const ep = { plots: [{ id: 'm1', name: 'a story', c: 'sage' }, { id: 'm2', name: 'The heist', c: 'slate' }], sm: { s1: { pl: ['m1', 'm2'] } }, chars: { ANA: { age: '30' } } };
+  SH.pull(ep, sh);
+  ok(sh.arcs.map(a => a.name).join() === 'A story,The heist' && ep.plots.length === 2 && ep.sm.s1.pl.join() === 'l1,m2', 'an episode\'s arcs join the series; the same name becomes the same arc');
+  ok(sh.chars.ANA.age === '30' && ep.chars.ANA.age === '30', 'its cards join the series bible');
+  ep.plots = ep.plots.filter(x => x.id !== 'm2'); ep.plots[0].name = 'Main';
+  ok(SH.push(ep, sh) && sh.arcs.length === 1 && sh.arcs[0].name === 'Main' && sh.gone.indexOf('m2') >= 0 && !SH.push(ep, sh), 'renaming and taking out an arc reach the series once');
+  const ep2 = { plots: [{ id: 'm2', name: 'The heist', c: 'slate' }, { id: 'l1', name: 'A story', c: 'terra' }], sm: { s9: { pl: ['m2', 'l1'] } }, chars: {} };
+  SH.pull(ep2, sh);
+  ok(ep2.plots.map(x => x.name).join() === 'Main' && ep2.sm.s9.pl.join() === 'l1' && ep2.chars.ANA, 'another episode, opened later, follows: the arc taken out goes, the rename shows');
+  // The season map.
+  const b1 = [B('scene', 'INT. A - DAY'), B('scene', 'INT. B - DAY'), B('scene', 'INT. C - DAY')];
+  const sm1 = {}; sm1[b1[0].id] = { pl: ['l1'] }; sm1[b1[1].id] = { pl: ['l1'] };
+  const map = SH.seasonMap(sh, [{ pid: 'a', title: 'One', show: { s: 1, e: 1 }, blocks: b1, sm: sm1 }, { pid: 'c', title: 'Two', show: { s: 1, e: 2 }, blocks: b1.slice(0, 1), sm: {} }]);
+  ok(map.rows[0].n.join() === '2,0' && map.cols[0].none === 1 && map.cols[1].none === 1, 'season map: scenes per arc per episode: ' + map.rows[0].n.join());
+  ok(/^SHOW\n\nE1 · One\n  1\. INT\. A - DAY/.test(SH.outline(sh, [{ title: 'One', show: { s: 1, e: 1 }, blocks: b1, logline: '' }])), 'the outline as text');
+  // The character web.
+  const smp = F.parse(SW.SAMPLE).blocks;
+  const web = SH.web([smp]);
+  ok(web.nodes.map(n => n.n).join() === 'HELENA,MARC,PILOT' && web.edges[0].k === 'HELENA|MARC' && web.edges[0].talk === 2, 'the web: who speaks, who answers whom');
+  const big = []; ['ANNA', 'BEN', 'CARL', 'DORA', 'EVE', 'FRANK'].forEach((n, i, all) => { big.push(B('scene', 'INT. X - DAY')); big.push(B('character', n), B('dialogue', 'Hi.'), B('character', all[(i + 1) % all.length]), B('dialogue', 'Hello.')); });
+  const w2 = SH.web([big]), pos = SH.layout(w2, 360, 300), pos2 = SH.layout(w2, 360, 300);
+  let md = 1e9; const ks = Object.keys(pos);
+  for (let i = 0; i < ks.length; i++) for (let j = i + 1; j < ks.length; j++) md = Math.min(md, Math.hypot(pos[ks[i]].x - pos[ks[j]].x, pos[ks[i]].y - pos[ks[j]].y));
+  ok(ks.length === 6 && md > 40 && ks.every(k => pos[k].x >= 40 && pos[k].x <= 320 && pos[k].y >= 28 && pos[k].y <= 272), 'the web is laid out apart and inside the box (closest ' + Math.round(md) + ' px)');
+  ok(JSON.stringify(pos) === JSON.stringify(pos2), 'and the same every time');
+  // Continuity checks.
+  ok(SH.dist('MARC', 'MARK') === 1 && SH.dist('MARC', 'MRAC') === 1 && SH.dist('HELENA', 'MARC') === 3, 'names a letter apart');
+  const ck = smp.concat([B('scene', 'INT. DINNER - NIGHT'), B('action', 'HELENA (33) waits.'), B('character', 'MARK'), B('dialogue', 'You have been staring at that for ten minutes.'), B('scene', 'EXT. RUNWAY. - DAWN')]);
+  const f = SH.checks(ck, { cards: { MARC: { age: '40' } } }), kinds = f.map(x => x.k).sort().join();
+  ok(f.some(x => x.k === 'age' && /32 when first met and 33/.test(x.t)), 'the same person given two ages');
+  ok(f.some(x => x.k === 'age' && /MARC is 34 here, but 40 on their card/.test(x.t)), 'an age that is not the one on the card');
+  ok(f.some(x => x.k === 'name' && x.n === 'MARK'), 'MARK beside MARC');
+  ok(f.some(x => x.k === 'place' && /DINER/.test(x.t)) && f.some(x => x.k === 'place' && /RUNWAY\./.test(x.t)), 'a place a letter apart, and a place written two ways');
+  ok(f.some(x => x.k === 'intro' && x.n === 'PILOT') && !f.some(x => x.k === 'intro' && x.n === 'HELENA'), 'someone speaking before being introduced in capitals');
+  ok(!SH.checks(ck, { known: { PILOT: 1, MARK: 1 } }).some(x => x.k === 'intro'), 'people met in earlier episodes need no introduction');
+  ok(SH.checks(smp.filter(b => b.t !== 'action'), {}).filter(x => x.k === 'intro').length === 0, 'no introduction checks in a script that does not introduce people that way');
+  // Setups and payoffs.
+  const pa = { cb: [] }, pb = { cb: [] }, ba = [B('action', 'She hides the key in the clock.'), B('action', 'Later.')], bb = [B('action', 'She opens the clock. The key is gone.')];
+  const c1 = SH.plant(pa, ba[0], 'The key'), c2 = SH.plant(pa, ba[1]);
+  c1.pay = { pid: 'b', id: bb[0].id };
+  const su = SH.setups([{ pid: 'a', blocks: ba, cb: pa.cb }, { pid: 'b', blocks: bb, cb: pb.cb }]);
+  ok(su.length === 2 && su[0].paid && su[0].payX === bb[0].x && !su[1].paid, 'a setup paid off in another episode, one still waiting');
+  ok(JSON.stringify(SH.cbMarks('a', [{ pid: 'a', cb: pa.cb }, { pid: 'b', cb: pb.cb }])) === JSON.stringify({ [ba[0].id]: 's', [ba[1].id]: 's' }) && SH.cbMarks('b', [{ pid: 'a', cb: pa.cb }])[bb[0].id] === 'p', 'marks for setups here and payoffs here');
+  const lost = SH.setups([{ pid: 'a', blocks: ba.slice(1), cb: pa.cb }]);
+  ok(lost[0].lost && lost[0].x === 'She hides the key in the clock.', 'a cut setup keeps its words');
+  // Echoes.
+  const e1 = SH.echoes([{ pid: 'a', blocks: ck }]);
+  ok(e1.length === 1 && e1[0].phrase === 'been staring at that for ten minutes' && e1[0].b.length === 1, 'echoes: words said again in another scene');
+  const e2 = SH.echoes([{ pid: 'a', blocks: [B('scene', 'INT. A'), B('dialogue', 'I do not know what you want from me.'), B('scene', 'INT. B'), B('dialogue', 'I do not know what you mean.')] }]);
+  ok(e2.length === 0, 'small words alone are not an echo');
+  const e3 = SH.echoes([{ pid: 'a', blocks: [B('scene', 'INT. A'), B('dialogue', 'Every page is filled with numbers.'), B('dialogue', 'Every page is filled with numbers.')] }]);
+  ok(e3.length === 0, 'the same scene is not an echo');
+}
+
+(async () => {
+  console.log('Locked backups');
+  const V = SW.VAULT;
+  const text = JSON.stringify({ scriptwright: 1, projects: [{ title: 'Ünïcode — “quotes”', blocks: [] }] });
+  const t = await V.seal(text, 'correct horse battery', 2000);
+  ok(V.isSealed(t) && !V.isSealed(text) && t.indexOf('Unicode') < 0 && t.indexOf('projects') < 0, 'a locked backup shows nothing of what is inside');
+  ok(await V.open(t, 'correct horse battery') === text, 'the password opens it, every letter intact');
+  let why = '';
+  try { await V.open(t, 'wrong horse'); } catch (e) { why = e.message; }
+  ok(why === 'wrong', 'a wrong password does not');
+  const j = JSON.parse(t); j.data = j.data.slice(0, 20) + (j.data[20] === 'A' ? 'B' : 'A') + j.data.slice(21);
+  why = '';
+  try { await V.open(JSON.stringify(j), 'correct horse battery'); } catch (e) { why = e.message; }
+  ok(why === 'wrong', 'a file changed by even one letter is refused');
+  const t2 = await V.seal(text, 'correct horse battery', 2000);
+  ok(JSON.parse(t2).salt !== JSON.parse(t).salt && JSON.parse(t2).data !== JSON.parse(t).data, 'each lock is different (fresh salt and IV)');
+  ok(JSON.parse(await V.seal('x', 'p')).iter === 310000, 'the phone uses 310,000 rounds');
+  console.log(fails ? fails + ' FAILED' : 'All passed');
+  process.exit(fails ? 1 : 0);
+})();
+

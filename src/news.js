@@ -2,19 +2,19 @@
 (function (SW) {
   'use strict';
   SW.NEWS = {
-    id: 'stage5',
-    title: 'Scriptwright, stage 5: production',
+    id: 'stage6',
+    title: 'Scriptwright, stage 6: the showrunner',
     items: [
-      'Revisions (Menu, Revisions): pick a colour (Blue, Pink, Yellow and on, the studio order) and start. Every line you change, add or cut gets an asterisk in the right margin. Finish it, and the next revision marks its own changes in the next colour. Page view can show revised pages on their colour of paper.',
-      'The PDF prints the asterisks and a "Blue Revision" line at the top of each revised page, and can print only the revised pages (Export, Revised pages only), the way changes go out to a cast and crew.',
-      'Locks (Menu, Locks and A-pages): lock scene numbers and a new scene between 4 and 5 becomes 4A; lock pages and text that no longer fits goes on A-pages (12A) so later pages keep their numbers. To cut a locked scene, open its card in Structure and tap Omit: the heading stays as OMITTED with its number.',
-      'Snapshots (Menu, Snapshots): keep a named copy of the script, compare it with now (lines added, cut and changed, scene by scene), put it back, or open it as a new script. One is kept by itself before a revision starts and before a snapshot is put back.',
-      'Takes: the layers button by the ribbon keeps the line you are on as a take. Write a new version over it and switch between them. A small number beside a line shows it has takes.',
-      'Voice typing (the microphone by the ribbon, or Menu): talk, and it is written as script. Say "new scene interior kitchen night", "Helena says we go now period", "parenthetical quietly", "new action", "cut to". The phone does the listening; with its offline speech pack installed, nothing leaves the phone.',
-      'Table read (Menu, Table read): the phone reads the script aloud with a voice and a pitch for each character and one for the narrator. The line being read is lit; back, pause, next and stop sit on the pill. Only voices already on the phone are used. Each scene read whole is timed.',
-      'Scene stopwatch (Menu, or a scene\'s card): time a scene in rehearsal, against what the page says it should run.',
-      'Analytics (Menu, Analytics): pages and running time, inside and outside, day and night, places, who talks most, every speaking part, who is in which scene, the pace of dialogue and action through the script, the longest scenes and speeches, scene times, and what you wrote each day for the last 30 days.',
-      'Not yet tried on a phone. Stages 1 to 4 are not either; voice typing and the table read need a phone to try at all.'
+      'Series and episodes (Menu, Series and episodes): start a series with the script you are in, then New episode for the next one. Episodes share their character cards, plotlines (the season\'s arcs), facts and relationships. Give each episode a season, a number and a logline; share the whole outline as text. In Scripts, episodes are listed under their series.',
+      'Season map: a grid of every arc against every episode, with how many scenes each arc has in each. Tap a number to see those scenes in Structure.',
+      'Series bible: every character, which episodes they are in, and the series\' facts.',
+      'Character web (Menu): everyone who speaks as circles, joined by lines: thicker means more scenes together and more back and forth. Tap a name to see their links and write what they are to each other (sister, boss, ex). For one episode or the whole series.',
+      'Continuity (Menu), checks: the same person given two ages (or not the age on their card), someone speaking before they are introduced in capitals, names a letter apart (MARC and MARK), and the same place written two ways. Go takes you to the line.',
+      'Continuity, facts: the things that must stay true (a scar, a car, a date), from the scene you are in. A person\'s facts show on their card in the tray.',
+      'Continuity, setups and payoffs: plant a line as a setup; when it comes back, mark the payoff. Waiting setups are listed until they pay off, across every episode. Both lines get a small mark in the margin.',
+      'Continuity, echoes: four or more words that come back in another scene or episode. A callback if you meant it, a repeat to fix if not.',
+      'Back up with a password (Export): every script, series and snapshot in one file, locked on the phone with AES-256. Nobody can read it without the password, and there is no way to reset a forgotten one. Restore a backup asks for it. Ordinary backups now carry series and snapshots too.',
+      'Not yet tried on a phone. Stages 1 to 5 are not either.'
     ]
   };
   SW.NEWS.text = function () {

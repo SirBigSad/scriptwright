@@ -63,11 +63,20 @@
     var e = index.filter(function (x) { return x.id === p.id; })[0];
     if (!e) { e = { id: p.id }; index.push(e); }
     e.title = p.title; e.saved = p.saved; e.pages = pages || e.pages || 1;
+    e.show = p.show ? { id: p.show.id, s: p.show.s, e: p.show.e } : null;
+    e.logline = p.logline || '';
   }
   function readProject(id) {
     var p = store.json('p-' + id, null);
-    return p ? C.tidy(p) : null;
+    if (!p) return null;
+    p = C.tidy(p);
+    if (SW.ST) SW.ST.tidy(p);
+    if (SW.SH) SW.SH.tidy(p);
+    return p;
   }
+  /** Another script, read fresh from disk (the open one is A.project). */
+  A.read = function (id) { return readProject(id); };
+  A.write = function (p) { return writeProject(p, 0); };
   function writeProject(p, pages) {
     p.saved = Date.now();
     var ok = store.put('p-' + p.id, JSON.stringify(p));
@@ -84,6 +93,7 @@
     if (!dirty) return;
     dirty = false;
     if (SW.PR && statsCache) SW.PR.logWords(A.project, statsCache.words, Date.now());
+    if (SW.SERIES) SW.SERIES.saving(A.project);
     var ok = writeProject(A.project, statsCache ? statsCache.pages : 0);
     if (!ok && !saveWarned) { saveWarned = true; UI.toast('The phone would not take the save. Free some space, then keep writing.'); }
     if (ok) saveWarned = false;
@@ -113,8 +123,11 @@
     if (SW.ST) SW.ST.tidy(p);
     if (SW.INK) SW.INK.tidy(p);
     if (SW.PR) SW.PR.tidy(p);
+    if (SW.SH) SW.SH.tidy(p);
+    if (SW.SERIES) SW.SERIES.opened(p);
     S.last = p.id; saveS();
     ED.load(p);
+    if (SW.SERIES) SW.SERIES.remark();
     statsCache = null;
     decorate(true);
     onCaret();
@@ -168,6 +181,7 @@
       setA(el, 'data-cont', cont[i] ? '1' : null);
       var tk = A.project.takes && A.project.takes[bl[i].id];
       setA(el, 'data-tk', tk && tk.length ? String(tk.length) : null);
+      setA(el, 'data-cb', SW.SERIES ? SW.SERIES.markFor(bl[i].id) : null);
       el.classList.toggle('pb', !!before[i]);
       el.classList.toggle('pba', !!after[i]);
       el.classList.toggle('empty', !bl[i].x);
@@ -183,6 +197,11 @@
       var lv = rv[q] || 0;
       setA(kids[q], 'data-rv', lv ? String(lv) : null);
       if (lv) kids[q].style.setProperty('--rvc', SW.PR.COLORS[lv][3]);
+    }
+    // Setups and payoffs: a short bar just left of the line.
+    if (SW.SERIES) for (var c = 0; c < kids.length && c < bl.length; c++) {
+      var cm = SW.SERIES.markFor(bl[c].id), ce = kids[c];
+      if (cm) html += '<div class="cbm cb-' + cm + '" title="' + (cm === 's' ? 'A setup' : cm === 'p' ? 'A payoff' : 'A setup and a payoff') + '" style="top:' + (ce.offsetTop + 3) + 'px;left:' + (ce.offsetLeft - 11) + 'px;height:' + Math.max(10, ce.offsetHeight - 6) + 'px"></div>';
     }
     marks.innerHTML = html;
     drawSide();
@@ -340,6 +359,7 @@
     if (window.innerWidth < 840) return;
     document.getElementById('side').innerHTML = '<span class="lbl">Scenes</span>' + UI.sceneList('', A.sceneNo());
   }
+  A.redrawTray = function () { drawTray(); };
   function drawTray() {
     document.getElementById('tray').innerHTML = UI.tray();
     H.classList.toggle('trayOn', !!S.tray);
@@ -452,6 +472,8 @@
 
   function importText(text, fname) {
     text = String(text || '');
+    // A backup locked with a password: ask for it first.
+    if (SW.VAULT && SW.VAULT.isSealed(text)) { sealed = text; UI.openSheet('unseal', UI.unseal()); return; }
     // A backup is JSON; anything else is read as Fountain.
     if (/^\s*\{/.test(text)) {
       try {
@@ -474,19 +496,42 @@
     UI.toast('Opened ' + p.title + ' (' + r.blocks.length + ' lines).');
   }
   A.importText = function (t, n) { importText(t, n); };
+  A.backupText = function () { return backupText(); };
+  var sealed = null;
+  function stamp() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function backupText() {
     A.saveNow();
-    var all = index.map(function (e) { return readProject(e.id); }).filter(Boolean);
-    return JSON.stringify({ scriptwright: 1, made: Date.now(), projects: all });
+    var all = index.map(function (e) { return readProject(e.id); }).filter(Boolean), snaps = {};
+    all.forEach(function (p) { var s = store.json('snap-' + p.id, null); if (Array.isArray(s) && s.length) snaps[p.id] = s; });
+    var shows = SW.SERIES ? SW.SERIES.list() : [];
+    return JSON.stringify({ scriptwright: 1, made: Date.now(), projects: all, shows: shows, snaps: snaps });
   }
   function restore(j) {
-    var n = 0;
-    j.projects.forEach(function (raw) {
-      var q = C.tidy(raw);
-      if (store.get('p-' + q.id)) q.id = newId();
+    var n = 0, showIds = {}, shows = [];
+    // A series already on this phone is kept as it is; the one in the backup comes in beside it.
+    (Array.isArray(j.shows) ? j.shows : []).forEach(function (raw) {
+      if (!SW.SERIES || !raw || typeof raw.id !== 'string') return;
+      var sh = SW.SH.tidyShow(JSON.parse(JSON.stringify(raw))), old = sh.id;
+      if (!/^[a-z0-9]{1,40}$/.test(sh.id) || SW.SERIES.get(sh.id)) { sh.id = SW.SERIES.newId(); if (!/ \(restored\)$/.test(sh.name)) sh.name = (sh.name + ' (restored)').slice(0, 80); }
+      showIds[old] = sh.id;
+      shows.push(sh);
+    });
+    // New ids first, so a setup paid off in another script of the backup still finds it.
+    var qs = j.projects.map(function (raw) { var q = C.tidy(raw); if (SW.SH) SW.SH.tidy(q); return q; }), ids = {}, taken = {};
+    qs.forEach(function (q) { var old = q.id; if (store.get('p-' + q.id) || taken[q.id]) q.id = newId(); taken[q.id] = 1; ids[old] = q.id; q._old = old; });
+    qs.forEach(function (q) {
+      var old = q._old;
+      delete q._old;
+      if (q.show) q.show.id = showIds[q.show.id] || (SW.SERIES && SW.SERIES.get(q.show.id) ? q.show.id : null);
+      if (q.show && !q.show.id) q.show = null;
+      (q.cb || []).forEach(function (c) { if (c.pay && ids[c.pay.pid]) c.pay.pid = ids[c.pay.pid]; });
+      (q.facts || []).forEach(function (f) { if (f.from && ids[f.from.pid]) f.from.pid = ids[f.from.pid]; });
       writeProject(q, 0);
+      var sn = j.snaps && Array.isArray(j.snaps[old]) ? j.snaps[old] : null;
+      if (sn && !store.get('snap-' + q.id)) store.put('snap-' + q.id, JSON.stringify(sn.slice(0, 40)));
       n++;
     });
+    shows.forEach(function (sh) { sh.facts.forEach(function (f) { if (f.from && ids[f.from.pid]) f.from.pid = ids[f.from.pid]; }); SW.SERIES.put(sh); });
     UI.closeSheet();
     UI.toast(n + (n === 1 ? ' script' : ' scripts') + ' restored. Open them from Scripts.');
   }
@@ -601,6 +646,7 @@
       if (!n) { n = C.name(vals.name || ''); if (!n) { UI.toast('Give them a name first.'); return; } }
       delete vals.name;
       p.chars[n] = vals;
+      if (SW.SERIES) SW.SERIES.charSaved(n, vals);
       saveSoon(); A.saveNow(); drawTray();
       UI.toast('Saved ' + n + '.');
       sheet('chars');
@@ -662,9 +708,30 @@
       else UI.toast('Sharing needs the phone app.');
     },
     importf: function () { openFile(importText); },
-    backup: function () {
-      var d = new Date(), stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-      saveFile('Scripts ' + stamp + '.scriptwright', 'application/octet-stream', backupText());
+    backup: function () { saveFile('Scripts ' + stamp() + '.scriptwright', 'application/octet-stream', backupText()); },
+    backlock: function () {
+      if (!SW.VAULT || !SW.VAULT.can()) { UI.toast('This phone cannot lock files.'); return; }
+      UI.openSheet('backlock', UI.backLock());
+    },
+    backlockgo: function (d, btn) {
+      var a = (document.getElementById('bk1') || {}).value || '', b = (document.getElementById('bk2') || {}).value || '';
+      if (a.length < 8) { UI.toast('Use at least 8 characters. A few words together is easy to remember and hard to guess.'); return; }
+      if (a !== b) { UI.toast('The two passwords are not the same.'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = 'Locking…'; }
+      SW.VAULT.seal(backupText(), a).then(function (t) {
+        UI.closeSheet();
+        saveFile('Scripts ' + stamp() + ' locked.scriptwright', 'application/octet-stream', t);
+      }, function (e) { SW.err(e); UI.toast('This phone could not lock the backup.'); if (btn) { btn.disabled = false; btn.textContent = 'Lock and save'; } });
+    },
+    unsealgo: function (d, btn) {
+      var pw = (document.getElementById('bkpw') || {}).value || '';
+      if (!sealed || !pw) return;
+      if (btn) { btn.disabled = true; btn.textContent = 'Opening…'; }
+      SW.VAULT.open(sealed, pw).then(function (plain) { sealed = null; importText(plain); }, function (e) {
+        if (btn) { btn.disabled = false; btn.textContent = 'Open it'; }
+        UI.toast(e && e.message === 'wrong' ? 'That password does not open it.' : 'That file could not be read.');
+        A.buzz('reject');
+      });
     },
     restore: function () { openFile(importText); },
     newproj: function () {
@@ -691,7 +758,7 @@
       var p = d.id === A.project.id ? (A.saveNow(), A.project) : readProject(d.id);
       if (!p) return;
       var copy = JSON.parse(JSON.stringify(p));
-      copy.id = newId(); copy.title = p.title + ' (copy)'; copy.made = Date.now();
+      copy.id = newId(); copy.title = p.title + ' (copy)'; copy.made = Date.now(); copy.show = null;
       writeProject(copy, 0);
       sheet('projects');
       UI.toast('Made a copy.');
@@ -725,6 +792,7 @@
     errclear: function () { errs = []; store.put('errors', '[]'); redrawSheet(); }
   };
   A.ACT = ACT;
+  if (SW.SERIES) Object.keys(SW.SERIES.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.SERIES.ACT[k]; });
   if (SW.STUDIO) Object.keys(SW.STUDIO.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.STUDIO.ACT[k]; });
   if (SW.PEN) Object.keys(SW.PEN.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.PEN.ACT[k]; });
   if (SW.BOARD) Object.keys(SW.BOARD.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.BOARD.ACT[k]; });

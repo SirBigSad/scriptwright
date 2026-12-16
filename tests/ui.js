@@ -638,6 +638,161 @@ function ok(cond, what) { if (cond) console.log('  ok   ' + what); else { fails+
   ok(await page.evaluate(() => SW.APP.project.rev.hist.length === 1 && SW.ED.blocks().some(b => b.rv === 1) && Object.keys(SW.APP.project.takes).length === 1), 'revisions and takes are saved with the script');
   await page.evaluate(() => { SW.APP.S.readFast = 1; });
 
+  console.log('Showrunner');
+  await page.evaluate(() => { const e = SW.APP.index().find(x => x.title === 'The Departure'); SW.APP.open(e.id); SW.UI.closeSheet(); });
+  await settle();
+  const ep1 = await page.evaluate(() => SW.APP.project.id);
+  // Start a series.
+  await page.evaluate(() => SW.APP.ACT.drawer());
+  await settle();
+  ok(await page.locator('#drawer [data-act="series"]').count() === 1 && await page.locator('#drawer [data-act="web"]').count() === 1 && await page.locator('#drawer [data-act="cont"]').count() === 1, 'the menu has a Showrunner part');
+  await page.click('#drawer [data-act="series"]');
+  await settle();
+  await shot('80-series-start');
+  await page.fill('#serName', 'Night Flights');
+  await page.click('#sheet [data-act="sernew"]');
+  await settle();
+  ok(await page.evaluate(() => { const p = SW.APP.project, e = SW.APP.index().find(x => x.id === p.id); return p.show && p.show.e === 1 && e.show && e.show.id === p.show.id && SW.SERIES.cur().name === 'Night Flights'; }), 'a series, with this script as episode 1');
+  ok(await page.evaluate(() => !!SW.SERIES.cur().chars.HELENA), 'its character cards are the series bible now');
+  // A new episode carries the series' characters.
+  await page.click('#sheet [data-act="epnew"]');
+  await settle();
+  const ep2 = await page.evaluate(() => SW.APP.project.id);
+  ok(ep2 !== ep1 && await page.evaluate(() => SW.APP.project.show.e === 2 && SW.APP.project.chars.HELENA && SW.APP.project.chars.HELENA.job === 'Architect'), 'New episode: E2, with HELENA\'s card');
+  await page.evaluate(() => {
+    const B = (t, x) => SW.C.block(t, x), p = SW.APP.project;
+    const bl = [B('transition', 'FADE IN:'), B('scene', 'EXT. AIRFIELD - NIGHT'), B('action', 'HELENA (32) walks the runway lights. MARC follows.'),
+      B('character', 'MARC'), B('dialogue', 'You have been staring at that for ten minutes.'), B('character', 'HELENA'), B('dialogue', 'Then let me stare.'),
+      B('scene', 'INT. HANGAR - NIGHT'), B('action', 'The clock on the wall. The key is gone.'), B('character', 'MARK'), B('dialogue', 'Who took it?'), B('character', 'HELENA'), B('dialogue', 'Somebody who knew.')];
+    SW.ED.setAll(bl, 'test'); SW.APP.refresh();
+    const pl = SW.ST.ensurePlots(p);
+    SW.ST.meta(p, bl[1].id).pl = [pl[0].id]; SW.ST.meta(p, bl[7].id).pl = [pl[0].id, pl[1].id];
+    SW.APP.touch(); SW.APP.saveNow();
+  });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => SW.APP.ACT.series());
+  await settle();
+  ok(await page.locator('#sheet [data-act="epgo"]').count() >= 2 && /E2/.test(await page.textContent('#sheet')), 'the episodes list');
+  await shot('81-episodes');
+  await page.click('#sheet [data-act="sertab"][data-v="map"]');
+  await settle();
+  const cells = await page.evaluate(() => [...document.querySelectorAll('#sheet .mc')].map(b => b.textContent));
+  ok(cells.length >= 6 && cells.indexOf('2') >= 0, 'the season map: scenes per arc per episode: ' + cells.join(' '));
+  await shot('82-season-map');
+  await page.click('#sheet [data-act="sertab"][data-v="bible"]');
+  await settle();
+  ok(/In E1, E2/.test(await page.textContent('#sheet')), 'the bible says who is in which episode');
+  await shot('83-bible');
+  await page.click('#sheet [data-act="sertab"][data-v="eps"]');
+  await settle();
+  await page.locator('#sheet [data-act="epmenu"]').first().click();
+  await settle();
+  await page.fill('#epLog', 'Helena finds her father\'s journal.');
+  await page.click('#sheet [data-act="epsave"]');
+  await settle();
+  ok(await page.evaluate(id => SW.APP.read(id).logline === 'Helena finds her father\'s journal.', ep1), 'a logline for episode 1, saved in it');
+  await page.evaluate(() => SW.UI.closeSheet());
+  // The character web.
+  await page.evaluate(() => SW.APP.ACT.web({}));
+  await settle();
+  ok(await page.locator('#sheet svg.web .wn').count() === 3, 'the web: three people in this episode');
+  await page.click('#sheet [data-act="webscope"][data-v="series"]');
+  await settle();
+  ok(await page.locator('#sheet svg.web .wn').count() === 4, 'and four across the series');
+  await page.click('#sheet svg.web .wn[data-n="HELENA"] circle:not(.hit)');
+  await settle();
+  ok(await page.locator('#sheet .relIn').count() >= 2, 'tapping HELENA lists her links');
+  await page.fill('#sheet .relIn[data-rel="HELENA|MARC"]', 'old friends');
+  await page.click('#sheet [data-act="relsave"]');
+  await settle();
+  ok(await page.evaluate(() => SW.SERIES.cur().rel['HELENA|MARC'] === 'old friends') && /old friends/.test(await page.textContent('#sheet svg.web')), 'what they are to each other is kept by the series and drawn on the line');
+  await shot('84-web');
+  await page.evaluate(() => SW.UI.closeSheet());
+  // Continuity: checks.
+  await page.evaluate(() => SW.APP.ACT.cont({ v: 'checks' }));
+  await settle();
+  const checks = await page.evaluate(() => document.getElementById('sheet').textContent);
+  ok(/MARK \(1 speech\) and MARC/.test(checks), 'the checks find MARK beside MARC');
+  await shot('85-checks');
+  await page.locator('#sheet .find', { hasText: 'MARK (1 speech)' }).locator('[data-act="sgo"]').click();
+  await settle();
+  ok(await page.evaluate(() => SW.ED.blocks()[SW.ED.caret().i].x === 'MARK'), 'Go puts the caret on the line');
+  // Facts.
+  await page.evaluate(() => SW.APP.ACT.cont({ v: 'facts' }));
+  await settle();
+  await page.fill('#factWho', 'helena');
+  await page.fill('#factX', 'Left hand bandaged from the fall.');
+  await page.click('#sheet [data-act="factadd"]');
+  await settle();
+  ok(await page.evaluate(() => SW.SERIES.cur().facts.length === 1 && SW.SERIES.cur().facts[0].who === 'HELENA'), 'a fact about HELENA, kept by the series');
+  ok(await page.evaluate(() => /Left hand bandaged/.test(SW.UI.card('HELENA'))), 'and on her card in the tray');
+  await shot('86-facts');
+  // Setups: planted in episode 1, paid off in episode 2.
+  await page.evaluate(id => { SW.UI.closeSheet(); SW.APP.open(id); const i = SW.ED.blocks().findIndex(b => /journal over and over/.test(b.x)); SW.ED.go(i, 0, true); }, ep1);
+  await settle();
+  await page.evaluate(() => SW.APP.ACT.cont({ v: 'setups' }));
+  await settle();
+  await page.fill('#cbNote', 'The journal');
+  await page.click('#sheet [data-act="cbplant"]');
+  await settle();
+  ok(await page.evaluate(() => SW.APP.project.cb.length === 1) && await page.locator('#marks .cbm.cb-s').count() === 1, 'a setup planted, with its mark');
+  await page.evaluate(id => { SW.UI.closeSheet(); SW.APP.open(id); const i = SW.ED.blocks().findIndex(b => /The key is gone/.test(b.x)); SW.ED.go(i, 0, true); }, ep2);
+  await settle();
+  await page.evaluate(() => SW.APP.ACT.cont({ v: 'setups' }));
+  await settle();
+  ok(/Waiting for a payoff · 1/.test(await page.textContent('#sheet')), 'the setup from E1 waits in E2');
+  await page.click('#sheet [data-act="cbpay"]');
+  await settle();
+  ok(await page.evaluate(id => SW.APP.read(id).cb[0].pay && SW.APP.read(id).cb[0].pay.pid === SW.APP.project.id, ep1) && /Paid off · 1/.test(await page.textContent('#sheet')), 'paid off in E2');
+  await shot('87-setups');
+  ok(await page.locator('#marks .cbm.cb-p').count() === 1, 'the payoff line has its mark');
+  // Echoes across episodes.
+  await page.click('#sheet [data-act="ctab"][data-v="echoes"]');
+  await settle();
+  ok(/been staring at that for ten minutes/.test(await page.textContent('#sheet')) && /E1 · scene 1/.test(await page.textContent('#sheet')), 'an echo from E1 in E2');
+  await shot('88-echoes');
+  await page.evaluate(() => SW.UI.closeSheet());
+  await shot('89-cb-marks');
+  // Scripts, grouped by series.
+  await page.evaluate(() => SW.APP.ACT.projects());
+  await settle();
+  ok(await page.evaluate(() => /Night Flights/.test(document.querySelector('#sheet .lbl:nth-of-type(1)') ? document.getElementById('sheet').textContent : '') && document.querySelectorAll('#sheet .epn').length === 2), 'Scripts lists the episodes under the series');
+  await shot('90-scripts');
+  await page.evaluate(() => SW.UI.closeSheet());
+  // A backup locked with a password, and opened again.
+  const nScripts = await page.evaluate(() => SW.APP.index().length);
+  await page.evaluate(() => SW.APP.ACT.files());
+  await settle();
+  await page.click('#sheet [data-act="backlock"]');
+  await settle();
+  await page.fill('#bk1', 'correct horse 42');
+  await page.fill('#bk2', 'correct horse 41');
+  await page.click('#sheet [data-act="backlockgo"]');
+  ok(/not the same/.test(await page.textContent('#toast')), 'two different passwords are refused');
+  await page.fill('#bk2', 'correct horse 42');
+  await shot('91-backlock');
+  const dlLock = page.waitForEvent('download');
+  await page.click('#sheet [data-act="backlockgo"]');
+  const lockedFile = await dlLock;
+  const locked = fs.readFileSync(await lockedFile.path(), 'utf8');
+  ok(/locked\.scriptwright$/.test(lockedFile.suggestedFilename()) && /^\{"scriptwright":"sealed"/.test(locked) && locked.indexOf('HELENA') < 0, 'the locked backup is saved, and nothing in it can be read: ' + lockedFile.suggestedFilename());
+  await page.evaluate(t => SW.APP.importText(t, 'x.scriptwright'), locked);
+  await settle();
+  ok(await page.locator('#bkpw').count() === 1, 'opening it asks for the password');
+  await shot('92-unseal');
+  await page.fill('#bkpw', 'wrong one');
+  await page.click('#sheet [data-act="unsealgo"]');
+  await page.waitForFunction(() => /does not open/.test(document.getElementById('toast').textContent), null, { timeout: 8000 }).catch(() => {});
+  ok(/does not open/.test(await page.textContent('#toast')) && await page.evaluate(() => SW.APP.index().length) === nScripts, 'a wrong password opens nothing');
+  await page.fill('#bkpw', 'correct horse 42');
+  await page.click('#sheet [data-act="unsealgo"]');
+  await page.waitForFunction(n => SW.APP.index().length > n, nScripts, { timeout: 8000 }).catch(() => {});
+  ok(await page.evaluate(n => SW.APP.index().length === n * 2, nScripts), 'the right one restores every script');
+  ok(await page.evaluate(() => { const r = SW.SERIES.list().find(s => / \(restored\)$/.test(s.name)); return r && SW.SH.episodes(SW.APP.index(), r.id).length === 2 && r.facts.length === 1 && r.rel['HELENA|MARC'] === 'old friends'; }), 'the series comes back beside the old one, with its episodes, facts and links');
+  ok(await page.evaluate(() => { const r = SW.SERIES.list().find(s => / \(restored\)$/.test(s.name)), eps = SW.SH.episodes(SW.APP.index(), r.id), a = SW.APP.read(eps[0].id); return a.cb[0].pay && a.cb[0].pay.pid === eps[1].id; }), 'and the restored setup still pays off in the restored episode 2');
+  await page.evaluate(id => { SW.UI.closeSheet(); SW.APP.open(id); }, ep1);
+  await settle();
+
   // A long script: page markers and timing.
   const t0 = Date.now();
   await page.evaluate(() => {
