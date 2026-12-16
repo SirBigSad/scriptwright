@@ -358,7 +358,7 @@ function ok(cond, what) { if (cond) console.log('  ok   ' + what); else { fails+
   await page.click('#inkBtn');
   await settle();
   ok(await page.evaluate(() => document.documentElement.classList.contains('inkOn') && !!document.querySelector('#pill [data-act="inkdone"]')), 'ink mode: the ink tools take the pill');
-  const lineBox = async i => page.evaluate(i => { const r = SW.ED.el(i).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, i);
+  const lineBox = async i => page.evaluate(i => { const sc = document.getElementById('scroll'), e = SW.ED.el(i), rr = e.getBoundingClientRect(); if (rr.top < 80 || rr.bottom > innerHeight - 150) sc.scrollTop += rr.top - innerHeight / 3; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, i);
   const dlg = await page.evaluate(() => SW.ED.blocks().findIndex(b => b.t === 'dialogue'));
   const lb = await lineBox(dlg);
   const stroke = async (x0, y0, dx, dy, n = 14) => { await page.mouse.move(x0, y0); await page.mouse.down(); for (let k = 1; k <= n; k++) await page.mouse.move(x0 + dx * k / n, y0 + dy * k / n + Math.sin(k) * 3); await page.mouse.up(); await page.waitForTimeout(80); };
