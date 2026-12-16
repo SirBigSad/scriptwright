@@ -1,3 +1,4 @@
 tests/shots*/
 node_modules/
 *.log
+tests/sample.pdf

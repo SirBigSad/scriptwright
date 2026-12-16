@@ -30,9 +30,18 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
                 <data android:mimeType="text/plain" />
+                <data android:mimeType="text/xml" />
+                <data android:mimeType="application/xml" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
             <!-- Hold the icon for "Quick capture": straight to the scratchpad. -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- Hands a shared PDF or script file to the app picked in the share sheet: read-only, one cache folder. -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="com.sirbigsad.scriptwright.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

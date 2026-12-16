@@ -194,8 +194,53 @@ function ok(cond, what) { if (cond) console.log('  ok   ' + what); else { fails+
   b = await blocks();
   ok(b.some(x => x[0] === 'character' && x[1] === 'MAYA'), 'a jotted "Maya: ..." line lands as a name and dialogue');
 
-  // Back to the sample for theme pictures, with the tray open.
-  await page.evaluate(() => { const e = SW.APP.index().find(x => /Departure/.test(x.title)); SW.APP.open(e.id); });
+  console.log('Pages and export');
+  await page.evaluate(() => { const e = SW.APP.index().find(x => x.title === 'The Departure'); SW.APP.open(e.id); });
+  await settle();
+  // Make the runway speeches dual, then look at the pages.
+  await page.evaluate(() => { const bl = SW.ED.blocks(); let i = bl.findIndex((b, k) => b.t === 'character' && /HELENA/.test(b.x) && k > 0 && bl[k - 2].t === 'character' && /PILOT/.test(bl[k - 2].x)); SW.ED.go(i); });
+  await page.locator('#ribbon [data-t="dual"]').click();
+  await page.locator('[data-act="done"]').click();
+  await page.click('#viewBtn');
+  await page.waitForTimeout(600);
+  ok(await page.evaluate(() => document.documentElement.classList.contains('pages')), 'the page button opens page view');
+  ok(await page.locator('#pages .pg').count() === 2, 'a title page and one script page: ' + await page.locator('#pages .pg').count());
+  ok(await page.evaluate(() => { const l = [...document.querySelectorAll('#pages .pg .ln')]; const p = l.find(x => x.textContent === 'PILOT (O.S.)'), h = l.find(x => x.textContent === 'HELENA' && x.style.top === p.style.top); return !!(p && h); }), 'dual dialogue side by side on the page');
+  await shot('30-pages-title');
+  await page.evaluate(() => { const s = document.getElementById('scroll'); s.scrollTop = document.querySelector('#pages .pg[data-n="1"]').offsetTop * 0.45; });
+  await page.waitForTimeout(300);
+  await shot('31-pages');
+  await page.click('[data-act="zoom"]');
+  await page.waitForTimeout(300);
+  ok(await page.evaluate(() => SW.APP.pz === 1.5), 'zoom makes the page larger');
+  await shot('31b-pages-zoom');
+  await page.click('[data-act="zoom"]');
+  await page.click('[data-act="zoom"]');
+  await page.locator('#pages .ln', { hasText: 'EXT. RUNWAY - DAWN' }).click();
+  await settle();
+  ok(await page.evaluate(() => !document.documentElement.classList.contains('pages') && SW.ED.current().x === 'EXT. RUNWAY - DAWN'), 'tapping a line goes back to writing there');
+  await page.evaluate(() => SW.APP.ACT.files());
+  await settle();
+  await page.fill('#wm', 'For Alex');
+  await page.click('[data-act="pdfSn"]');
+  await settle();
+  await shot('32-export');
+  const pdf = await page.evaluate(() => SW.APP.pdf().then(o => ({ n: o.pages, head: String.fromCharCode.apply(null, o.bytes.slice(0, 8)), len: o.bytes.length, wm: /For Alex/.test(new TextDecoder('latin1').decode(o.bytes)) })));
+  ok(pdf.head === '%PDF-1.4' && pdf.n === 2 && pdf.len > 100000, 'the app makes a PDF with the fonts in it (' + Math.round(pdf.len / 1024) + ' KB, ' + pdf.n + ' pages)');
+  ok(pdf.wm, 'with the watermark typed in the sheet');
+  const dl = page.waitForEvent('download');
+  await page.click('[data-act="pdfsave"]');
+  const file = await dl;
+  ok(/The Departure\.pdf$/.test(file.suggestedFilename()), 'Save PDF hands over ' + file.suggestedFilename());
+  await page.evaluate(() => SW.UI.closeSheet());
+  const fdx = await page.evaluate(() => SW.FDX.write(SW.APP.project));
+  await page.evaluate(t => SW.APP.importText(t.replace('The Departure', 'Departure (from Final Draft)'), 'x.fdx'), fdx);
+  await settle();
+  const imp = await page.evaluate(() => [SW.APP.project.title, SW.ED.blocks().length, SW.ED.blocks().filter(b => b.d).length]);
+  ok(/from Final Draft/.test(imp[0]) && imp[1] > 20 && imp[2] === 1, 'a Final Draft file opens as a new script: ' + JSON.stringify(imp));
+
+
+  await page.evaluate(() => { const e = SW.APP.index().find(x => x.title === 'The Departure'); SW.APP.open(e.id); });
   await page.evaluate(() => { if (!SW.APP.S.tray) SW.APP.ACT.tray(); });
   await page.waitForTimeout(600);
   ok(await page.evaluate(() => document.querySelector('#tray .card .ttl') !== null), 'the tray shows the pinned card');

@@ -3,6 +3,9 @@
 require('../src/core.js');
 require('../src/fountain.js');
 require('../src/sample.js');
+require('../src/fdx.js');
+require('../src/pdf.js');
+const fs = require('fs');
 const C = SW.C, F = SW.F;
 let fails = 0;
 function ok(c, what) { if (c) console.log('  ok   ' + what); else { fails++; console.log('  FAIL ' + what); } }
@@ -52,8 +55,51 @@ ok(C.eighths(54) === '1' && C.eighths(20) === '3/8' && C.eighths(74) === '1 3/8'
 const st = C.stats(r.blocks);
 ok(st.pages === 1 && st.scenes.length === 3 && st.words > 100, 'sample stats: ' + st.pages + ' page, ' + st.words + ' words');
 
+console.log('Dual dialogue on the page');
+const dualBl = [B('scene', 'INT. A - DAY'), B('character', 'PILOT'), B('dialogue', 'Five minutes, then I go without you!'), B('character', 'HELENA', { d: 1 }), B('dialogue', 'Then give me four.')];
+L = C.paginate(dualBl);
+const rows = L.pages[0].lines.filter(l => l.t === 'dual');
+ok(rows.length >= 2 && rows[0].l.s === 'PILOT' && rows[0].r.s === 'HELENA', 'two speakers side by side');
+ok(rows.every(r => (!r.l || r.l.s.length <= 28) && (!r.r || r.r.s.length <= 28)), 'columns stay narrow');
+
+console.log('Final Draft');
+const sp = C.newProject('x', F.parse(SW.SAMPLE).blocks); sp.tp = Object.assign(sp.tp, F.parse(SW.SAMPLE).tp);
+sp.blocks[20].d = 1;
+const fx = SW.FDX.write(sp), back2 = SW.FDX.parse(fx);
+ok(/<DualDialogue>/.test(fx) && /Type="Scene Heading"/.test(fx), 'writes paragraphs and DualDialogue');
+ok(JSON.stringify(back2.blocks.map(b => [b.t, b.x, !!b.d])) === JSON.stringify(sp.blocks.map(b => [b.t, b.x, !!b.d])), 'round trip keeps every block, notes and dual included');
+ok(back2.tp.title === 'The Departure' && back2.tp.author === 'You' && back2.tp.draft === 'First draft', 'title page read back: ' + JSON.stringify(back2.tp));
+const ext = '<?xml version="1.0"?><FinalDraft DocumentType="Script" Version="4"><Content><Paragraph Type="Scene Heading" Number="12A"><SceneProperties Length="1"/><Text>INT. A &amp; B</Text></Paragraph><Paragraph Type="Action"><Text Style="Bold">Hi </Text><Text>there</Text></Paragraph><Paragraph Type="Shot"><Text>close on her</Text></Paragraph></Content><PageLayout BottomMargin="72"><AutoCastList/></PageLayout><SmartType><Characters><Character>BOB</Character></Characters></SmartType></FinalDraft>';
+const ep = SW.FDX.parse(ext);
+ok(ep.blocks[0].x === 'INT. A & B' && ep.blocks[0].n === '12A' && ep.blocks[1].x === 'Hi there' && ep.blocks[2].t === 'scene', 'reads text runs, entities, numbers and shots');
+const eout = SW.FDX.write(Object.assign(C.newProject('t'), { tp: {}, blocks: ep.blocks, fdxKeep: ep.keep, fdxAttrs: ep.attrs }));
+ok(eout.includes('<Text Style="Bold">Hi </Text>') && eout.includes('<SceneProperties Length="1"/>'), 'untouched paragraphs go back out exactly');
+ok(eout.includes('<SmartType><Characters><Character>BOB</Character></Characters></SmartType>') && eout.includes('Version="4"'), 'unknown parts of the file are kept');
+const edited = ep.blocks.map(b => b.t === 'action' ? Object.assign({}, b, { x: 'Hello there' }) : b);
+const eout2 = SW.FDX.write(Object.assign(C.newProject('t'), { tp: {}, blocks: edited }));
+ok(eout2.includes('<Text>Hello there</Text>') && !eout2.includes('Hi </Text>'), 'an edited paragraph is written fresh');
+let bad = false; try { SW.FDX.parse('<html></html>'); } catch (e) { bad = true; }
+ok(bad, 'a file that is not Final Draft is refused');
+
+console.log('PDF');
+const fonts = { regular: fs.readFileSync(__dirname + '/../src/fonts/CourierPrime-Regular.ttf'), bold: fs.readFileSync(__dirname + '/../src/fonts/CourierPrime-Bold.ttf') };
+const big = filler(24).concat([B('character', 'MAYA'), B('dialogue', longSpeech)], sp.blocks); for (let i = 0; i < 30; i++) big.push(B('scene', 'INT. ROOM ' + i), B('action', filler(1)[0].x + ' “Quotes” — and (brackets) \\ too.'), B('character', 'MAYA'), B('dialogue', longSpeech));
+const pdf = SW.PDF.make(Object.assign({}, sp, { blocks: big }), { sceneNumbers: true, watermark: { text: 'For Alex', mode: 'diagonal' } }, fonts);
+const txt = Buffer.from(pdf.bytes).toString('latin1');
+ok(txt.startsWith('%PDF-1.4') && txt.trimEnd().endsWith('%%EOF'), 'a PDF file');
+ok(pdf.pages === pdf.scriptPages + 1 && (txt.match(/\/Type \/Page /g) || []).length === pdf.pages, pdf.pages + ' pages, title page first');
+const xref = +txt.match(/startxref\n(\d+)/)[1];
+ok(txt.slice(xref, xref + 4) === 'xref', 'the cross-reference table is where the file says');
+const offs = [...txt.slice(xref).matchAll(/^(\d{10}) 00000 n $/gm)].map(m => +m[1]);
+ok(offs.length > 5 && offs.every((o, k) => txt.slice(o).startsWith((k + 1) + ' 0 obj')), 'every object is where the table says');
+ok(txt.includes('(\\(MORE\\)) Tj') && txt.includes("(MAYA \\(CONT'D\\)) Tj"), '(MORE) and (CONT\'D) printed');
+ok(txt.includes('\\223Quotes\\224') && txt.includes('\\227'), 'curly quotes and dashes in the font\'s own codes');
+ok(txt.includes('/FontFile2') && txt.includes('/CourierPrime-Bold'), 'Courier Prime embedded');
+fs.writeFileSync(__dirname + '/../tests/sample.pdf', pdf.bytes);
+
 console.log('Repairs');
-const t = C.tidy({ blocks: [{ t: 'nope', x: 5 }, null, { id: 'a', t: 'scene', x: 'INT' }, { id: 'a', t: 'character', x: 'B', d: 1 }] });
+const t = C.tidy({ blocks: [{ t: 'nope', x: 5 }, null, { id: 'a', t: 'scene', x: 'INT', n: '4A', fr: '<P/>', fo: 'scene|INT' }, { id: 'a', t: 'character', x: 'B', d: 1 }] });
+ok(t.blocks[1].n === '4A' && t.blocks[1].fr === '<P/>', 'tidy keeps locked numbers and Final Draft source');
 ok(t.blocks.length === 3 && t.blocks[0].t === 'action' && t.blocks[2].id !== 'a' && t.blocks[2].d === 1, 'tidy repairs kinds, text and copied ids');
 ok(C.tidy(null).blocks.length === 1, 'an empty project gets one block');
 const j = C.fromJot('scene: exterior runway dawn');

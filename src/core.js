@@ -80,6 +80,9 @@
     p.blocks = p.blocks.filter(function (b) { return b && typeof b === 'object'; }).map(function (b) {
       var n = { id: typeof b.id === 'string' && b.id && !seen[b.id] ? b.id : uid('b'), t: TYPES.indexOf(b.t) >= 0 ? b.t : 'action', x: typeof b.x === 'string' ? b.x : '' };
       if (b.d && n.t === 'character') n.d = 1;
+      if (typeof b.n === 'string' && b.n) n.n = b.n;
+      if (typeof b.fx === 'string' && b.fx) n.fx = b.fx;
+      if (typeof b.fr === 'string' && b.fr && typeof b.fo === 'string') { n.fr = b.fr; n.fo = b.fo; }
       seen[n.id] = 1;
       return n;
     });
@@ -89,6 +92,8 @@
     if (!Array.isArray(p.scratch)) p.scratch = [];
     if (typeof p.made !== 'number') p.made = 0;
     if (typeof p.saved !== 'number') p.saved = 0;
+    if (typeof p.fdxKeep !== 'string') delete p.fdxKeep;
+    if (!p.fdxAttrs || typeof p.fdxAttrs !== 'object') delete p.fdxAttrs;
     return p;
   }
 
@@ -245,12 +250,27 @@
 
   /** The printed text of a block: upper case where the page wants it, a paren wrapped in brackets, (CONT'D) added. */
   function printed(b, cont) {
-    var x = b.x.replace(/\s+$/, '');
+    var x = b.x.replace(/\[\[[\s\S]*?\]\]/g, '').replace(/\*{1,3}([^*\n]+?)\*{1,3}/g, '$1').replace(/\s+$/, '');
     if (b.t === 'character') { x = x.replace(/\^\s*$/, '').toUpperCase(); if (cont) x += " (CONT'D)"; }
     else if (UPPER[b.t]) x = x.toUpperCase();
     if (b.t === 'paren') { x = x.trim(); if (x && x[0] !== '(') x = '(' + x; if (x && x[x.length - 1] !== ')') x += ')'; }
     return x;
   }
+
+  // Dual dialogue: two narrower columns. Each column is a list of lines { t, s, i }.
+  var DUALW = { character: 24, paren: 22, dialogue: 28 };
+  function dualCol(u, cont) {
+    var out = [];
+    u.parts.forEach(function (p) {
+      var src = p.t === 'character' ? p.cue + (cont[p.i] ? " (CONT'D)" : '') : p.lines.join(' ');
+      wrap(src, DUALW[p.t] || 28).forEach(function (s) { out.push({ t: p.t, s: s, i: p.i }); });
+    });
+    return out;
+  }
+
+  /** Where each element sits on a printed page, in inches from the left edge (US Letter and A4 alike). */
+  var LAYOUT = { scene: 1.5, action: 1.5, character: 3.7, paren: 3.1, dialogue: 2.5, transition: 'right', more: 3.7,
+    right: 7.5, dual: [{ character: 2.5, paren: 2.0, dialogue: 1.5 }, { character: 5.6, paren: 5.1, dialogue: 4.6 }] };
 
   /** Where a block may be split: the last line index (exclusive end) ≤ max that ends a sentence, or max itself. */
   function bestSplit(lines, min, max) {
@@ -291,16 +311,30 @@
           if (blocks[i].t !== 'note') u.parts.push({ i: i, t: blocks[i].t, lines: wrap(printed(blocks[i]), WIDTH[blocks[i].t]) });
           i++;
         }
-        units.push(u);
+        // A cue marked dual speaks beside the speech just before it: the two become one unit, side by side.
+        var prevU = units[units.length - 1];
+        if (b.d && prevU && prevU.kind === 'talk') {
+          units[units.length - 1] = { kind: 'dual', parts: prevU.parts.concat(u.parts), cols: [dualCol(prevU, cont), dualCol(u, cont)] };
+        } else units.push(u);
       } else {
         units.push({ kind: b.t, parts: [{ i: i, t: b.t, lines: wrap(printed(b), WIDTH[b.t] || 60) }] });
         i++;
       }
     }
 
-    function need(unit) { var n = 0; unit.parts.forEach(function (p) { n += p.lines.length; }); return n; }
+    function need(unit) {
+      if (unit.kind === 'dual') return Math.max(unit.cols[0].length, unit.cols[1].length);
+      var n = 0; unit.parts.forEach(function (p) { n += p.lines.length; }); return n; }
     function placeWhole(unit) {
       space(gap(unit.parts[0].t));
+      if (unit.kind === 'dual') {
+        unit.parts.forEach(function (p) { if (start[p.i] === undefined) start[p.i] = pg.n; });
+        for (var r = 0; r < need(unit); r++) {
+          var L0 = unit.cols[0][r] || null, R0 = unit.cols[1][r] || null;
+          pg.lines.push({ t: 'dual', s: '', i: L0 ? L0.i : R0.i, l: L0, r: R0 });
+        }
+        return;
+      }
       unit.parts.forEach(function (p) {
         if (start[p.i] === undefined) start[p.i] = pg.n;
         p.lines.forEach(function (s) { put(p.t, s, p.i); });
@@ -430,7 +464,7 @@
 
   SW.C = {
     TYPES: TYPES, LABEL: LABEL, SHORT: SHORT, PRINTED: PRINTED, UPPER: UPPER, ENTER: ENTER, EMPTY_ENTER: EMPTY_ENTER, CYCLE: CYCLE,
-    TIMES: TIMES, TRANSITIONS: TRANSITIONS, PREFIXES: PREFIXES, SCENE_RE: SCENE_RE, PAGE: PAGE,
+    TIMES: TIMES, LAYOUT: LAYOUT, TRANSITIONS: TRANSITIONS, PREFIXES: PREFIXES, SCENE_RE: SCENE_RE, PAGE: PAGE,
     tab: tab, cycle: cycle, uid: uid, block: block, newProject: newProject, tidy: tidy, name: name, exts: exts, heading: heading,
     scenes: scenes, sceneOf: sceneOf, suggestNames: suggestNames, suggestScene: suggestScene, suggestTransition: suggestTransition,
     contd: contd, wrap: wrap, printed: printed, paginate: paginate, eighths: eighths, stats: stats, fromJot: fromJot

@@ -28,6 +28,7 @@
     spark: 'M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6',
     more: 'M5 12h.01M12 12h.01M19 12h.01',
     chev: 'M9 6l6 6-6 6',
+    page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 8h6M9 12h6M9 16h3',
     copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
     inbox: 'M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z'
   };
@@ -139,7 +140,8 @@
       r('chars', 'user', 'Characters', 'Cards you can pin above the page') +
       r('scratch', 'inbox', 'Scratchpad', p.scratch.length ? p.scratch.length + (p.scratch.length === 1 ? ' line waiting' : ' lines waiting') : 'Jot lines and ideas for later') +
       r('titlepage', 'title', 'Title page', '') +
-      r('files', 'io', 'Import and export', 'Fountain files, sharing, backups') +
+      r('pageview', 'page', SW.APP.S.view === 'pages' ? 'Back to writing' : 'Page view', 'The script as printed pages') +
+      r('files', 'io', 'Export and import', 'PDF, Final Draft, Fountain, backups') +
       '<span class="lbl">The app</span>' +
       r('look', 'look', 'Look and focus', 'Themes, text size, focus fade, typewriter') +
       r('settings', 'gear', 'Settings', '') +
@@ -263,17 +265,72 @@
 
   // ---------- files ----------
   UI.files = function () {
+    var S = SW.APP.S;
     var r = function (act, ic, t1, t2) { return '<button class="row" data-act="' + act + '">' + UI.icon(ic) + '<div class="grow"><div class="t1">' + t1 + '</div><div class="t2">' + t2 + '</div></div></button>'; };
-    return head('Import and export', 'Files go only where you send them.') +
-      '<div class="sect"><span class="lbl">This script</span>' +
-      r('exportf', 'file', 'Save as a Fountain file', '.fountain, the plain-text screenplay format most apps open') +
-      r('sharef', 'share', 'Share as text', 'Send the Fountain text to another app') + '</div>' +
+    var pair = function (a1, l1, a2, l2) { return '<div class="actions" style="margin-top:6px"><button class="btn primary" data-act="' + a1 + '">' + UI.icon('io') + l1 + '</button><button class="btn" data-act="' + a2 + '">' + UI.icon('share') + l2 + '</button></div>'; };
+    return head('Export', 'Files go only where you send them.') +
+      '<div class="sect"><span class="lbl">PDF · ' + (S.page === 'a4' ? 'A4' : 'US Letter') + ', 12 pt Courier Prime</span>' +
+      pair('pdfsave', 'Save PDF', 'pdfshare', 'Share PDF') +
+      tog('pdfTitle', S.pdfTitle, 'Title page', 'From Title page in the menu') +
+      tog('pdfSn', S.pdfSn, 'Scene numbers', 'Both sides of each heading, for production drafts') +
+      tog('pdfBold', S.pdfBold, 'Bold scene headings', '') +
+      '<label class="field"><span>Watermark (optional): a reader\'s name, "Draft", a date</span><input id="wm" maxlength="60" value="' + esc(S.wm) + '" placeholder="Nothing"></label>' +
+      seg('wmMode', S.wmMode, [['diagonal', 'Across each page'], ['footer', 'At the foot']]) + '</div>' +
+      '<div class="sect"><span class="lbl">Final Draft · .fdx</span>' + pair('fdxsave', 'Save .fdx', 'fdxshare', 'Share') +
+      '<p class="muted" style="margin:6px 2px 0">Opens in Final Draft, WriterDuet, Fade In and Highland. Settings from a Final Draft file you opened here go back out unchanged.</p></div>' +
+      '<div class="sect"><span class="lbl">Fountain · plain text</span>' + pair('exportf', 'Save .fountain', 'fountshare', 'Share') +
+      r('sharef', 'note', 'Share as text', 'Paste the script into a message or note') + '</div>' +
       '<div class="sect"><span class="lbl">Bring one in</span>' +
-      r('importf', 'io', 'Open a Fountain file', 'Becomes a new script; nothing is replaced') + '</div>' +
+      r('importf', 'file', 'Open a file', 'Final Draft (.fdx), Fountain or a backup. It becomes a new script; nothing is replaced') + '</div>' +
       '<div class="sect"><span class="lbl">Every script</span>' +
       r('backup', 'copy', 'Back up everything', 'One .scriptwright file with all your scripts') +
-      r('restore', 'inbox', 'Restore a backup', 'Adds the scripts in it; yours stay') + '</div>' +
-      '<p class="muted" style="margin-top:14px">PDF and Final Draft files arrive in the next stage.</p>';
+      r('restore', 'inbox', 'Restore a backup', 'Adds the scripts in it; yours stay') + '</div>';
+  };
+
+  // ---------- the page view ----------
+  /** The script as printed pages (the same layout as the PDF): 96 px an inch, 16 px Courier lines, scaled to fit. */
+  UI.pages = function (p, lay, o) {
+    var L = C.LAYOUT, PX = 96, W = o.size === 'a4' ? 794 : 816, Hh = o.size === 'a4' ? 1123 : 1056;
+    var sn = {};
+    C.scenes(p.blocks).forEach(function (s) { sn[s.i] = p.blocks[s.i].n || String(s.n); });
+    var top = function (row) { return PX + row * 16; };
+    var line = function (row, x, s, cls, i, right) {
+      return '<div class="ln' + (cls ? ' ' + cls : '') + '"' + (i >= 0 ? ' data-act="pgline" data-i="' + i + '"' : '') + ' style="top:' + top(row) + 'px;' +
+        (right ? 'right:' + (W - L.right * PX) + 'px' : 'left:' + Math.round(x * PX) + 'px') + '">' + esc(s) + '</div>';
+    };
+    var out = [];
+    var tp = p.tp || {};
+    if (o.titlePage !== false && (tp.title || tp.author)) {
+      var h = '', row = 18;
+      var centre = function (s, cls) { h += '<div class="ln c' + (cls ? ' ' + cls : '') + '" style="top:' + top(row++) + 'px">' + esc(s) + '</div>'; };
+      String(tp.title || '').split('\n').forEach(function (l) { centre(l.toUpperCase(), o.boldHeadings !== false ? 'b' : ''); });
+      row++;
+      if (tp.credit) { String(tp.credit).split('\n').forEach(function (l) { centre(l); }); row++; }
+      if (tp.author) String(tp.author).split('\n').forEach(function (l) { centre(l); });
+      if (tp.source) { row += 2; String(tp.source).split('\n').forEach(function (l) { centre(l); }); }
+      var contact = String(tp.contact || '').split('\n').filter(Boolean);
+      contact.forEach(function (l, k) { h += line(54 - contact.length + k, L.scene, l, '', -1); });
+      if (tp.draft) h += line(53, 0, tp.draft, '', -1, true);
+      out.push('<div class="pg title" data-n="0" style="width:' + W + 'px;height:' + Hh + 'px">' + h + '</div>');
+    }
+    lay.pages.forEach(function (pg) {
+      var h = '';
+      if (pg.n > 1) h += '<div class="ln" style="top:' + (PX / 2) + 'px;right:' + (W - L.right * PX) + 'px">' + pg.n + '.</div>';
+      pg.lines.forEach(function (l, row) {
+        if (l.t === 'blank' || (!l.s && l.t !== 'dual')) return;
+        if (l.t === 'dual') {
+          [l.l, l.r].forEach(function (part, col) { if (part && part.s) h += line(row, L.dual[col][part.t], part.s, '', part.i); });
+          return;
+        }
+        var cls = l.t === 'scene' && o.boldHeadings !== false ? 'b' : l.t === 'more' ? 'more' : '';
+        h += line(row, L[l.t] || L.action, l.s, cls, l.i, l.t === 'transition');
+        if (l.t === 'scene' && o.sceneNumbers && sn[l.i] && lay.start[l.i] === pg.n && (row === 0 || pg.lines[row - 1].i !== l.i)) {
+          h += '<div class="ln sn" style="top:' + top(row) + 'px;right:' + (W - 1.35 * PX) + 'px">' + esc(sn[l.i]) + '</div>' + line(row, 7.65, sn[l.i], 'sn', -1);
+        }
+      });
+      out.push('<div class="pg" data-n="' + pg.n + '" style="width:' + W + 'px;height:' + Hh + 'px">' + h + '<div class="pgno">' + pg.n + '</div></div>');
+    });
+    return '<div class="pgs">' + out.join('') + '</div>';
   };
 
   // ---------- look and focus ----------
@@ -322,7 +379,10 @@
       '<h3>Pages</h3><p>The page reflows to fit your phone. The "Page break · p. 2" markers show where a printed page would begin, using the real rules: 12 pt Courier, about 54 lines a page, no heading or name left at the bottom of a page, and speeches split with (MORE) and (CONT\'D).</p>' +
       '<h3>Scenes and characters</h3><p>Tap the scene name at the top, or the list button, to see every scene with its length in eighths of a page. Characters gives each person a card; pin cards and they wait in the tray above the page (the pin at the top opens and closes it).</p>' +
       '<h3>Scratchpad</h3><p>Lines kept for later. Send one into the script when you are ready; it lands after the line you were on.</p>' +
-      '<h3>Files</h3><p>Fountain is the plain-text screenplay format that Highland, Slugline, WriterDuet and Final Draft can open. Back up everything makes one file of all your scripts; keep it somewhere safe.</p>' +
+      '<h3>Page view</h3><p>The page button at the top (or Page view in the menu) shows the script as printed pages: US Letter or A4, 12 pt Courier Prime, 1.5" left margin, page numbers, (MORE) and (CONT\'D) where speeches cross a page, and dual dialogue side by side. Tap any line to go back to writing right there. Write on the pill takes you back too.</p>' +
+      '<h3>Export</h3><p>Export in the menu (or on the pill in page view) makes a PDF, a Final Draft (.fdx) file or a Fountain file. Save puts it where you choose; Share hands it to email, messages or Drive. The PDF can have a title page, scene numbers, and a watermark with a reader\'s name, across each page or at the foot.</p>' +
+      '<h3>Bringing scripts in</h3><p>Open a file takes Final Draft (.fdx), Fountain and backups; each becomes a new script. You can also open an .fdx or .fountain file from another app with Scriptwright. Final Draft settings in an opened file (page layout, SmartType and the like) are kept and go back out with it, and lines you have not changed go back out exactly as they came in.</p>' +
+      '<h3>Backups</h3><p>Back up everything makes one file of all your scripts; keep it somewhere safe.</p>' +
       '<h3>Keyboard</h3><ul><li><kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> step through elements</li><li><kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>6</kbd>: Scene, Action, Character, Paren, Dialogue, Transition; <kbd>Ctrl</kbd>+<kbd>8</kbd> Note</li>' +
       '<li><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> dual dialogue; <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo; <kbd>Ctrl</kbd>+<kbd>J</kbd> scenes</li></ul>' +
       '<h3>Saving</h3><p>Everything saves by itself a moment after you stop typing, and again when you leave the app.</p></div>';

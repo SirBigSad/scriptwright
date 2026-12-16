@@ -20,7 +20,8 @@
   A.errors = function () { return errs; };
 
   // ---------- settings ----------
-  var DEF = { theme: 'auto', size: 16, fade: false, typewriter: false, marks: true, sn: true, contd: true, page: 'letter', buzz: true, lefty: false, last: '', seen: '', tray: false };
+  var DEF = { theme: 'auto', size: 16, fade: false, typewriter: false, marks: true, sn: true, contd: true, page: 'letter', buzz: true, lefty: false, last: '', seen: '', tray: false,
+    view: 'flow', pdfTitle: true, pdfSn: false, pdfBold: true, wm: '', wmMode: 'diagonal' };
   var S = A.S = Object.assign({}, DEF, store.json('settings', {}));
   function saveS() { store.put('settings', JSON.stringify(S)); }
 
@@ -167,6 +168,7 @@
     Object.keys(after).forEach(function (i) { var e = kids[i]; if (e) html += '<div class="pill" style="top:' + (e.offsetTop + e.offsetHeight + 0.9 * S.size) + 'px">Page break · p. ' + after[i] + '</div>'; });
     marks.innerHTML = html;
     drawSide();
+    if (S.view === 'pages') drawPages();
     if (all) onCaret();
     else indicators();
   }
@@ -203,7 +205,7 @@
     ind.querySelector('.h').textContent = s ? (s.head || 'Untitled scene') : A.project.title;
     var pg = 1, L = st.layout;
     for (var i = c.i; i >= 0; i--) if (L.start[i] !== undefined) { pg = L.start[i]; break; }
-    document.getElementById('pageInd').textContent = 'p. ' + pg + ' / ' + st.pages;
+    document.getElementById('pageInd').textContent = S.view === 'pages' ? st.pages + (st.pages === 1 ? ' page' : ' pages') : 'p. ' + pg + ' / ' + st.pages;
   }
 
   // Focus fade: the block the caret is in and, for talk, the whole exchange around it.
@@ -241,14 +243,16 @@
   }
   var barsKey = '';
   function drawBars() {
-    var t = curType(), d = curDual(), key = t + d + typing() + ED.canUndo() + ED.canRedo();
+    var t = curType(), d = curDual(), key = t + d + typing() + ED.canUndo() + ED.canRedo() + S.view + A.pz;
     if (key === barsKey) return;
     barsKey = key;
     document.getElementById('ribbon').innerHTML = RIB.map(function (r) {
       var on = r[0] === 'dual' ? d : r[0] === t;
       return '<button data-act="el" data-t="' + r[0] + '" data-keep class="' + (r[0] === 'dual' ? 'dual ' : '') + (on ? 'on' : '') + '">' + r[1] + '</button>';
     }).join('');
-    document.getElementById('pill').innerHTML = PILL.map(function (r, k) {
+    if (S.view === 'pages') {
+      document.getElementById('pill').innerHTML = '<button data-act="write">' + UI.icon('pen').replace('<svg', '<svg style="display:inline;width:16px;height:16px;vertical-align:-3px;margin-right:6px"') + 'Write</button><span class="sep"></span><button data-act="zoom">' + (A.pz === 2 ? 'Fit' : 'Zoom') + '</button><span class="sep"></span><button data-act="files">Export</button>';
+    } else document.getElementById('pill').innerHTML = PILL.map(function (r, k) {
       var lbl = r[0] === 'character' && window.innerWidth < 390 ? 'Char' : r[1];
       return (k ? '<span class="sep"></span>' : '') + '<button data-act="el" data-t="' + r[0] + '" class="' + (r[0] === t ? 'on' : '') + '">' + lbl + '</button>';
     }).join('') + '<span class="sep"></span><button class="more" data-act="more" aria-label="All elements">⋯</button>';
@@ -335,13 +339,67 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { A.fileDone('saved'); }, 50);
   }
+  /** Saves bytes (a PDF) to a file the writer picks. */
+  function saveBytes(name, mime, bytes) {
+    fileCb = null;
+    if (N && N.saveFileB64) { N.saveFileB64(name, mime, SW.PDF.b64(bytes)); return; }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { A.fileDone('saved'); }, 50);
+  }
+  /** Shares a file through the phone's share sheet (email, messages, Drive...). */
+  function shareBytes(name, mime, bytes) {
+    if (N && N.shareFile) {
+      var r = String(N.shareFile(name.replace(/[^A-Za-z0-9 ._()-]+/g, ' ').trim() || 'Script', mime, SW.PDF.b64(bytes)));
+      if (r !== 'ok') UI.toast('That file could not be shared.');
+      return;
+    }
+    try {
+      var f = new File([bytes], name, { type: mime });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f] }).catch(function () {}); return; }
+    } catch (e) { /* no file sharing here */ }
+    saveBytes(name, mime, bytes);
+  }
+  function utf8(s) { return new TextEncoder().encode(s); }
+
+  // The script fonts as bytes, for PDFs (fetched once from the app's own files).
+  var fontBytes = null;
+  function fonts() {
+    if (fontBytes) return Promise.resolve(fontBytes);
+    var get = function (f) { return fetch('fonts/' + f).then(function (r) { if (!r.ok) throw new Error('font ' + f); return r.arrayBuffer(); }).then(function (b) { return new Uint8Array(b); }); };
+    return Promise.all([get('CourierPrime-Regular.ttf'), get('CourierPrime-Bold.ttf').catch(function () { return null; })])
+      .then(function (a) { fontBytes = { regular: a[0], bold: a[1] }; return fontBytes; });
+  }
+  function pdfOpts() {
+    var w = document.getElementById('wm');
+    if (w) { S.wm = w.value.trim().slice(0, 60); saveS(); }
+    return { size: S.page, contd: S.contd, titlePage: S.pdfTitle, sceneNumbers: S.pdfSn, boldHeadings: S.pdfBold,
+      watermark: S.wm ? { text: S.wm, mode: S.wmMode } : null };
+  }
+  /** Makes the PDF, then saves or shares it. */
+  function pdf(share) {
+    A.saveNow();
+    UI.toast('Making the PDF…');
+    var o = pdfOpts();
+    return fonts().then(function (f) {
+      var out = SW.PDF.make(A.project, o, f);
+      var name = safeName(A.project.title) + '.pdf';
+      if (share) shareBytes(name, 'application/pdf', out.bytes); else saveBytes(name, 'application/pdf', out.bytes);
+      A.lastPdf = out;
+      return out;
+    }).catch(function (e) { SW.err(e); UI.toast('The PDF could not be made. It has been noted in Settings.'); });
+  }
+  A.pdf = function (opts) { return fonts().then(function (f) { return SW.PDF.make(A.project, opts || pdfOpts(), f); }); };
+
   var openCb = null;
   function openFile(cb) {
     openCb = cb;
     if (N && N.openFile) { N.openFile(); return; }
     var inp = document.createElement('input');
     inp.type = 'file';
-    inp.accept = '.fountain,.txt,.scriptwright,.json,text/plain';
+    inp.accept = '.fountain,.txt,.fdx,.scriptwright,.json,text/plain';
     inp.onchange = function () {
       var f = inp.files[0];
       if (!f) return;
@@ -376,15 +434,20 @@
         if (j && Array.isArray(j.blocks)) { j = C.tidy(j); var p0 = makeProject(j.title, j.blocks, j.tp); p0.chars = j.chars; p0.pins = j.pins; writeProject(p0); A.open(p0.id); UI.closeSheet(); UI.toast('Opened ' + p0.title + '.'); return; }
       } catch (e) { /* not JSON after all */ }
     }
-    var r = SW.F.parse(text);
+    var r, fdx = /<FinalDraft[\s>]/.test(text.slice(0, 4000));
+    if (fdx) {
+      try { r = SW.FDX.parse(text); } catch (e) { UI.toast('That Final Draft file could not be read.'); SW.err(e); return; }
+    } else r = SW.F.parse(text);
     if (!r.blocks.length) { UI.toast('There was no script in that file.'); return; }
-    var title = r.tp.title || String(fname || '').replace(/\.(fountain|txt)$/i, '') || 'Imported script';
-    r.tp.title = title;
+    var title = (r.tp.title || '').split('\n')[0] || String(fname || '').replace(/\.(fountain|txt|fdx)$/i, '') || 'Imported script';
+    r.tp.title = r.tp.title || title;
     var p = makeProject(title, r.blocks, r.tp);
+    if (fdx) { if (r.keep) p.fdxKeep = r.keep; if (r.attrs) p.fdxAttrs = r.attrs; writeProject(p, 0); }
     A.open(p.id);
     UI.closeSheet();
     UI.toast('Opened ' + p.title + ' (' + r.blocks.length + ' lines).');
   }
+  A.importText = function (t, n) { importText(t, n); };
   function backupText() {
     A.saveNow();
     var all = index.map(function (e) { return readProject(e.id); }).filter(Boolean);
@@ -402,6 +465,47 @@
     UI.toast(n + (n === 1 ? ' script' : ' scripts') + ' restored. Open them from Scripts.');
   }
 
+  // ---------- the page view: the script as printed pages ----------
+  function drawPages() {
+    var box = document.getElementById('pages');
+    box.innerHTML = UI.pages(A.project, A.stats().layout, { titlePage: S.pdfTitle, sceneNumbers: S.pdfSn, boldHeadings: S.pdfBold, size: S.page });
+    fitPages();
+  }
+  function fitPages() {
+    var box = document.getElementById('pages'), w = box.clientWidth || scroller.clientWidth;
+    var pw = S.page === 'a4' ? 794 : 816;
+    var z = Math.min(1.25, (w - 20) / pw) * (A.pz || 1);
+    box.style.setProperty('--z', z.toFixed(4));
+    var inner = box.firstChild;
+    if (inner) inner.classList.toggle('wide', (A.pz || 1) > 1);
+  }
+  function setView(v) {
+    var was = S.view;
+    S.view = v; saveS();
+    H.classList.toggle('pages', v === 'pages');
+    barsKey = '';
+    if (v === 'pages') {
+      A.typingOff();
+      ED.blocks();
+      statsCache = null;
+      drawPages();
+      // Open at the page the caret was on.
+      var st = A.stats(), c = ED.caret().i, pg = 1;
+      for (var i = c; i >= 0; i--) if (st.layout.start[i] !== undefined) { pg = st.layout.start[i]; break; }
+      var el = document.querySelector('#pages .pg[data-n="' + pg + '"]');
+      scroller.scrollTop = el ? el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 60 : 0;
+    } else {
+      document.getElementById('pages').innerHTML = '';
+      if (was === 'pages') setTimeout(function () { ED.reveal(true); }, 30);
+    }
+    document.getElementById('viewBtn').classList.toggle('on', v === 'pages');
+    drawBars();
+    indicators();
+    A.buzz('seg');
+  }
+  A.setView = setView;
+  A.pz = 1;
+
   // ---------- every button ----------
   function sheet(name) {
     var f = { scenes: UI.scenes, projects: UI.projects, chars: UI.charList, scratch: UI.scratch, titlepage: UI.titlePage, files: UI.files, look: UI.look, settings: UI.settings, help: UI.help, news: UI.news }[name];
@@ -413,7 +517,8 @@
       q.addEventListener('input', function () { document.getElementById('sceneL').innerHTML = UI.sceneList(q.value, A.sceneNo()); });
     }
   }
-  function redrawSheet() { var n = UI.sheetName(); if (n) { var f = { look: UI.look, settings: UI.settings, chars: UI.charList, scratch: UI.scratch, projects: UI.projects }[n]; if (f) UI.refreshSheet(f()); } }
+  function keepWm() { var w = document.getElementById('wm'); if (w) { S.wm = w.value.trim().slice(0, 60); saveS(); } redrawSheet(); }
+  function redrawSheet() { var n = UI.sheetName(); if (n) { var f = { look: UI.look, settings: UI.settings, chars: UI.charList, scratch: UI.scratch, projects: UI.projects, files: UI.files }[n]; if (f) UI.refreshSheet(f()); } }
 
   var ACT = {
     close: function () { UI.closeSheet(); UI.closeDrawer(); },
@@ -447,7 +552,10 @@
       ED.replace(x);
       A.buzz('tick');
     },
-    jump: function (d) { UI.closeSheet(); var i = Math.min(+d.i, ED.peek().length - 1); ED.go(i, undefined, true); scrollToBlock(i); },
+    jump: function (d) {
+      UI.closeSheet();
+      if (S.view === 'pages') { var pl = document.querySelector('#pages [data-i="' + d.i + '"]'); if (pl) scroller.scrollTop += pl.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 80; return; }
+      var i = Math.min(+d.i, ED.peek().length - 1); ED.go(i, undefined, true); scrollToBlock(i); },
     tray: function () { S.tray = !S.tray; saveS(); drawTray(); A.buzz('lift'); },
     pin: function (d) {
       var p = A.project, k = p.pins.indexOf(d.n);
@@ -493,6 +601,28 @@
       if (p.tp.title) p.title = p.tp.title.split('\n')[0].slice(0, 80);
       dirty = true; A.saveNow(); UI.closeSheet(); UI.toast('Title page saved.'); indicators();
     },
+    pdfsave: function () { pdf(false); },
+    pdfshare: function () { pdf(true); },
+    fdxsave: function () { A.saveNow(); saveFile(safeName(A.project.title) + '.fdx', 'application/xml', SW.FDX.write(A.project)); },
+    fdxshare: function () { A.saveNow(); shareBytes(safeName(A.project.title) + '.fdx', 'application/xml', utf8(SW.FDX.write(A.project))); },
+    fountshare: function () { A.saveNow(); shareBytes(safeName(A.project.title) + '.fountain', 'text/plain', utf8(SW.F.write(A.project))); },
+    pdfTitle: function () { S.pdfTitle = !S.pdfTitle; saveS(); keepWm(); },
+    pdfSn: function () { S.pdfSn = !S.pdfSn; saveS(); keepWm(); },
+    pdfBold: function () { S.pdfBold = !S.pdfBold; saveS(); keepWm(); },
+    wmMode: function (d) { S.wmMode = d.v; saveS(); keepWm(); A.buzz('seg'); },
+    pageview: function () { UI.closeDrawer(); setView(S.view === 'pages' ? 'flow' : 'pages'); },
+    view: function () { setView(S.view === 'pages' ? 'flow' : 'pages'); },
+    write: function () { setView('flow'); },
+    zoom: function () {
+      // Fit the width, then one and a half, then twice as large; the page keeps its place.
+      var before = scroller.scrollTop / Math.max(1, scroller.scrollHeight);
+      A.pz = A.pz === 1.5 ? 2 : A.pz === 2 ? 1 : 1.5;
+      fitPages();
+      scroller.scrollTop = before * scroller.scrollHeight;
+      barsKey = ''; drawBars();
+      A.buzz('seg');
+    },
+    pgline: function (d) { setView('flow'); var i = +d.i; ED.go(i, 0, true); scrollToBlock(i); },
     exportf: function () { A.saveNow(); saveFile(safeName(A.project.title) + '.fountain', 'text/plain', SW.F.write(A.project)); },
     sharef: function () {
       A.saveNow();
@@ -651,6 +781,7 @@
     document.querySelector('#tools [data-act="done"]').innerHTML = UI.icon('down');
     document.getElementById('trayBtn').innerHTML = UI.icon('pin');
     document.getElementById('lookBtn').innerHTML = UI.icon('look');
+    document.getElementById('viewBtn').innerHTML = UI.icon('page');
     UI.dragClose();
     swipeable(document.getElementById('pill'));
     swipeable(document.getElementById('ribbon'));
@@ -661,7 +792,7 @@
     ED.on('caret', function () { onCaret(); });
     root.addEventListener('focus', function () { setTyping(); setTimeout(function () { A.revealer(); }, 260); });
     root.addEventListener('blur', function () { setTimeout(setTyping, 0); });
-    window.addEventListener('resize', function () { barsKey = ''; setTimeout(function () { drawBars(); if (typing()) A.revealer(); decorateSoon(); drawTray(); }, 120); });
+    window.addEventListener('resize', function () { barsKey = ''; setTimeout(function () { drawBars(); if (typing()) A.revealer(); decorateSoon(); drawTray(); if (S.view === 'pages') fitPages(); }, 120); });
     // Typewriter mode shows the top bar again when you stop typing for a moment.
     var idleT = 0;
     root.addEventListener('input', function () { H.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(function () { H.classList.add('idle'); }, 2500); });
@@ -696,6 +827,7 @@
       S.seen = SW.NEWS.id; saveS();
       setTimeout(function () { sheet('news'); }, 500);
     }
+    if (S.view === 'pages') setView('pages');
     A.opened();
     A.ready = true;
   }

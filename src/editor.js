@@ -20,6 +20,14 @@
   function emit(kind, a) { listeners[kind].forEach(function (f) { try { f(a); } catch (e) { SW.err && SW.err(e); } }); }
   ED.on = function (kind, f) { listeners[kind].push(f); };
 
+  /** A new block object in place of an old one: keeps what the editor doesn't know about (a locked number, Final Draft
+   *  attributes) but never the dual mark, which callers set themselves. */
+  function mk(old, id, t, x) {
+    var b = { id: id, t: t, x: x };
+    if (old) { if (old.n) b.n = old.n; if (old.fx) b.fx = old.fx; if (old.fr) { b.fr = old.fr; b.fo = old.fo; } }
+    return b;
+  }
+
   // ---------- reading the page back ----------
   function textOf(el) {
     // Only text counts; a lone <br> in an empty block is not a line break.
@@ -73,7 +81,7 @@
       var old = byId[id];
       if (old && old.t === t && old.x === x && !!old.d === d1) out.push(old);
       else {
-        var nb = { id: id, t: t, x: x };
+        var nb = mk(old, id, t, x);
         if (d1) nb.d = 1;
         out.push(nb);
         changed = true;
@@ -205,7 +213,7 @@
     // Enter just before a parenthetical's closing bracket ends the parenthetical, bracket and all.
     if (b.t === 'paren' && /^\)?\s*$/.test(right)) { left = x.replace(/\s+$/, ''); right = ''; }
     var nt = right ? b.t : C.ENTER[b.t] || 'action';
-    var nb = { id: b.id, t: b.t, x: left };
+    var nb = mk(b, b.id, b.t, left);
     if (b.d) nb.d = 1;
     blocks[i] = nb;
     blocks.splice(i + 1, 0, C.block(nt, right));
@@ -221,7 +229,7 @@
     var i = c.i;
     if (i <= 0) return false;
     var a = blocks[i - 1], b = blocks[i], o = a.x.length;
-    var nb = { id: a.id, t: a.t, x: a.x + b.x };
+    var nb = mk(a, a.id, a.t, a.x + b.x);
     if (a.d) nb.d = 1;
     // An empty block of a kind the writer did not want just goes away; the one above keeps its kind.
     blocks.splice(i - 1, 2, nb);
@@ -236,7 +244,7 @@
     var i = c.i;
     if (i >= blocks.length - 1) return false;
     var a = blocks[i], b = blocks[i + 1], o = a.x.length;
-    var nb = { id: a.id, t: a.t, x: a.x + b.x };
+    var nb = mk(a, a.id, a.t, a.x + b.x);
     if (a.d) nb.d = 1;
     blocks.splice(i, 2, nb);
     root.removeChild(root.childNodes[i + 1]);
@@ -255,7 +263,7 @@
     var x = b.x;
     if (t === 'paren') { var tx = x.trim(); if (tx && !/^\(/.test(tx)) x = '(' + tx + ')'; }
     else if (b.t === 'paren') x = x.replace(/^\s*\(\s*/, '').replace(/\s*\)\s*$/, '');
-    blocks[i] = { id: b.id, t: t, x: x };
+    blocks[i] = mk(b, b.id, t, x);
     var el = root.childNodes[i];
     el.setAttribute('data-t', t);
     el.removeAttribute('data-d');
@@ -288,7 +296,7 @@
     while (i > 0 && (blocks[i].t === 'dialogue' || blocks[i].t === 'paren')) i--;
     var b = blocks[i];
     if (b.t !== 'character') return false;
-    var nb = { id: b.id, t: b.t, x: b.x };
+    var nb = mk(b, b.id, b.t, b.x);
     if (!b.d) nb.d = 1;
     blocks[i] = nb;
     var el = root.childNodes[i];
@@ -301,7 +309,7 @@
   /** Replaces the text of the block the caret is in (a picked suggestion). */
   ED.replace = function (x) {
     var c = at(), b = blocks[c.i];
-    var nb = { id: b.id, t: b.t, x: x };
+    var nb = mk(b, b.id, b.t, x);
     if (b.d) nb.d = 1;
     blocks[c.i] = nb;
     replaceEl(c.i);
@@ -331,7 +339,7 @@
     if (!got.length) return;
     var c = at(), i = c.i, b = blocks[i], o = Math.min(c.o, b.x.length);
     var left = b.x.slice(0, o), right = b.x.slice(o);
-    var head = { id: b.id, t: b.t, x: left };
+    var head = mk(b, b.id, b.t, left);
     var list = [head].concat(got);
     if (right) list.push(C.block(b.t, right));
     if (!left) list.shift();
@@ -376,7 +384,7 @@
           var prev = blocks[c.i - 1], me = blocks[c.i];
           if (me.t === prev.t && !me.x) {
             var t = C.ENTER[prev.t] || 'action';
-            blocks[c.i] = { id: me.id, t: t, x: '' };
+            blocks[c.i] = mk(me, me.id, t, '');
             c.el.setAttribute('data-t', t);
             c.el.removeAttribute('data-d');
           }
@@ -398,7 +406,7 @@
     if (!c) return;
     var b = blocks[c.i];
     if (b && b.t === 'action' && b.x.length <= 12 && /^(INT|EXT|EST|I\/E|INT\.?\/EXT)\.\s$/i.test(b.x)) {
-      blocks[c.i] = { id: b.id, t: 'scene', x: b.x };
+      blocks[c.i] = mk(b, b.id, 'scene', b.x);
       c.el.setAttribute('data-t', 'scene');
     }
   }

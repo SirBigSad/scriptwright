@@ -2,19 +2,15 @@
 (function (SW) {
   'use strict';
   SW.NEWS = {
-    id: 'stage1',
-    title: 'Scriptwright, stage 1: writing',
+    id: 'stage2',
+    title: 'Scriptwright, stage 2: pages and export',
     items: [
-      'The script page in Courier Prime, with every element: Scene, Action, Character, Parenthetical, Dialogue, Transition, Dual dialogue and Notes.',
-      'Enter and Tab move between elements the way Final Draft does. Typing "INT. " starts a scene heading by itself.',
-      'The pill at the bottom (Scene, Character, Action) and, while typing, the full ribbon of eight elements. Swipe either one sideways to change the element.',
-      'Name, place, time-of-day and transition suggestions above the keyboard, with (V.O.), (O.S.) and (O.C.).',
-      "(CONT'D) added for you when someone keeps talking after some action.",
-      'Page break markers ("Page break · p. 2") worked out the way a printed script breaks, with (MORE) and (CONT\'D) rules.',
-      'Three themes, Soft Linen, Warm Sepia and True Black Ink, or one that follows the time of day. Focus fade and typewriter mode.',
-      'Scenes list with lengths in eighths of a page, characters with pinnable cards in the reference tray, a scratchpad, and a title page.',
-      'Fountain files in and out, sharing as text, and a backup of every script in one file.',
-      'Not yet tried on a phone.'
+      'Page view: the page button at the top shows the script as real printed pages (US Letter or A4, 12 pt Courier Prime, industry margins), with page numbers, (MORE) and (CONT\'D), and the title page. Tap any line to go back to writing there.',
+      'Dual dialogue now prints side by side, in two columns.',
+      'PDF export: save it or share it straight to email, messages or Drive. Choose a title page, scene numbers, bold headings, and a watermark (a reader\'s name or "Draft") across each page or at the foot.',
+      'Final Draft files: open .fdx scripts and save or share them back. Settings in a Final Draft file you opened go back out unchanged, and so do lines you have not edited.',
+      'Fountain files can now be shared as files too, and you can open .fdx and .fountain files from other apps with Scriptwright.',
+      'Stage 1 is not yet tried on a phone, so this one is not either.'
     ]
   };
   SW.NEWS.text = function () {

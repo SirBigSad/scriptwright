@@ -2,7 +2,9 @@ package com.sirbigsad.scriptwright;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
+import android.util.Base64;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -49,7 +51,8 @@ public class MainActivity extends Activity {
     /** What a shortcut asked the app to open ("capture"), until the page takes it. */
     private volatile String opened;
     /** Text on its way to a file the writer picked, and text read from one, until the page takes it. */
-    private volatile String outgoing, incoming, incomingName;
+    private volatile byte[] outgoing;
+    private volatile String incoming, incomingName;
     private int bg = 0xFFFAF7F0;
     private final ArrayList<Long> rebuilds = new ArrayList<>();
 
@@ -160,17 +163,17 @@ public class MainActivity extends Activity {
         if (code != SAVE_FILE && code != OPEN_FILE) return;
         final Uri u = res == RESULT_OK && data != null ? data.getData() : null;
         if (code == SAVE_FILE) {
-            final String kept = outgoing;
+            final byte[] kept = outgoing;
             outgoing = null;
             final File cache = new File(getCacheDir(), OUTGOING);
             if (u == null) { cache.delete(); tell("fileDone('cancel')"); return; }
             new Thread(() -> {
-                String s = kept != null ? kept : readOk(cache);
+                byte[] s = kept != null ? kept : readBytes(cache);
                 cache.delete();
                 boolean ok = false;
                 if (s != null) {
                     try (OutputStream out = getContentResolver().openOutputStream(u, "wt")) {
-                        if (out != null) { out.write(s.getBytes(StandardCharsets.UTF_8)); out.flush(); ok = true; }
+                        if (out != null) { out.write(s); out.flush(); ok = true; }
                     } catch (Throwable ignored) { }
                 }
                 if (!ok) try { DocumentsContract.deleteDocument(getContentResolver(), u); } catch (Throwable ignored) { }
@@ -236,6 +239,20 @@ public class MainActivity extends Activity {
         } catch (Throwable e) { return false; }
     }
 
+    private static byte[] readBytes(File f) {
+        if (f == null || !f.exists()) return null;
+        try (FileInputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        } catch (Throwable e) { return null; }
+    }
+
+    private static boolean writeBytes(File f, byte[] b) {
+        try (FileOutputStream out = new FileOutputStream(f)) { out.write(b); out.getFD().sync(); return true; } catch (Throwable e) { return false; }
+    }
+
     private static String readOk(File f) {
         if (f == null || !f.exists()) return null;
         try (FileInputStream in = new FileInputStream(f); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
@@ -245,6 +262,21 @@ public class MainActivity extends Activity {
             String s = new String(out.toByteArray(), StandardCharsets.UTF_8);
             return s.isEmpty() ? null : s;
         } catch (Throwable e) { return null; }
+    }
+
+    private void pick(String name, String mime, byte[] bytes) {
+            outgoing = bytes;
+            File cache = new File(getCacheDir(), OUTGOING);
+            if (bytes == null || !writeBytes(cache, bytes)) cache.delete();
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType(mime == null || mime.isEmpty() ? "text/plain" : mime);
+                    i.putExtra(Intent.EXTRA_TITLE, name);
+                    startActivityForResult(i, SAVE_FILE);
+                } catch (Exception e) { outgoing = null; new File(getCacheDir(), OUTGOING).delete(); tell("fileDone('none')"); }
+            });
     }
 
     class Bridge {
@@ -281,18 +313,42 @@ public class MainActivity extends Activity {
 
         /** Save text to a file the writer picks with the phone's own picker. Answers through SW.APP.fileDone. */
         @JavascriptInterface public void saveFile(String name, String mime, String text) {
-            outgoing = text;
-            File cache = new File(getCacheDir(), OUTGOING);
-            if (text == null || !write(cache, null, text)) cache.delete();
-            runOnUiThread(() -> {
-                try {
-                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType(mime == null || mime.isEmpty() ? "text/plain" : mime);
-                    i.putExtra(Intent.EXTRA_TITLE, name);
-                    startActivityForResult(i, SAVE_FILE);
-                } catch (Exception e) { outgoing = null; new File(getCacheDir(), OUTGOING).delete(); tell("fileDone('none')"); }
-            });
+            pick(name, mime, text == null ? null : text.getBytes(StandardCharsets.UTF_8));
+        }
+
+        /** The same for a binary file (a PDF), sent as base64. */
+        @JavascriptInterface public void saveFileB64(String name, String mime, String b64) {
+            byte[] b = null;
+            try { b = Base64.decode(b64, Base64.DEFAULT); } catch (Throwable ignored) { }
+            if (b == null) { tell("fileDone('fail')"); return; }
+            pick(name, mime, b);
+        }
+
+        /** Shares a file (a PDF or a script file) through the share sheet: written to cache/share/, read-only to the app picked. */
+        @JavascriptInterface public String shareFile(String name, String mime, String b64) {
+            try {
+                if (name == null || !name.matches("[A-Za-z0-9 ._()-]{1,100}") || name.startsWith(".")) return "fail";
+                byte[] b = Base64.decode(b64, Base64.DEFAULT);
+                File d = new File(getCacheDir(), ShareProvider.DIR);
+                if (!d.exists()) d.mkdirs();
+                File[] old = d.listFiles();
+                if (old != null) for (File f : old) f.delete();
+                File out = new File(d, name);
+                if (!writeBytes(out, b)) return "fail";
+                final Uri u = ShareProvider.uri(name);
+                runOnUiThread(() -> {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_SEND);
+                        i.setType(mime);
+                        i.putExtra(Intent.EXTRA_STREAM, u);
+                        i.putExtra(Intent.EXTRA_SUBJECT, name);
+                        i.setClipData(ClipData.newRawUri("", u));
+                        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(i, "Share"));
+                    } catch (Exception ignored) { }
+                });
+                return "ok";
+            } catch (Throwable e) { return "fail"; }
         }
 
         /** Pick a file to read. Answers through SW.APP.fileIn, which then calls takeFile and takeFileName. */
