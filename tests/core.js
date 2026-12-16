@@ -5,6 +5,7 @@ require('../src/fountain.js');
 require('../src/sample.js');
 require('../src/fdx.js');
 require('../src/pdf.js');
+require('../src/structure.js');
 const fs = require('fs');
 const C = SW.C, F = SW.F;
 let fails = 0;
@@ -104,6 +105,45 @@ ok(t.blocks.length === 3 && t.blocks[0].t === 'action' && t.blocks[2].id !== 'a'
 ok(C.tidy(null).blocks.length === 1, 'an empty project gets one block');
 const j = C.fromJot('scene: exterior runway dawn');
 ok(j[0].t === 'scene' && j[0].x === 'EXT. RUNWAY - DAWN', 'a jotted scene: ' + j[0].x);
+
+console.log('Structure');
+{
+  const ST = SW.ST;
+  const bl = [B('transition', 'FADE IN:'), B('section', 'Act One'), B('scene', 'INT. A - DAY'), B('synopsis', 'First.'), B('action', 'a'),
+    B('scene', 'INT. B - DAY'), B('action', 'b'), B('section', 'Act Two'), B('scene', 'INT. C - DAY'), B('action', 'c')];
+  const u = ST.units(bl);
+  ok(u.map(x => x.kind).join(',') === 'pre,section,scene,scene,section,scene', 'units: ' + u.map(x => x.kind).join(','));
+  const mv = ST.move(bl, 5, 2);
+  const hs = mv.filter(b => b.t === 'scene').map(b => b.x);
+  ok(hs.join('|') === 'INT. C - DAY|INT. A - DAY|INT. B - DAY', 'moving a scene takes its lines with it: ' + hs.join('|'));
+  ok(mv.length === bl.length && mv[mv.findIndex(b => b.x === 'INT. C - DAY') + 1].x === 'c', 'nothing lost or split');
+  ok(ST.move(bl, 2, 2) === bl && ST.move(bl, 2, 3) === bl, 'a move to the same place changes nothing');
+  ok(ST.synopsis(bl, 2).x === 'First.' && ST.synopsis(bl, 5).x === '', 'synopsis read');
+  const s2 = ST.setSynopsis(bl, 5, 'Second.');
+  ok(s2[6].t === 'synopsis' && s2[6].x === 'Second.' && s2.length === bl.length + 1, 'synopsis added under the heading');
+  ok(ST.setSynopsis(bl, 2, '').length === bl.length - 1, 'an empty synopsis is removed');
+  const ad = ST.addScene(bl, 4, 'INT. D - NIGHT', 'Added.');
+  ok(ad.blocks.filter(b => b.t === 'scene').length === 4 && ad.blocks.some(b => b.id === ad.id), 'a scene added');
+  ok(ST.remove(bl, 3).filter(b => b.t === 'scene').length === 2 && !ST.remove(bl, 3).some(b => b.x === 'b'), 'a scene removed with its lines');
+  ok(ST.remove(bl, 1).filter(b => b.t === 'scene').length === 3, 'removing an act heading keeps its scenes');
+  const pr = C.newProject('s', bl); ST.tidy(pr);
+  ST.ensurePlots(pr);
+  ok(pr.plots.length === 3 && new Set(pr.plots.map(x => x.c)).size === 3, 'A, B and C stories in their own colours');
+  ST.meta(pr, bl[2].id).pl.push(pr.plots[0].id);
+  const rows = ST.scenes(pr, C.stats(bl));
+  ok(rows.filter(r => r.kind === 'act').length === 2 && rows.filter(r => r.kind === 'scene').map(r => r.n).join() === '1,2,3', 'scene rows with acts and numbers');
+  ok(rows.find(r => r.kind === 'scene').m.pl.length === 1 && rows[1].eighths, 'rows carry plotlines and length');
+  Object.keys(ST.TEMPLATES).forEach(k => {
+    const bt = ST.beatsFrom(k), sc = ST.scaffold(bt, []);
+    ok(bt.length === ST.TEMPLATES[k].beats.length && sc.links.length === bt.length && bt.every(b => b.pos >= 0 && b.pos <= 1),
+      ST.TEMPLATES[k].name + ': ' + bt.length + ' beats, a scene for each');
+  });
+  ok(ST.isEmpty([B('transition', 'FADE IN:'), B('scene', '')]) && !ST.isEmpty(bl), 'an empty script is known');
+  const back = C.tidy(JSON.parse(JSON.stringify(pr)));
+  ok(back.plots.length === 3 && back.sm[bl[2].id].pl.length === 1, 'structure survives a save and repair');
+  const bad = ST.tidy({ sm: { x: null, y: { pl: 'no' } }, plots: [null], beats: 'no' });
+  ok(!bad.sm.x && Array.isArray(bad.sm.y.pl) && bad.plots.length === 0 && Array.isArray(bad.beats), 'broken structure data repaired');
+}
 
 console.log(fails ? fails + ' FAILED' : 'All passed');
 process.exit(fails ? 1 : 0);

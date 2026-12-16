@@ -106,6 +106,7 @@
     var p = readProject(id);
     if (!p) { UI.toast('That script could not be opened.'); return false; }
     A.project = p;
+    if (SW.ST) SW.ST.tidy(p);
     S.last = p.id; saveS();
     ED.load(p);
     statsCache = null;
@@ -695,6 +696,9 @@
     errclear: function () { errs = []; store.put('errors', '[]'); redrawSheet(); }
   };
   A.ACT = ACT;
+  if (SW.BOARD) Object.keys(SW.BOARD.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.BOARD.ACT[k]; });
+  /** Puts the caret at block i in the flowing script and scrolls there (from the Structure screen). */
+  A.goBlock = function (i) { i = Math.min(+i, ED.peek().length - 1); ED.go(i, undefined, true); setTimeout(function () { scrollToBlock(i); }, 30); };
 
   function scrollToBlock(i) {
     var el = ED.el(i);
@@ -755,6 +759,7 @@
   A.back = function () {
     if (UI.closeSheet()) return 'true';
     if (UI.closeDrawer()) return 'true';
+    if (SW.BOARD && SW.BOARD.close()) return 'true';
     if (S.tray) { ACT.tray(); return 'true'; }
     if (typing()) { A.typingOff(); return 'true'; }
     A.saveNow();
@@ -783,12 +788,15 @@
     document.getElementById('lookBtn').innerHTML = UI.icon('look');
     document.getElementById('viewBtn').innerHTML = UI.icon('page');
     UI.dragClose();
+    if (SW.BOARD) SW.BOARD.initDrag();
+    document.getElementById('stBack').innerHTML = UI.icon('close');
+    document.getElementById('stAdd').innerHTML = UI.icon('plus');
     swipeable(document.getElementById('pill'));
     swipeable(document.getElementById('ribbon'));
 
     var root = document.getElementById('script');
     ED.mount(root);
-    ED.on('change', function () { saveSoon(); decorateSoon(); barsKey = ''; });
+    ED.on('change', function () { statsCache = null; saveSoon(); decorateSoon(); barsKey = ''; if (SW.BOARD) SW.BOARD.soon(); });
     ED.on('caret', function () { onCaret(); });
     root.addEventListener('focus', function () { setTyping(); setTimeout(function () { A.revealer(); }, 260); });
     root.addEventListener('blur', function () { setTimeout(setTyping, 0); });

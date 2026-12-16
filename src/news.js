@@ -2,15 +2,18 @@
 (function (SW) {
   'use strict';
   SW.NEWS = {
-    id: 'stage2',
-    title: 'Scriptwright, stage 2: pages and export',
+    id: 'stage3',
+    title: 'Scriptwright, stage 3: structure',
     items: [
-      'Page view: the page button at the top shows the script as real printed pages (US Letter or A4, 12 pt Courier Prime, industry margins), with page numbers, (MORE) and (CONT\'D), and the title page. Tap any line to go back to writing there.',
-      'Dual dialogue now prints side by side, in two columns.',
-      'PDF export: save it or share it straight to email, messages or Drive. Choose a title page, scene numbers, bold headings, and a watermark (a reader\'s name or "Draft") across each page or at the foot.',
-      'Final Draft files: open .fdx scripts and save or share them back. Settings in a Final Draft file you opened go back out unchanged, and so do lines you have not edited.',
-      'Fountain files can now be shared as files too, and you can open .fdx and .fountain files from other apps with Scriptwright.',
-      'Stage 1 is not yet tried on a phone, so this one is not either.'
+      'Structure (in the menu): every scene as an index card with its number, heading, synopsis, length in eighths of a page, plotline colours on its edge, its beat and a status (Idea, Draft, Polish, Done). Drag the dots in a card\'s corner to move the scene; the script moves with it, and Undo puts it back.',
+      'Tap a card to write its synopsis, change the heading, give it plotlines, a status and a beat, move it earlier or later, jump to it, or delete it. The synopsis lives in the script as a line that is never printed.',
+      'Plotlines: A, B and C stories to start, with your own names and colours. Tap one at the top of the cards to see only its scenes.',
+      'The beat board: free cards you can place anywhere (hold a moment, then drag), each with a colour and the scenes that belong to it.',
+      'Story templates: Save the Cat (15 beats), the Story Circle (8), Classic 3-Act (8) and Half-Hour Comedy (8). On an empty script a template also writes the skeleton: an act heading for each act and a scene card for each beat.',
+      'The outline: acts and their scenes as a list you can fold, with page counts; add an act with +.',
+      'The story map: every scene along the running time, as long as its pages, one row per plotline, with the beats along the top. Tap a scene to go there.',
+      'Shot lists for each scene: the kind of shot, what we see, and a sound cue (SFX, music or ambient). Share every shot list as text.',
+      'Not yet tried on a phone.'
     ]
   };
   SW.NEWS.text = function () {

@@ -30,7 +30,11 @@
     chev: 'M9 6l6 6-6 6',
     page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 8h6M9 12h6M9 16h3',
     copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
-    inbox: 'M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z'
+    inbox: 'M3 13h5l1.5 3h5L16 13h5M5 5h14l2 8v6H3v-6z',
+    grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+    camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+    board: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
+    beat: 'M3 12h4l2-6 4 12 2-6h6'
   };
   UI.icon = function (n) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (P[n] || '') + '"/></svg>';
@@ -140,6 +144,9 @@
       r('chars', 'user', 'Characters', 'Cards you can pin above the page') +
       r('scratch', 'inbox', 'Scratchpad', p.scratch.length ? p.scratch.length + (p.scratch.length === 1 ? ' line waiting' : ' lines waiting') : 'Jot lines and ideas for later') +
       r('titlepage', 'title', 'Title page', '') +
+      r('structure', 'board', 'Structure', 'Scene cards, beats, outline, story map') +
+      r('templates', 'beat', 'Story templates', 'Save the Cat, Story Circle, 3-Act, Half-Hour') +
+      r('shots', 'camera', 'Shot list', 'For the scene you are in') +
       r('pageview', 'page', SW.APP.S.view === 'pages' ? 'Back to writing' : 'Page view', 'The script as printed pages') +
       r('files', 'io', 'Export and import', 'PDF, Final Draft, Fountain, backups') +
       '<span class="lbl">The app</span>' +
@@ -376,6 +383,9 @@
       '<li>Enter moves on the way Final Draft does: heading to action, name to dialogue, dialogue to action. Enter on an empty dialogue line turns it back into action.</li></ul>' +
       '<h3>Suggestions</h3><p>On a name line, the people in the scene are offered first, the one who spoke before last at the front. On a heading, INT. and EXT., then places you have used, then times of day. Tap one to use it. (V.O.), (O.S.) and (O.C.) switch on and off.</p>' +
       '<h3>Dual dialogue</h3><p>Two people talking at once: put the caret on the second speaker\'s name and tap Dual. A ⇆ shows beside it.</p>' +
+      '<h3>Structure</h3><p>Menu, Structure. <b>Cards</b>: one card per scene. Drag the dots in a card\'s corner to move the scene; tap a card for its synopsis, plotlines, status, beat, shot list, and to move or delete it. <b>Beats</b>: the turns of your story; hold a card a moment and drag it anywhere, tap it to link scenes. <b>Outline</b>: acts and their scenes; + adds an act. Acts are Section lines in the script and are never printed. <b>Map</b>: every scene along the running time, one row per plotline; tap one to go there.</p>' +
+      '<h3>Plotlines and templates</h3><p>Plotlines (A, B and C stories to start) colour the edge of each card; tap one above the cards to see only its scenes. Story templates (Save the Cat, Story Circle, 3-Act, Half-Hour) fill the beat board; on an empty script they also write an act heading for each act and a scene for each beat.</p>' +
+      '<h3>Shot lists</h3><p>Menu, Shot list (or the button on a scene\'s card): each shot\'s kind, what we see and a sound cue. Share every shot list as text from there.</p>' +
       '<h3>Pages</h3><p>The page reflows to fit your phone. The "Page break · p. 2" markers show where a printed page would begin, using the real rules: 12 pt Courier, about 54 lines a page, no heading or name left at the bottom of a page, and speeches split with (MORE) and (CONT\'D).</p>' +
       '<h3>Scenes and characters</h3><p>Tap the scene name at the top, or the list button, to see every scene with its length in eighths of a page. Characters gives each person a card; pin cards and they wait in the tray above the page (the pin at the top opens and closes it).</p>' +
       '<h3>Scratchpad</h3><p>Lines kept for later. Send one into the script when you are ready; it lands after the line you were on.</p>' +

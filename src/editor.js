@@ -318,6 +318,22 @@
     emit('caret', caret);
   };
 
+  /** Replaces the whole script (a structure change: moved scenes, a new act, a synopsis), as one step of undo.
+   *  The caret stays with its block when that block still exists. */
+  ED.setAll = function (list, kind) {
+    flush();
+    var keepId = blocks[caret.i] && blocks[caret.i].id;
+    blocks = list.slice();
+    if (!blocks.length) blocks = [C.block('scene', '')];
+    render();
+    var i = 0;
+    for (var k = 0; k < blocks.length; k++) if (blocks[k].id === keepId) { i = k; break; }
+    caret = { i: i, o: Math.min(caret.o, blocks[i].x.length) };
+    if (document.activeElement === root) setCaret(caret.i, caret.o);
+    changed(kind || 'structure');
+    emit('caret', caret);
+  };
+
   /** Puts blocks after the caret's block (or replaces it when it is empty). */
   ED.insert = function (list, focus) {
     if (!list.length) return;
