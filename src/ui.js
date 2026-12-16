@@ -34,7 +34,12 @@
     grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
     camera: 'M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
     board: 'M4 4h7v7H4zM13 4h7v4h-7zM13 10h7v10h-7zM4 13h7v7H4z',
-    beat: 'M3 12h4l2-6 4 12 2-6h6'
+    beat: 'M3 12h4l2-6 4 12 2-6h6',
+    marker: 'M15 4l5 5-8 8H7v-5zM7 17l-3 3h6M12.5 6.5l5 5',
+    redline: 'M4 20h4L19 9l-4-4L4 16zM3 12h18',
+    eraser: 'M8 20h12M5 15l9-9 5 5-8 8H8zM9.5 10.5l5 5',
+    hand: 'M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-.5A6 6 0 0 1 5 16l-1.6-3a1.5 1.5 0 0 1 2.6-1.5L8 14',
+    doodle: 'M4 17c3-6 5-9 7-9s0 8 2 8 3-5 4-7 2 0 3 1M4 21h16'
   };
   UI.icon = function (n) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (P[n] || '') + '"/></svg>';
@@ -147,6 +152,9 @@
       r('structure', 'board', 'Structure', 'Scene cards, beats, outline, story map') +
       r('templates', 'beat', 'Story templates', 'Save the Cat, Story Circle, 3-Act, Half-Hour') +
       r('shots', 'camera', 'Shot list', 'For the scene you are in') +
+      r('ink', 'pen', SW.PEN && SW.PEN.on() ? 'Stop writing in ink' : 'Write in ink', 'Margin notes, marker and redlines with the S Pen') +
+      r('inklist', 'doodle', 'Ink and doodles', 'Every scene with ink or doodles') +
+      r('hand', 'note', 'Write by hand', 'Handwriting into the script') +
       r('pageview', 'page', SW.APP.S.view === 'pages' ? 'Back to writing' : 'Page view', 'The script as printed pages') +
       r('files', 'io', 'Export and import', 'PDF, Final Draft, Fountain, backups') +
       '<span class="lbl">The app</span>' +
@@ -364,6 +372,9 @@
       '<p class="muted" style="margin:8px 2px 0">Courier Prime 12 pt, 1.5" left margin, 1" on the other sides: about one minute a page.</p></div>' +
       '<div class="sect"><span class="lbl">Feel</span>' + tog('buzz', S.buzz, 'Gentle buzzes', 'A small tap when you change an element or open a sheet') +
       tog('lefty', S.lefty, 'Left-handed', 'Swaps the menu and scenes buttons on the pill') + '</div>' +
+      '<div class="sect"><span class="lbl">S Pen</span><div class="t1" style="font-size:14px;margin:0 2px 8px">The pen\'s button, pressed while you touch the page</div>' + seg('penbtn', S.penBtn, [['ink', 'Ink on'], ['cycle', 'Next element'], ['off', 'Nothing']]) +
+      '<p class="muted" style="margin:8px 2px 0">In ink mode the button always erases. If the phone\'s Air command pops up instead, turn it off in the phone\'s S Pen settings.</p>' +
+      tog('hover', S.hover !== false, 'Hover previews', 'Hold the pen just above a name or a scene heading to see its card') + '</div>' +
       '<div class="sect"><span class="lbl">Privacy</span><p class="muted">No accounts, no tracking, no internet. Your scripts are files in the app\'s own folder on this phone, and leave it only when you export or share them.</p></div>' +
       (errs.length ? '<div class="sect"><span class="lbl">Problems noticed · ' + errs.length + '</span><p class="muted">Things that went wrong inside the app. Sharing them helps fix them; they hold no script text.</p><div class="actions"><button class="btn small" data-act="errshare">Share</button><button class="btn small" data-act="errclear">Clear</button></div></div>' : '') +
       '<p class="muted" style="margin-top:22px;text-align:center">Scriptwright build ' + esc(SW.APP.BUILD) + '</p>';
@@ -383,6 +394,10 @@
       '<li>Enter moves on the way Final Draft does: heading to action, name to dialogue, dialogue to action. Enter on an empty dialogue line turns it back into action.</li></ul>' +
       '<h3>Suggestions</h3><p>On a name line, the people in the scene are offered first, the one who spoke before last at the front. On a heading, INT. and EXT., then places you have used, then times of day. Tap one to use it. (V.O.), (O.S.) and (O.C.) switch on and off.</p>' +
       '<h3>Dual dialogue</h3><p>Two people talking at once: put the caret on the second speaker\'s name and tap Dual. A ⇆ shows beside it.</p>' +
+      '<h3>Ink and the S Pen</h3><p>Tap the pen at the top of the page (or press the pen\'s button on the page) to write in ink. The pen writes, a finger scrolls. The tools take the pill\'s place: <b>pen</b> (tap it again for another colour), <b>marker</b>, <b>redline</b>, <b>eraser</b>, undo, and the hand, which lets a finger draw (then two fingers scroll). The pen\'s button, or its other end, erases. Ink belongs to the line it was written on and moves with it. Tap Done to go back to typing.</p>' +
+      '<h3>Doodles</h3><p>While you write in ink, the doodle strip above the tools shows the doodles for the scene on screen; + opens the doodle pad. A scene\'s card in Structure has a Doodles button too, and shows the first one. Menu, Ink and doodles lists every scene with either, and can hide the ink while you type.</p>' +
+      '<h3>Write by hand</h3><p>Menu, Write by hand: write with the S Pen in the box and the phone turns it into text (S Pen to text, in the phone\'s S Pen settings). INT. or EXT. starts a heading; a NAME alone on a line starts a speech; (quietly) under a name is a parenthetical; NAME: words works too; CUT TO: is a transition; the rest is action. It goes in after the line you were on.</p>' +
+      '<h3>Hover</h3><p>Hold the pen just above a character\'s name or a scene heading (or a scene card) to see its card without tapping. Settings, S Pen turns it off, and sets what the pen\'s button does on the page.</p>' +
       '<h3>Structure</h3><p>Menu, Structure. <b>Cards</b>: one card per scene. Drag the dots in a card\'s corner to move the scene; tap a card for its synopsis, plotlines, status, beat, shot list, and to move or delete it. <b>Beats</b>: the turns of your story; hold a card a moment and drag it anywhere, tap it to link scenes. <b>Outline</b>: acts and their scenes; + adds an act. Acts are Section lines in the script and are never printed. <b>Map</b>: every scene along the running time, one row per plotline; tap one to go there.</p>' +
       '<h3>Plotlines and templates</h3><p>Plotlines (A, B and C stories to start) colour the edge of each card; tap one above the cards to see only its scenes. Story templates (Save the Cat, Story Circle, 3-Act, Half-Hour) fill the beat board; on an empty script they also write an act heading for each act and a scene for each beat.</p>' +
       '<h3>Shot lists</h3><p>Menu, Shot list (or the button on a scene\'s card): each shot\'s kind, what we see and a sound cue. Share every shot list as text from there.</p>' +

@@ -84,6 +84,7 @@
         '<div class="cTop"><span class="cNo">' + esc(s.n) + '</span><span class="cLen">' + (s.eighths ? s.eighths + (s.eighths === '1' ? ' pg' : ' pgs') : '') + '</span><span class="grip" data-grip aria-label="Drag to move">' + UI.icon('grip') + '</span></div>' +
         '<div class="cHead">' + esc(s.head || 'Untitled scene') + '</div>' +
         (s.syn ? '<div class="cSyn">' + esc(s.syn) + '</div>' : s.first ? '<div class="cSyn dim">' + esc(s.first) + '</div>' : '<div class="cSyn dim">No synopsis yet.</div>') +
+        (s.m.sk && s.m.sk.length && SW.INK ? '<div class="cSk">' + SW.INK.sketchSVG(s.m.sk[0]) + (s.m.sk.length > 1 ? '<span>' + s.m.sk.length + '</span>' : '') + '</div>' : '') +
         '<div class="cFoot">' + plotDots(s.m) + (b ? '<span class="cBeat">' + esc(b.t) + '</span>' : '') + statusTag(s.m) + (s.m.shots.length ? '<span class="cShots">' + s.m.shots.length + ' shot' + (s.m.shots.length === 1 ? '' : 's') + '</span>' : '') + '</div></div>');
     });
     if (!any && !filter) return out.join('') + '<div class="empty"><p>No scenes yet.</p><p class="muted">Write a scene heading, tap + for a new card, or start from a template.</p><button class="btn" data-act="templates">Templates</button></div>';
@@ -234,7 +235,8 @@
       (p.beats.length ? '<div class="sect"><span class="lbl">Beat</span><div class="chipRow">' + [{ id: '', t: 'None' }].concat(p.beats).map(function (b) {
         return '<button class="chip' + ((m.beat || '') === b.id ? ' on' : '') + '" data-act="scbeat" data-id="' + id + '" data-v="' + b.id + '">' + esc(b.t) + '</button>';
       }).join('') + '</div></div>' : '') +
-      '<div class="sect"><span class="lbl">Shots · ' + m.shots.length + '</span><div class="actions" style="margin-top:0"><button class="btn" data-act="shots" data-id="' + id + '">' + UI.icon('camera') + 'Shot list</button></div></div>' +
+      '<div class="sect"><span class="lbl">Shots and doodles</span><div class="actions" style="margin-top:0"><button class="btn" data-act="shots" data-id="' + id + '">' + UI.icon('camera') + 'Shot list · ' + m.shots.length + '</button>' +
+      '<button class="btn" data-act="doodle" data-id="' + id + '" data-f="' + ((m.sk || []).length ? 0 : 'new') + '">' + UI.icon('doodle') + 'Doodles · ' + (m.sk || []).length + '</button></div></div>' +
       '<div class="sect"><span class="lbl">Move</span><div class="actions" style="margin-top:0">' +
       '<button class="btn small" data-act="scmove" data-id="' + id + '" data-v="-1"' + (pos <= 0 ? ' disabled' : '') + '>Earlier</button>' +
       '<button class="btn small" data-act="scmove" data-id="' + id + '" data-v="1"' + (pos >= list.length - 1 ? ' disabled' : '') + '>Later</button>' +

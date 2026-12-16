@@ -349,6 +349,128 @@ function ok(cond, what) { if (cond) console.log('  ok   ' + what); else { fails+
   ok(await page.evaluate(() => SW.APP.project.beats.length === 15), 'beats are saved with the script');
   await page.evaluate(() => { const e = SW.APP.index().find(x => x.title === 'The Departure'); SW.APP.open(e.id); });
 
+  // The S Pen: ink tied to its line, marker and redline, the eraser and undo, a finger scrolls, the doodle strip and pad,
+  // Write by hand, hover previews, the ink list, saved with the script.
+  console.log('S Pen');
+  await page.evaluate(() => { SW.APP.ACT.theme({ v: 'linen' }); SW.UI.closeSheet(); SW.APP.S.inkSeen = true; });
+  await page.evaluate(() => { const e = SW.APP.index().find(x => x.title === 'The Departure'); SW.APP.open(e.id); SW.APP.project.ink = []; });
+  await settle();
+  await page.click('#inkBtn');
+  await settle();
+  ok(await page.evaluate(() => document.documentElement.classList.contains('inkOn') && !!document.querySelector('#pill [data-act="inkdone"]')), 'ink mode: the ink tools take the pill');
+  const lineBox = async i => page.evaluate(i => { const r = SW.ED.el(i).getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; }, i);
+  const dlg = await page.evaluate(() => SW.ED.blocks().findIndex(b => b.t === 'dialogue'));
+  const lb = await lineBox(dlg);
+  const stroke = async (x0, y0, dx, dy, n = 14) => { await page.mouse.move(x0, y0); await page.mouse.down(); for (let k = 1; k <= n; k++) await page.mouse.move(x0 + dx * k / n, y0 + dy * k / n + Math.sin(k) * 3); await page.mouse.up(); await page.waitForTimeout(80); };
+  await stroke(lb.x + 10, lb.y + lb.h + 2, lb.w * 0.6, 0);
+  let ink = await page.evaluate(() => SW.APP.project.ink.map(s => [s.k, s.a, s.p.length]));
+  ok(ink.length === 1 && ink[0][1] === await page.evaluate(i => SW.ED.blocks()[i].id, dlg), 'a pen stroke is tied to the line it was written under');
+  await page.click('#pill [data-v="mark"]');
+  await stroke(lb.x, lb.y + 8, lb.w * 0.8, 0);
+  await page.click('#pill [data-v="red"]');
+  const act0 = await page.evaluate(() => SW.ED.blocks().findIndex(b => b.t === 'action'));
+  const ab = await lineBox(act0);
+  await stroke(ab.x, ab.y + 10, ab.w * 0.9, 4);
+  await page.click('#pill [data-v="pen"]'); await page.click('#pill [data-v="pen"]');
+  await stroke(ab.x + ab.w + 4, ab.y + 4, 0, 40);
+  ink = await page.evaluate(() => SW.APP.project.ink.map(s => s.k + ':' + s.c));
+  ok(ink.join() === 'pen:ink,mark:ink,red:ink,pen:terra', 'pen, marker, redline, and a second colour: ' + ink.join());
+  await shot('50-ink');
+  // The ink moves with its line when lines are added above.
+  const y0 = await page.evaluate(() => document.querySelector('#ink path').getBoundingClientRect().top);
+  await page.evaluate(() => { const bl = SW.ED.blocks().slice(); bl.splice(1, 0, SW.C.block('action', 'A new line of action above everything, long enough to wrap onto a second line on a phone.')); SW.ED.setAll(bl, 'test'); });
+  await page.waitForTimeout(450);
+  const y1 = await page.evaluate(() => document.querySelector('#ink path').getBoundingClientRect().top);
+  ok(y1 - y0 > 30, 'ink moves down with its line (' + Math.round(y1 - y0) + ' px)');
+  await page.evaluate(() => SW.APP.ACT.undo());
+  await page.waitForTimeout(450);
+  // The eraser, then undo.
+  await page.click('#pill [data-v="erase"]');
+  const ab2 = await lineBox(act0);
+  await stroke(ab2.x + ab2.w * 0.4, ab2.y - 10, 0, 40, 8);
+  ok(await page.evaluate(() => SW.APP.project.ink.length) === 3, 'the eraser takes out the stroke it touches');
+  await page.click('#pill [data-act="inkundo"]');
+  ok(await page.evaluate(() => SW.APP.project.ink.length) === 4, 'undo brings it back');
+  // A finger scrolls in ink mode and does not draw.
+  const sc0 = await page.evaluate(() => document.getElementById('scroll').scrollTop);
+  await page.evaluate(() => {
+    const svg = document.getElementById('ink'), f = (t, y) => svg.dispatchEvent(new PointerEvent(t, { pointerId: 9, pointerType: 'touch', clientX: 200, clientY: y, bubbles: true, isPrimary: true, buttons: t === 'pointerup' ? 0 : 1 }));
+    f('pointerdown', 600); for (let y = 590; y >= 300; y -= 10) f('pointermove', y); f('pointerup', 300);
+  });
+  await page.waitForTimeout(200);
+  const sc1 = await page.evaluate(() => document.getElementById('scroll').scrollTop);
+  ok(sc1 - sc0 > 150 && await page.evaluate(() => SW.APP.project.ink.length) === 4, 'a finger scrolls the page (' + (sc1 - sc0) + ' px) and leaves no ink');
+  await page.evaluate(() => { document.getElementById('scroll').scrollTop = 0; });
+  await page.waitForTimeout(250);
+  // The doodle strip and pad.
+  ok(await page.locator('#strip .stripT.add').count() === 1, 'the doodle strip shows beside the page');
+  await page.click('#strip .stripT.add');
+  await settle();
+  const pb = await page.locator('#pad').boundingBox();
+  await stroke(pb.x + 30, pb.y + 40, pb.width * 0.7, pb.height * 0.5);
+  await stroke(pb.x + 40, pb.y + pb.height - 40, pb.width * 0.6, -pb.height * 0.6);
+  await page.fill('#padCap', 'Wide on the booth');
+  await shot('51-doodle');
+  ok(await page.evaluate(() => { const st = SW.APP.stats().scenes[0]; return SW.APP.project.sm[st.id].sk[0].s.length; }) === 2, 'two strokes on the doodle pad');
+  await page.click('#sheet [data-act="paddone"]');
+  await settle();
+  ok(await page.locator('#strip .stripT:not(.add)').count() === 1, 'the doodle shows on the strip');
+  await page.click('#pill [data-act="inkdone"]');
+  await settle();
+  ok(!(await page.evaluate(() => document.documentElement.classList.contains('inkOn'))) && await page.locator('#ink path').count() === 4, 'Done: ink stays on the page');
+  await shot('52-ink-resting');
+  // Hover previews (a mouse stands in for the pen here).
+  const cue = await page.evaluate(() => SW.ED.blocks().findIndex(b => b.t === 'character' && /HELENA/.test(b.x)));
+  await page.evaluate(i => SW.ED.el(i).scrollIntoView({ block: 'center' }), cue);
+  await page.waitForTimeout(100);
+  const cb = await lineBox(cue);
+  await page.mouse.move(cb.x + cb.w / 2, cb.y + cb.h / 2 + 1);
+  await page.mouse.move(cb.x + cb.w / 2 + 2, cb.y + cb.h / 2);
+  await page.waitForTimeout(650);
+  ok(await page.evaluate(() => document.getElementById('hover').classList.contains('on') && /HELENA/.test(document.getElementById('hover').textContent) && /Architect/.test(document.getElementById('hover').textContent)), 'hovering over a name shows the character card');
+  await shot('53-hover');
+  const hi = await page.evaluate(() => SW.ED.blocks().findIndex(b => b.t === 'scene'));
+  await page.evaluate(i => SW.ED.el(i).scrollIntoView({ block: 'center' }), hi);
+  await page.waitForTimeout(100);
+  const hb = await lineBox(hi);
+  await page.mouse.move(hb.x + 40, hb.y + hb.h / 2);
+  await page.mouse.move(hb.x + 42, hb.y + hb.h / 2);
+  await page.waitForTimeout(650);
+  ok(await page.evaluate(() => /DINER/.test(document.getElementById('hover').textContent) && !!document.querySelector('#hover .hvSk')), 'hovering over a heading shows the scene, with its doodle');
+  await page.mouse.move(5, 5);
+  await page.mouse.down(); await page.mouse.up();
+  // The scene card in Structure shows the doodle.
+  await page.evaluate(() => SW.BOARD.open('cards'));
+  await settle();
+  ok(await page.locator('#stBody .ccard .cSk').count() === 1, 'the scene card shows its doodle');
+  await shot('54-card-doodle');
+  await page.evaluate(() => SW.BOARD.close());
+  // Write by hand.
+  await page.evaluate(() => { const bl = SW.ED.blocks(); SW.ED.go(bl.length - 1, bl[bl.length - 1].x.length, true); });
+  await page.evaluate(() => SW.APP.ACT.hand());
+  await settle();
+  await page.fill('#hand', 'ext. runway - day\nThe plane is gone.\n\nHELENA\n(to herself)\nThen we walk.');
+  await page.waitForTimeout(100);
+  ok(await page.locator('#handPrev .hp').count() === 5, 'the handwriting preview reads five lines');
+  await shot('55-hand');
+  const nb0 = (await blocks()).length;
+  await page.click('#sheet [data-act="handgo"]');
+  await settle();
+  const tail = (await blocks()).slice(-5).map(b => b[0]).join();
+  ok((await blocks()).length === nb0 + 5 && tail === 'scene,action,character,paren,dialogue', 'Write by hand puts them in the script as ' + tail);
+  // The ink list, and it all saves.
+  await page.evaluate(() => SW.APP.ACT.inklist());
+  await settle();
+  ok(await page.locator('#sheet [data-act="inkgo"]').count() >= 1, 'the ink list shows the scene with ink');
+  await shot('56-inklist');
+  await page.evaluate(() => { SW.UI.closeSheet(); SW.APP.saveNow(); const id = SW.APP.project.id; SW.APP.open(SW.APP.index().find(x => x.id !== id).id); SW.APP.open(id); });
+  await settle();
+  ok(await page.evaluate(() => SW.APP.project.ink.length === 4 && document.querySelectorAll('#ink path').length === 4), 'ink is saved with the script');
+  await page.evaluate(() => SW.APP.ACT.settings());
+  await settle();
+  await shot('57-settings-pen');
+  await page.evaluate(() => SW.UI.closeSheet());
+
   // A long script: page markers and timing.
   const t0 = Date.now();
   await page.evaluate(() => {

@@ -21,9 +21,10 @@
 
   // ---------- settings ----------
   var DEF = { theme: 'auto', size: 16, fade: false, typewriter: false, marks: true, sn: true, contd: true, page: 'letter', buzz: true, lefty: false, last: '', seen: '', tray: false,
-    view: 'flow', pdfTitle: true, pdfSn: false, pdfBold: true, wm: '', wmMode: 'diagonal' };
+    view: 'flow', pdfTitle: true, pdfSn: false, pdfBold: true, wm: '', wmMode: 'diagonal', inkShow: true, inkFinger: false, penBtn: 'ink', hover: true, inkSeen: false };
   var S = A.S = Object.assign({}, DEF, store.json('settings', {}));
   function saveS() { store.put('settings', JSON.stringify(S)); }
+  A.saveSettings = saveS;
 
   A.buzz = function (kind) {
     if (!S.buzz) return;
@@ -107,12 +108,14 @@
     if (!p) { UI.toast('That script could not be opened.'); return false; }
     A.project = p;
     if (SW.ST) SW.ST.tidy(p);
+    if (SW.INK) SW.INK.tidy(p);
     S.last = p.id; saveS();
     ED.load(p);
     statsCache = null;
     decorate(true);
     onCaret();
     drawTray();
+    if (SW.PEN) SW.PEN.opened();
     document.getElementById('scroll').scrollTop = 0;
     return true;
   };
@@ -169,6 +172,7 @@
     Object.keys(after).forEach(function (i) { var e = kids[i]; if (e) html += '<div class="pill" style="top:' + (e.offsetTop + e.offsetHeight + 0.9 * S.size) + 'px">Page break · p. ' + after[i] + '</div>'; });
     marks.innerHTML = html;
     drawSide();
+    if (SW.PEN) SW.PEN.soon();
     if (S.view === 'pages') drawPages();
     if (all) onCaret();
     else indicators();
@@ -244,14 +248,16 @@
   }
   var barsKey = '';
   function drawBars() {
-    var t = curType(), d = curDual(), key = t + d + typing() + ED.canUndo() + ED.canRedo() + S.view + A.pz;
+    var inking = SW.PEN && SW.PEN.on();
+    var t = curType(), d = curDual(), key = t + d + typing() + ED.canUndo() + ED.canRedo() + S.view + A.pz + inking;
     if (key === barsKey) return;
     barsKey = key;
     document.getElementById('ribbon').innerHTML = RIB.map(function (r) {
       var on = r[0] === 'dual' ? d : r[0] === t;
       return '<button data-act="el" data-t="' + r[0] + '" data-keep class="' + (r[0] === 'dual' ? 'dual ' : '') + (on ? 'on' : '') + '">' + r[1] + '</button>';
     }).join('');
-    if (S.view === 'pages') {
+    if (inking) document.getElementById('pill').innerHTML = SW.PEN.bar();
+    else if (S.view === 'pages') {
       document.getElementById('pill').innerHTML = '<button data-act="write">' + UI.icon('pen').replace('<svg', '<svg style="display:inline;width:16px;height:16px;vertical-align:-3px;margin-right:6px"') + 'Write</button><span class="sep"></span><button data-act="zoom">' + (A.pz === 2 ? 'Fit' : 'Zoom') + '</button><span class="sep"></span><button data-act="files">Export</button>';
     } else document.getElementById('pill').innerHTML = PILL.map(function (r, k) {
       var lbl = r[0] === 'character' && window.innerWidth < 390 ? 'Char' : r[1];
@@ -519,7 +525,9 @@
     }
   }
   function keepWm() { var w = document.getElementById('wm'); if (w) { S.wm = w.value.trim().slice(0, 60); saveS(); } redrawSheet(); }
-  function redrawSheet() { var n = UI.sheetName(); if (n) { var f = { look: UI.look, settings: UI.settings, chars: UI.charList, scratch: UI.scratch, projects: UI.projects, files: UI.files }[n]; if (f) UI.refreshSheet(f()); } }
+  A.redrawBars = function () { barsKey = ''; drawBars(); };
+  A.redrawSheet = function () { redrawSheet(); };
+  function redrawSheet() { var n = UI.sheetName(); if (n) { var f = { look: UI.look, settings: UI.settings, inklist: SW.PEN && SW.PEN.listSheet, chars: UI.charList, scratch: UI.scratch, projects: UI.projects, files: UI.files }[n]; if (f) UI.refreshSheet(f()); } }
 
   var ACT = {
     close: function () { UI.closeSheet(); UI.closeDrawer(); },
@@ -696,6 +704,7 @@
     errclear: function () { errs = []; store.put('errors', '[]'); redrawSheet(); }
   };
   A.ACT = ACT;
+  if (SW.PEN) Object.keys(SW.PEN.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.PEN.ACT[k]; });
   if (SW.BOARD) Object.keys(SW.BOARD.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.BOARD.ACT[k]; });
   /** Puts the caret at block i in the flowing script and scrolls there (from the Structure screen). */
   A.goBlock = function (i) { i = Math.min(+i, ED.peek().length - 1); ED.go(i, undefined, true); setTimeout(function () { scrollToBlock(i); }, 30); };
@@ -760,6 +769,7 @@
     if (UI.closeSheet()) return 'true';
     if (UI.closeDrawer()) return 'true';
     if (SW.BOARD && SW.BOARD.close()) return 'true';
+    if (SW.PEN && SW.PEN.on()) { SW.PEN.toggle(false); return 'true'; }
     if (S.tray) { ACT.tray(); return 'true'; }
     if (typing()) { A.typingOff(); return 'true'; }
     A.saveNow();
@@ -787,6 +797,7 @@
     document.getElementById('trayBtn').innerHTML = UI.icon('pin');
     document.getElementById('lookBtn').innerHTML = UI.icon('look');
     document.getElementById('viewBtn').innerHTML = UI.icon('page');
+    document.getElementById('inkBtn').innerHTML = UI.icon('pen');
     UI.dragClose();
     if (SW.BOARD) SW.BOARD.initDrag();
     document.getElementById('stBack').innerHTML = UI.icon('close');
@@ -796,6 +807,7 @@
 
     var root = document.getElementById('script');
     ED.mount(root);
+    if (SW.PEN) SW.PEN.mount();
     ED.on('change', function () { statsCache = null; saveSoon(); decorateSoon(); barsKey = ''; if (SW.BOARD) SW.BOARD.soon(); });
     ED.on('caret', function () { onCaret(); });
     root.addEventListener('focus', function () { setTyping(); setTimeout(function () { A.revealer(); }, 260); });

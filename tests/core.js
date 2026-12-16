@@ -6,6 +6,7 @@ require('../src/sample.js');
 require('../src/fdx.js');
 require('../src/pdf.js');
 require('../src/structure.js');
+require('../src/ink.js');
 const fs = require('fs');
 const C = SW.C, F = SW.F;
 let fails = 0;
@@ -143,6 +144,41 @@ console.log('Structure');
   ok(back.plots.length === 3 && back.sm[bl[2].id].pl.length === 1, 'structure survives a save and repair');
   const bad = ST.tidy({ sm: { x: null, y: { pl: 'no' } }, plots: [null], beats: 'no' });
   ok(!bad.sm.x && Array.isArray(bad.sm.y.pl) && bad.plots.length === 0 && Array.isArray(bad.beats), 'broken structure data repaired');
+}
+
+console.log('Ink');
+{
+  const I = SW.INK;
+  const line = []; for (let k = 0; k <= 50; k++) line.push([k * 2, 100 + (k % 2) * 0.1]);
+  ok(I.simplify(line, 0.5).length === 2, 'a straight stroke keeps its two ends');
+  const wave = []; for (let k = 0; k <= 60; k++) wave.push([k * 3, 100 + Math.sin(k / 4) * 20]);
+  const sw = I.simplify(wave, 0.5);
+  ok(sw.length > 8 && sw.length < 60, 'a wavy stroke keeps its shape with fewer points (' + sw.length + ')');
+  const st = I.make(wave, { a: 'b1', ai: 4, top: 80, fs: 16, w: 400, k: 'red', c: 'terra' });
+  ok(st.a === 'b1' && st.ai === 4 && st.x === 0 && st.y === 1.25 && st.k === 'red' && st.c === 'terra', 'a stroke remembers its line, place and kind');
+  const back = I.points(st, 80, 16, 400);
+  ok(Math.abs(back[back.length - 1][0] - 180) < 0.2 && Math.abs(back[back.length - 1][1] - wave[60][1]) < 0.2, 'its points come back where they were');
+  const moved = I.points(st, 180, 32, 400);
+  ok(Math.abs(moved[0][1] - (180 + 1.25 * 32)) < 0.01 && Math.abs(moved[moved.length - 1][0] - 360) < 0.4, 'it moves with its line and grows with the text');
+  ok(I.near(back, 90, wave[30][1] + 3, 5) && !I.near(back, 90, 200, 5), 'the eraser finds a stroke only near it');
+  ok(/^M0 100(Q[\d. ]+)+L180 /.test(I.path(back)) && /l0\.1 0$/.test(I.path([[5, 5]])), 'smooth paths, and a dot');
+  const bl = [B('scene', 'INT. A - DAY'), B('action', 'one'), B('scene', 'INT. B - DAY'), B('action', 'two')];
+  const pj = C.newProject('i', bl);
+  pj.ink = [Object.assign({}, st, { a: bl[1].id, ai: 1 }), Object.assign({}, st, { id: 'k2', a: 'gone', ai: 3 }), { a: 'x', x: 'no' }, null];
+  pj.sm = { [bl[2].id]: { pl: [], shots: [], sk: [{ s: [{ c: 'ink', w: 5, p: [1, 2, 3, 4] }, { p: [] }] }, 'bad'] } };
+  I.tidy(pj);
+  ok(pj.ink.length === 2 && pj.sm[bl[2].id].sk.length === 1 && pj.sm[bl[2].id].sk[0].s.length === 1 && pj.sm[bl[2].id].sk[0].id, 'broken ink and doodles repaired');
+  const pl = I.place(pj, bl);
+  ok(pl[1][1] === 3 && pj.ink[1].a === bl[3].id, 'ink on a deleted line moves to the line that took its place');
+  const rows = I.byScene(pj, bl);
+  ok(rows.length === 2 && rows[0].ink === 1 && rows[1].ink === 1 && rows[1].sk === 1, 'ink and doodles counted per scene');
+  ok(/<path d="M1 2l0.1 0|<path d="M1 2L3 4"/.test(I.sketchSVG(pj.sm[bl[2].id].sk[0])), 'a doodle draws as SVG');
+  const kept = C.tidy(JSON.parse(JSON.stringify(pj)));
+  ok(kept.ink.length === 2 && kept.sm[bl[2].id].sk.length === 1, 'ink and doodles survive a save and repair');
+  const h = I.fromHand('int. diner - night\nRain.\n\nHELENA\n(quietly)\nWe go.\nOkay?\n\nMARC: Fine.\nscene: exterior runway dawn\nMARC (V.O.)\nLater.\n\nCUT TO:\nShe runs.');
+  ok(h.map(b => b.t).join() === 'scene,action,character,paren,dialogue,dialogue,character,dialogue,scene,character,dialogue,transition,action', 'handwriting read as script: ' + h.map(b => b.t).join());
+  ok(h[0].x === 'INT. DINER - NIGHT' && h[8].x === 'EXT. RUNWAY - DAWN' && h[9].x === 'MARC (V.O.)', 'headings and names in capitals');
+  ok(I.fromHand('  \n\n').length === 0, 'nothing written, nothing added');
 }
 
 console.log(fails ? fails + ' FAILED' : 'All passed');

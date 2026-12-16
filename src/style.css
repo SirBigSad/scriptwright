@@ -361,3 +361,64 @@ html.structOn #bottom, html.structOn #top { visibility: hidden; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
   .stHead .seg { flex: 0 1 420px; order: 0; }
 }
+
+/* ---------- ink, doodles, hover ---------- */
+#ink { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 2; }
+html.inkOn #ink { pointer-events: auto; touch-action: none; cursor: crosshair; }
+html.inkHide:not(.inkOn) #ink { display: none; }
+.ik, #pad path, .skt path, .pad path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.ik-ink { stroke: var(--ink); } .ik-terra { stroke: var(--terra); } .ik-slate { stroke: var(--slate); }
+.ik.ik-red { stroke: #C8372D; }
+.ik.ik-mark { stroke: var(--ochre); opacity: .34; }
+.theme-black .ik.ik-mark { opacity: .45; }
+.ik-bg-ink { background: var(--ink); } .ik-bg-terra { background: var(--terra); } .ik-bg-slate { background: var(--slate); }
+.cdot { display: inline-block; width: 10px; height: 10px; border-radius: 5px; }
+#pill .cdot { position: absolute; right: 7px; bottom: 7px; width: 8px; height: 8px; border-radius: 4px; box-shadow: 0 0 0 1.5px var(--glass); }
+html.inkOn #pill button { position: relative; padding: 0 10px; }
+html.inkOn #pill button svg { width: 20px; height: 20px; }
+html.inkOn #pill button[data-v="red"] svg { color: #C8372D; }
+html.inkOn #pill button[disabled] { opacity: .3; }
+html.inkOn #pill .done { font-weight: 600; padding: 0 14px; color: var(--ink); }
+html.inkOn #pillRow .fab { display: none; }
+html.inkOn #script { caret-color: transparent; }
+html.inkOn #inkBtn { color: var(--terra); }
+#strip { position: fixed; right: 10px; bottom: calc(72px + var(--safeB)); z-index: 31; display: none; flex-direction: row; gap: 6px; align-items: center;
+  padding: 5px 6px 5px 10px; border-radius: 14px; background: var(--glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: var(--shadow); }
+html.inkOn #strip { display: flex; }
+html.pages #strip { display: none; }
+.stripL { font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink3); white-space: nowrap; margin-right: 2px; }
+.stripT { width: 44px; height: 33px; border-radius: 7px; background: var(--raised); border: 1px solid var(--line); display: grid; place-items: center; overflow: hidden; }
+.stripT svg { width: 100%; height: 100%; }
+.stripT.add svg { width: 18px; height: 18px; color: var(--ink3); }
+.skt path { stroke-width: 6; }
+.cSk { position: relative; height: 64px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.cSk svg { width: 100%; height: 100%; }
+.cSk span { position: absolute; right: 4px; bottom: 2px; font-size: 10px; color: var(--ink3); }
+.frames { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; }
+.fthumb { flex: none; width: 64px; height: 48px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--raised); overflow: hidden; display: grid; place-items: center; }
+.fthumb.on { border-color: var(--terra); }
+.fthumb svg { width: 100%; height: 100%; }
+.fthumb.add svg { width: 18px; height: 18px; color: var(--ink3); }
+.padBox { border: 1px solid var(--line); border-radius: var(--r-s); background: var(--raised); overflow: hidden; max-width: calc(50vh * 4 / 3); margin: 0 auto; }
+.pad { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; touch-action: none; cursor: crosshair; }
+.padTools { margin: 10px 0 0; }
+.padTools .seg button { display: grid; place-items: center; }
+.padTools .seg svg { width: 18px; height: 18px; }
+.padTools .cdot { width: 14px; height: 14px; border-radius: 7px; }
+textarea.hand { width: 100%; min-height: 200px; border: 1px solid var(--line); background: var(--raised); border-radius: var(--r-s); padding: 12px 14px; font-family: var(--script); font-size: 16px; line-height: 1.5; outline: none; resize: vertical;
+  background-image: repeating-linear-gradient(transparent 0 23px, var(--line) 23px 24px); background-position: 0 11px; }
+.handPrev { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.hp { font-family: var(--script); font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
+.hp span { font-family: var(--ui); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink3); width: 52px; flex: none; text-align: right; }
+.hp i { font-style: normal; } .hp-scene i { font-weight: 700; } .hp-character i { padding-left: 3em; } .hp-dialogue i { padding-left: 1.5em; } .hp-paren i { padding-left: 2.2em; }
+#hover { position: fixed; z-index: 80; max-width: min(320px, 88vw); background: var(--raised); color: var(--ink); border-radius: var(--r-s); box-shadow: var(--shadow); padding: 10px 12px;
+  pointer-events: none; opacity: 0; transform: translateY(4px); transition: opacity .16s var(--ease), transform .16s var(--ease); left: -999px; top: 0; }
+#hover.on { opacity: 1; transform: none; }
+#hover .card { margin: 0; box-shadow: none; border: 0; padding: 0 0 0 10px; background: none; }
+.hvT { font-family: var(--script); font-weight: 700; font-size: 13.5px; }
+.hvM { font-size: 11.5px; color: var(--ink3); margin-top: 3px; }
+.hvS { font-size: 12.5px; color: var(--ink2); margin-top: 5px; line-height: 1.4; }
+.hvF { font-size: 11.5px; color: var(--ink3); margin-top: 6px; }
+.hvSk { margin-top: 6px; height: 90px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.hvSk svg { width: 100%; height: 100%; }
+#pill button.on .cdot { box-shadow: 0 0 0 1.5px var(--hotInk); }
