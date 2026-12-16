@@ -236,10 +236,12 @@
         return '<button class="chip' + ((m.beat || '') === b.id ? ' on' : '') + '" data-act="scbeat" data-id="' + id + '" data-v="' + b.id + '">' + esc(b.t) + '</button>';
       }).join('') + '</div></div>' : '') +
       '<div class="sect"><span class="lbl">Shots and doodles</span><div class="actions" style="margin-top:0"><button class="btn" data-act="shots" data-id="' + id + '">' + UI.icon('camera') + 'Shot list · ' + m.shots.length + '</button>' +
-      '<button class="btn" data-act="doodle" data-id="' + id + '" data-f="' + ((m.sk || []).length ? 0 : 'new') + '">' + UI.icon('doodle') + 'Doodles · ' + (m.sk || []).length + '</button></div></div>' +
+      '<button class="btn" data-act="doodle" data-id="' + id + '" data-f="' + ((m.sk || []).length ? 0 : 'new') + '">' + UI.icon('doodle') + 'Doodles · ' + (m.sk || []).length + '</button>' +
+      '<button class="btn" data-act="clock" data-id="' + id + '">' + UI.icon('clock') + 'Stopwatch' + (m.tm && m.tm.length ? ' · ' + SW.PR.clock(m.tm[m.tm.length - 1].ms) : '') + '</button></div></div>' +
       '<div class="sect"><span class="lbl">Move</span><div class="actions" style="margin-top:0">' +
       '<button class="btn small" data-act="scmove" data-id="' + id + '" data-v="-1"' + (pos <= 0 ? ' disabled' : '') + '>Earlier</button>' +
       '<button class="btn small" data-act="scmove" data-id="' + id + '" data-v="1"' + (pos >= list.length - 1 ? ' disabled' : '') + '>Later</button>' +
+      (p.lock && p.lock.sc ? '<button class="btn small" data-act="omit" data-id="' + id + '">Omit (keeps its number)</button>' : '') +
       '<button class="btn small danger" data-act="scdel" data-id="' + id + '">' + UI.icon('trash') + 'Delete scene</button></div></div>';
   };
 

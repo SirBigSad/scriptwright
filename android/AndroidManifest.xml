@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Voice typing only, and only once the writer allows it. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- To find the phone's speech recognition and text-to-speech (Android 11 and later). -->
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
 
     <!-- No internet permission: the app cannot send anything anywhere. -->
     <application

@@ -81,6 +81,7 @@
       var n = { id: typeof b.id === 'string' && b.id && !seen[b.id] ? b.id : uid('b'), t: TYPES.indexOf(b.t) >= 0 ? b.t : 'action', x: typeof b.x === 'string' ? b.x : '' };
       if (b.d && n.t === 'character') n.d = 1;
       if (typeof b.n === 'string' && b.n) n.n = b.n;
+      if (typeof b.rv === 'number' && b.rv > 0) n.rv = Math.floor(b.rv);
       if (typeof b.fx === 'string' && b.fx) n.fx = b.fx;
       if (typeof b.fr === 'string' && b.fr && typeof b.fo === 'string') { n.fr = b.fr; n.fo = b.fo; }
       seen[n.id] = 1;
@@ -127,12 +128,20 @@
   /** Every scene: its block index, number, heading, a one-line synopsis, and the blocks it spans. */
   function scenes(blocks) {
     var out = [], cur = null, n = 0;
+    // Locked numbers: a scene keeps the number it was given (b.n); a new one takes the number before it and a letter
+    // (after 4 comes 4A, 4B), and new scenes before the first numbered one are A1, B1.
+    var locked = false, base = '', extra = 0;
+    for (var q = 0; q < blocks.length; q++) if (blocks[q].t === 'scene' && blocks[q].n) { locked = true; break; }
     for (var i = 0; i < blocks.length; i++) {
       var b = blocks[i];
       if (b.t === 'scene') {
         if (cur) cur.end = i;
         n++;
-        cur = { i: i, n: n, id: b.id, head: b.x.trim().toUpperCase(), syn: '', end: blocks.length, who: [] };
+        var no;
+        if (!locked) no = String(n);
+        else if (b.n) { no = b.n; base = b.n; extra = 0; }
+        else { extra++; no = base ? base + letters(extra) : letters(extra) + '1'; }
+        cur = { i: i, n: no, id: b.id, head: b.x.trim().toUpperCase(), syn: '', end: blocks.length, who: [] };
         out.push(cur);
       } else if (cur) {
         if (!cur.syn && (b.t === 'synopsis' || b.t === 'action') && b.x.trim()) cur.syn = b.x.trim().replace(/\s+/g, ' ');
@@ -141,6 +150,9 @@
     }
     return out;
   }
+
+  /** 1 A, 2 B ... 26 Z, 27 AA. */
+  function letters(k) { var s = ''; while (k > 0) { k--; s = String.fromCharCode(65 + (k % 26)) + s; k = Math.floor(k / 26); } return s; }
 
   /** Which scene a block is in (index into scenes()), or -1 before the first heading. */
   function sceneOf(list, i) {
@@ -287,11 +299,52 @@
    * or action splits only with two lines on each side, at a sentence end if it can, with (MORE) under the first part
    * and NAME (CONT'D) over the second.
    */
+  /**
+   * The printed pages. With opts.lock (the first line of each page when the pages were locked: block ids, null where a
+   * page began inside a line) every locked page starts where it did; what no longer fits goes on A-pages (12A, 12B),
+   * and a page whose first line was cut is left out of the numbering. Each page has n (1, 2, 3 in order) and lb (its label).
+   */
   function paginate(blocks, opts) {
     opts = opts || {};
+    var cont = opts.contd !== false ? contd(blocks) : {};
+    if (!opts.lock || opts.lock.length < 2) {
+      var r = paginate1(blocks, opts, cont);
+      r.pages.forEach(function (p) { p.lb = String(p.n); });
+      return r;
+    }
+    var at = {};
+    blocks.forEach(function (b, i) { at[b.id] = i; });
+    var starts = [0], labels = [1];
+    opts.lock.forEach(function (id, k) {
+      if (!k || !id) return;
+      var i = at[id];
+      if (i !== undefined && i > starts[starts.length - 1]) { starts.push(i); labels.push(k + 1); }
+    });
+    var out = { pages: [], start: {}, split: {}, used: {}, perPage: 0, cont: cont, locked: true };
+    starts.forEach(function (a, s) {
+      var b = s + 1 < starts.length ? starts[s + 1] : blocks.length;
+      var sub = blocks.slice(a, b), sc = {};
+      Object.keys(cont).forEach(function (x) { if (+x >= a && +x < b) sc[+x - a] = cont[x]; });
+      var r = paginate1(sub, opts, sc), base = out.pages.length;
+      out.perPage = r.perPage;
+      r.pages.forEach(function (pg, k) {
+        out.pages.push({ n: base + k + 1, lb: labels[s] + (k ? letters(k) : ''), lines: pg.lines.map(function (l) { return l.i >= 0 ? Object.assign({}, l, { i: l.i + a }) : l; }) });
+      });
+      ['start', 'split'].forEach(function (key) { Object.keys(r[key]).forEach(function (x) { out[key][+x + a] = r[key][x] + base; }); });
+      Object.keys(r.used).forEach(function (x) { out.used[+x + a] = r.used[x]; });
+    });
+    return out;
+  }
+  /** Where each page begins, to lock the pages: an id per page (null where a page begins inside a line). */
+  function pageStarts(blocks, lay) {
+    return lay.pages.map(function (pg) {
+      for (var k = 0; k < pg.lines.length; k++) { var i = pg.lines[k].i; if (i >= 0 && lay.start[i] === pg.n) return blocks[i].id; if (i >= 0) return null; }
+      return null;
+    });
+  }
+
+  function paginate1(blocks, opts, cont) {
     var H = PAGE[opts.size] || PAGE.letter;
-    var autoCont = opts.contd !== false;
-    var cont = autoCont ? contd(blocks) : {};
     var pages = [{ n: 1, lines: [] }], pg = pages[0], start = {}, split = {}, used = {};
     function room() { return H - pg.lines.length; }
     function newPage() { pg = { n: pages.length + 1, lines: [] }; pages.push(pg); }
@@ -439,6 +492,7 @@
       s.len = n;
       s.eighths = eighths(n, pg.perPage);
       s.page = pg.start[s.i] || 1;
+      s.pl = (pg.pages[s.page - 1] || pg.pages[0]).lb;
     });
     var pages = pg.pages.length;
     var lastFill = pg.pages[pages - 1].lines.length / pg.perPage;
@@ -467,6 +521,6 @@
     TIMES: TIMES, LAYOUT: LAYOUT, TRANSITIONS: TRANSITIONS, PREFIXES: PREFIXES, SCENE_RE: SCENE_RE, PAGE: PAGE,
     tab: tab, cycle: cycle, uid: uid, block: block, newProject: newProject, tidy: tidy, name: name, exts: exts, heading: heading,
     scenes: scenes, sceneOf: sceneOf, suggestNames: suggestNames, suggestScene: suggestScene, suggestTransition: suggestTransition,
-    contd: contd, wrap: wrap, printed: printed, paginate: paginate, eighths: eighths, stats: stats, fromJot: fromJot
+    contd: contd, wrap: wrap, printed: printed, paginate: paginate, pageStarts: pageStarts, letters: letters, eighths: eighths, stats: stats, fromJot: fromJot
   };
 })(typeof window !== 'undefined' ? (window.SW = window.SW || {}) : (global.SW = global.SW || {}));

@@ -39,7 +39,17 @@
     redline: 'M4 20h4L19 9l-4-4L4 16zM3 12h18',
     eraser: 'M8 20h12M5 15l9-9 5 5-8 8H8zM9.5 10.5l5 5',
     hand: 'M8 13V5.5a1.5 1.5 0 0 1 3 0V12M11 11V4.5a1.5 1.5 0 0 1 3 0V12M14 11.5V6a1.5 1.5 0 0 1 3 0v8a6 6 0 0 1-6 6h-.5A6 6 0 0 1 5 16l-1.6-3a1.5 1.5 0 0 1 2.6-1.5L8 14',
-    doodle: 'M4 17c3-6 5-9 7-9s0 8 2 8 3-5 4-7 2 0 3 1M4 21h16'
+    doodle: 'M4 17c3-6 5-9 7-9s0 8 2 8 3-5 4-7 2 0 3 1M4 21h16',
+    mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
+    play: 'M7 4.5v15l12-7.5z',
+    pause: 'M8 5v14M16 5v14',
+    prev: 'M18 5 9 12l9 7zM6 5v14',
+    next: 'M6 5l9 7-9 7zM18 5v14',
+    star: 'M12 4v16M5 8l14 8M19 8 5 16',
+    lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+    clock: 'M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM10 1h4',
+    chart: 'M4 20V10M10 20V4M16 20v-7M2 20h20',
+    layers: 'M12 3 3 8l9 5 9-5zM3 13l9 5 9-5'
   };
   UI.icon = function (n) {
     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + (P[n] || '') + '"/></svg>';
@@ -77,6 +87,7 @@
   };
   UI.closeSheet = function () {
     if (!document.documentElement.classList.contains('sheetOn')) return false;
+    if (SW.STUDIO && (sheetName === 'voice')) SW.STUDIO.closing();
     document.documentElement.classList.remove('sheetOn');
     var a = document.activeElement;
     if (a && document.getElementById('sheet').contains(a)) a.blur();
@@ -156,6 +167,15 @@
       r('inklist', 'doodle', 'Ink and doodles', 'Every scene with ink or doodles') +
       r('hand', 'note', 'Write by hand', 'Handwriting into the script') +
       r('pageview', 'page', SW.APP.S.view === 'pages' ? 'Back to writing' : 'Page view', 'The script as printed pages') +
+      '<span class="lbl">Production</span>' +
+      r('rev', 'star', 'Revisions', p.rev && p.rev.on ? SW.PR.colorName(p.rev.lv) + ' revision: marking changes' : 'Colours and asterisks for changed lines') +
+      r('lock', 'lock', 'Locks and A-pages', p.lock && (p.lock.sc || p.lock.pages) ? [p.lock.sc ? 'Scene numbers locked' : '', p.lock.pages ? 'pages locked' : ''].filter(Boolean).join(', ') : 'Keep scene and page numbers') +
+      r('snaps', 'copy', 'Snapshots', 'Keep a copy, compare, put back') +
+      r('takes', 'layers', 'Takes for this line', 'Other versions of a line') +
+      r('read', 'play', 'Table read', 'The script read aloud, a voice each') +
+      r('voice', 'mic', 'Voice typing', 'Say it, then put it in') +
+      r('clock', 'clock', 'Scene stopwatch', 'Time this scene') +
+      r('report', 'chart', 'Analytics', 'Pages, places, who talks, pace, writing days') +
       r('files', 'io', 'Export and import', 'PDF, Final Draft, Fountain, backups') +
       '<span class="lbl">The app</span>' +
       r('look', 'look', 'Look and focus', 'Themes, text size, focus fade, typewriter') +
@@ -289,6 +309,7 @@
       tog('pdfTitle', S.pdfTitle, 'Title page', 'From Title page in the menu') +
       tog('pdfSn', S.pdfSn, 'Scene numbers', 'Both sides of each heading, for production drafts') +
       tog('pdfBold', S.pdfBold, 'Bold scene headings', '') +
+      tog('pdfOnlyRev', S.pdfOnlyRev, 'Revised pages only', 'Just the pages with revision marks, to send round after a revision') +
       '<label class="field"><span>Watermark (optional): a reader\'s name, "Draft", a date</span><input id="wm" maxlength="60" value="' + esc(S.wm) + '" placeholder="Nothing"></label>' +
       seg('wmMode', S.wmMode, [['diagonal', 'Across each page'], ['footer', 'At the foot']]) + '</div>' +
       '<div class="sect"><span class="lbl">Final Draft · .fdx</span>' + pair('fdxsave', 'Save .fdx', 'fdxshare', 'Share') +
@@ -306,8 +327,8 @@
   /** The script as printed pages (the same layout as the PDF): 96 px an inch, 16 px Courier lines, scaled to fit. */
   UI.pages = function (p, lay, o) {
     var L = C.LAYOUT, PX = 96, W = o.size === 'a4' ? 794 : 816, Hh = o.size === 'a4' ? 1123 : 1056;
-    var sn = {};
-    C.scenes(p.blocks).forEach(function (s) { sn[s.i] = p.blocks[s.i].n || String(s.n); });
+    var sn = {}, rv = o.rev || {}, PR = SW.PR;
+    C.scenes(p.blocks).forEach(function (s) { sn[s.i] = s.n; });
     var top = function (row) { return PX + row * 16; };
     var line = function (row, x, s, cls, i, right) {
       return '<div class="ln' + (cls ? ' ' + cls : '') + '"' + (i >= 0 ? ' data-act="pgline" data-i="' + i + '"' : '') + ' style="top:' + top(row) + 'px;' +
@@ -329,10 +350,12 @@
       out.push('<div class="pg title" data-n="0" style="width:' + W + 'px;height:' + Hh + 'px">' + h + '</div>');
     }
     lay.pages.forEach(function (pg) {
-      var h = '';
-      if (pg.n > 1) h += '<div class="ln" style="top:' + (PX / 2) + 'px;right:' + (W - L.right * PX) + 'px">' + pg.n + '.</div>';
+      var h = '', plv = 0;
+      if (pg.n > 1 || pg.lb !== '1') h += '<div class="ln" style="top:' + (PX / 2) + 'px;right:' + (W - L.right * PX) + 'px">' + pg.lb + '.</div>';
       pg.lines.forEach(function (l, row) {
         if (l.t === 'blank' || (!l.s && l.t !== 'dual')) return;
+        var lv = l.t === 'dual' ? Math.max(rv[l.l && l.l.i] || 0, rv[l.r && l.r.i] || 0) : rv[l.i] || 0;
+        if (lv) { plv = Math.max(plv, lv); h += '<div class="ln rvm" style="top:' + top(row) + 'px;left:' + (W - 0.55 * PX) + 'px;color:' + PR.COLORS[lv][3] + '">*</div>'; }
         if (l.t === 'dual') {
           [l.l, l.r].forEach(function (part, col) { if (part && part.s) h += line(row, L.dual[col][part.t], part.s, '', part.i); });
           return;
@@ -343,7 +366,8 @@
           h += '<div class="ln sn" style="top:' + top(row) + 'px;right:' + (W - 1.35 * PX) + 'px">' + esc(sn[l.i]) + '</div>' + line(row, 7.65, sn[l.i], 'sn', -1);
         }
       });
-      out.push('<div class="pg" data-n="' + pg.n + '" style="width:' + W + 'px;height:' + Hh + 'px">' + h + '<div class="pgno">' + pg.n + '</div></div>');
+      if (plv && PR) h += '<div class="ln rvh" style="top:' + (PX / 2) + 'px;left:' + L.scene * PX + 'px;color:' + PR.COLORS[plv][3] + '">' + PR.colorName(plv) + ' Revision</div>';
+      out.push('<div class="pg" data-n="' + pg.n + '" data-lb="' + pg.lb + '" style="width:' + W + 'px;height:' + Hh + 'px' + (plv && o.paper ? ';background:' + PR.COLORS[plv][2] : '') + '">' + h + '<div class="pgno">' + pg.lb + '</div></div>');
     });
     return '<div class="pgs">' + out.join('') + '</div>';
   };
@@ -398,6 +422,14 @@
       '<h3>Doodles</h3><p>While you write in ink, the doodle strip above the tools shows the doodles for the scene on screen; + opens the doodle pad. A scene\'s card in Structure has a Doodles button too, and shows the first one. Menu, Ink and doodles lists every scene with either, and can hide the ink while you type.</p>' +
       '<h3>Write by hand</h3><p>Menu, Write by hand: write with the S Pen in the box and the phone turns it into text (S Pen to text, in the phone\'s S Pen settings). INT. or EXT. starts a heading; a NAME alone on a line starts a speech; (quietly) under a name is a parenthetical; NAME: words works too; CUT TO: is a transition; the rest is action. It goes in after the line you were on.</p>' +
       '<h3>Hover</h3><p>Hold the pen just above a character\'s name or a scene heading (or a scene card) to see its card without tapping. Settings, S Pen turns it off, and sets what the pen\'s button does on the page.</p>' +
+      '<h3>Revisions</h3><p>Menu, Revisions. Pick the next colour and start: from then on every line you change, add or cut gets an asterisk in the right margin (a cut line marks the line after it). Finish keeps the marks; the next revision marks its own changes in the next colour, and older marks stay in theirs. The switches show or hide the marks, and put each revised page on its colour of paper in page view. Clear all marks, for a clean draft, keeps a snapshot first. In Export, the PDF prints the asterisks and the revision\'s name and date on each revised page; Revised pages only prints just those.</p>' +
+      '<h3>Locks and A-pages</h3><p>Menu, Locks and A-pages. <b>Lock scene numbers</b>: each scene keeps its number; a new scene after 4 is 4A, before scene 1 it is A1. <b>Lock pages</b>: each page starts where it did; text that no longer fits goes on 12A, 12B, and later pages keep their numbers. To take out a scene without renumbering, tap Omit on its card in Structure: the heading stays as OMITTED. Unlocking numbers everything in order again.</p>' +
+      '<h3>Snapshots</h3><p>Menu, Snapshots. Name one and tap Keep. Compare shows what was added, cut and changed since, scene by scene. The … button puts it back (now is kept first, and Undo works), opens it as a new script, or deletes it. Up to 40 per script, on this phone.</p>' +
+      '<h3>Takes</h3><p>The layers button beside the ribbon, or Menu, Takes for this line: Keep this as a take puts a copy of the line aside. Write the next version over it, then switch between them here with Use this one. A small number beside a line shows how many takes it has.</p>' +
+      '<h3>Voice typing</h3><p>The microphone beside the ribbon, or Menu, Voice typing. Tap it and talk; what you say is written in the box as script, and shows how it will read. Say "new scene interior kitchen night", "Helena says we go now period", "parenthetical quietly" (or "parenthetical … end parenthetical"), "new action", "cut to", "new line", "comma", "period", "question mark". Put it in the script adds it after your line. The phone does the listening; install its offline speech pack and nothing leaves the phone.</p>' +
+      '<h3>Table read</h3><p>Menu, Table read. Give each character a voice and a pitch (the play button tries it), and one to the narrator for headings and action. Read From this scene or From the top. The line being read is lit; the pill has back, pause, next and stop. Only voices on the phone are used. A scene read from its heading to its end is timed and the time kept.</p>' +
+      '<h3>Scene stopwatch</h3><p>Menu, Scene stopwatch (the scene you are in), or the button on a scene\'s card. Start, stop, Keep this time. Each time shows against what the page says (about a minute a page).</p>' +
+      '<h3>Analytics</h3><p>Menu, Analytics: the numbers of this script. Pages and running time; inside and outside; day and night; places; who talks most; every speaking part; who is in which scene; the pace chart (dialogue and action in each scene, tap a bar to read it); the longest scenes and speeches; scene times; and words written each day for the last 30 days (tap a day).</p>' +
       '<h3>Structure</h3><p>Menu, Structure. <b>Cards</b>: one card per scene. Drag the dots in a card\'s corner to move the scene; tap a card for its synopsis, plotlines, status, beat, shot list, and to move or delete it. <b>Beats</b>: the turns of your story; hold a card a moment and drag it anywhere, tap it to link scenes. <b>Outline</b>: acts and their scenes; + adds an act. Acts are Section lines in the script and are never printed. <b>Map</b>: every scene along the running time, one row per plotline; tap one to go there.</p>' +
       '<h3>Plotlines and templates</h3><p>Plotlines (A, B and C stories to start) colour the edge of each card; tap one above the cards to see only its scenes. Story templates (Save the Cat, Story Circle, 3-Act, Half-Hour) fill the beat board; on an empty script they also write an act heading for each act and a scene for each beat.</p>' +
       '<h3>Shot lists</h3><p>Menu, Shot list (or the button on a scene\'s card): each shot\'s kind, what we see and a sound cue. Share every shot list as text from there.</p>' +

@@ -24,7 +24,7 @@
    *  attributes) but never the dual mark, which callers set themselves. */
   function mk(old, id, t, x) {
     var b = { id: id, t: t, x: x };
-    if (old) { if (old.n) b.n = old.n; if (old.fx) b.fx = old.fx; if (old.fr) { b.fr = old.fr; b.fo = old.fo; } }
+    if (old) { if (old.n) b.n = old.n; if (old.rv) b.rv = old.rv; if (old.fx) b.fx = old.fx; if (old.fr) { b.fr = old.fr; b.fo = old.fo; } }
     return b;
   }
 

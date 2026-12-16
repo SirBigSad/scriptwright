@@ -471,6 +471,173 @@ function ok(cond, what) { if (cond) console.log('  ok   ' + what); else { fails+
   await shot('57-settings-pen');
   await page.evaluate(() => SW.UI.closeSheet());
 
+  console.log('Production');
+  await page.evaluate(() => { const e = SW.APP.index().find(x => x.title === 'The Departure'); SW.APP.open(e.id); SW.APP.project.ink = []; SW.APP.refresh(); });
+  await settle();
+  const act = (n, d) => page.evaluate(([n, d]) => SW.APP.ACT[n](d || {}), [n, d]);
+  const nLines0 = await page.evaluate(() => SW.ED.blocks().length);
+  // Revisions.
+  await act('rev');
+  await settle();
+  ok(await page.locator('#sheet .rchip').count() === 13 && /Blue/.test(await page.textContent('#revGo')), 'the revision sheet offers 13 colours, Blue first');
+  await page.click('#sheet .rchip[data-v="2"]');
+  ok(/Pink/.test(await page.textContent('#revGo')), 'picking Pink changes the button');
+  await page.click('#sheet .rchip[data-v="1"]');
+  await shot('60-revisions');
+  await page.click('#revGo');
+  await settle();
+  ok(await page.evaluate(() => SW.APP.project.rev.on && SW.APP.project.rev.lv === 1), 'the Blue revision is on');
+  await page.evaluate(() => SW.UI.closeSheet());
+  const rdl = await page.evaluate(() => SW.ED.blocks().findIndex(b => b.t === 'dialogue'));
+  await page.evaluate(i => { SW.ED.go(i, SW.ED.blocks()[i].x.length, true); document.execCommand('insertText', false, ' Still.'); }, rdl);
+  await page.waitForTimeout(900);
+  ok(await page.evaluate(i => SW.ED.el(i).getAttribute('data-rv') === '1', rdl), 'a changed line gets an asterisk');
+  ok(await page.evaluate(() => document.querySelectorAll('#script .b[data-rv]').length) === 1, 'and only that line');
+  await shot('61-revision-mark');
+  await page.evaluate(() => SW.APP.setView && SW.APP.setView('pages'));
+  await settle();
+  ok(await page.locator('#pages .rvm').count() >= 1 && /Blue Revision/.test(await page.evaluate(() => document.getElementById('pages').textContent)), 'page view: the asterisk and the Blue Revision header');
+  await shot('62-revision-page');
+  await page.evaluate(() => SW.APP.setView('flow'));
+  await settle();
+  await act('rev'); await settle();
+  await page.click('#sheet [data-act="revfinish"]');
+  await settle();
+  ok(await page.evaluate(() => !SW.APP.project.rev.on && SW.ED.blocks().some(b => b.rv === 1) && /Pink/.test(document.getElementById('revGo').textContent)), 'finishing keeps the mark; Pink is next');
+  await page.evaluate(() => SW.UI.closeSheet());
+  // Locks: scene numbers and A-pages.
+  await act('lock'); await settle();
+  await page.click('#sheet [data-act="locksc"]');
+  await settle();
+  ok(await page.evaluate(() => SW.APP.project.lock.sc && SW.ED.blocks().filter(b => b.t === 'scene').every(b => b.n)), 'scene numbers locked');
+  await page.click('#sheet [data-act="lockpg"]');
+  await settle();
+  ok(await page.evaluate(() => Array.isArray(SW.APP.project.lock.pages)), 'pages locked');
+  await shot('63-locks');
+  await page.evaluate(() => SW.UI.closeSheet());
+  await page.evaluate(() => {
+    const bl = SW.ED.blocks().slice(), i = bl.findIndex((b, k) => k > 2 && b.t === 'scene'), add = [SW.C.block('scene', 'INT. HALLWAY - NIGHT')];
+    for (let k = 0; k < 40; k++) add.push(SW.C.block('action', 'A long new stretch of action that pushes the rest of the script down the page, line after line.'));
+    bl.splice(i, 0, ...add); SW.ED.setAll(bl, 'test'); SW.APP.refresh();
+  });
+  await page.waitForTimeout(500);
+  const nums = await page.evaluate(() => SW.APP.stats().scenes.map(s => s.n).join());
+  ok(nums === '1,1A,2,3,4', 'a new scene between 1 and 2 is 1A: ' + nums);
+  const lbs = await page.evaluate(() => SW.APP.stats().layout.pages.map(p => p.lb).join(' '));
+  ok(/1A/.test(lbs), 'the extra text goes on A-pages: ' + lbs);
+  await page.evaluate(() => SW.APP.setView('pages'));
+  await settle();
+  ok(await page.evaluate(() => !!document.querySelector('#pages [data-lb="1A"]')), 'page view shows page 1A');
+  await shot('64-a-pages');
+  await page.evaluate(() => SW.APP.setView('flow'));
+  await settle();
+  // Omit from the scene card.
+  await page.evaluate(() => { const s = SW.APP.stats().scenes[1]; SW.BOARD.open('cards'); SW.BOARD.ACT.scard({ id: s.id }); });
+  await settle();
+  const omitBtn = await page.locator('#sheet [data-act="omit"]').count();
+  ok(omitBtn === 1, 'the scene card offers Omit when numbers are locked');
+  if (omitBtn) { await page.click('#sheet [data-act="omit"]'); await settle(); await page.click('#sheet [data-act="omit"]'); await settle(); }
+  ok(await page.evaluate(() => { const s = SW.APP.stats().scenes; return s.length === 5 && s[1].head === 'OMITTED' && s[1].n === '1A'; }), 'omitted: the heading stays as OMITTED 1A');
+  await page.evaluate(() => { SW.UI.closeSheet(); SW.BOARD.close(); SW.APP.ACT.undo(); });
+  await page.waitForTimeout(400);
+  await act('lock'); await settle();
+  await page.click('#sheet [data-act="lockpg"]'); await settle();
+  await page.click('#sheet [data-act="locksc"]'); await settle();
+  await page.click('#sheet [data-act="locksc"]'); await settle();
+  ok(await page.evaluate(() => !SW.APP.project.lock.sc && !SW.APP.project.lock.pages && SW.APP.stats().scenes.map(s => s.n).join() === '1,2,3,4,5'), 'unlocked: numbers count again');
+  await page.evaluate(() => SW.UI.closeSheet());
+  // Snapshots.
+  await act('snaps'); await settle();
+  ok(await page.locator('#sheet [data-act="snapcmp"]').count() === 1, 'a snapshot was kept before the revision');
+  await page.fill('#snapName', 'Draft 2');
+  await page.click('#sheet [data-act="snapsave"]');
+  await settle();
+  ok(/Draft 2/.test(await page.textContent('#sheet')), 'Keep makes "Draft 2"');
+  await page.evaluate(() => SW.UI.closeSheet());
+  await page.evaluate(() => { const bl = SW.ED.blocks().slice(); bl.splice(4, 3); bl.push(SW.C.block('action', 'A new ending.')); SW.ED.setAll(bl, 'test'); SW.APP.refresh(); });
+  await page.waitForTimeout(300);
+  await act('snaps'); await settle();
+  await page.locator('#sheet [data-act="snapcmp"]').first().click();
+  await settle();
+  const tiles = await page.evaluate(() => [...document.querySelectorAll('#sheet .tile b')].map(b => b.textContent));
+  ok(tiles[0] === '1' && tiles[1] === '3', 'compare: 1 added, 3 cut: ' + tiles.join(' '));
+  ok(await page.locator('#sheet .cmpL.add').count() >= 1 && await page.locator('#sheet .cmpL.del').count() >= 3, 'the lines show, added and cut');
+  await shot('65-compare');
+  await page.click('#sheet [data-act="snapmenu"]'); await settle();
+  await page.click('#sheet [data-act="snaprestore"]'); await settle();
+  await page.click('#sheet [data-act="snaprestore"]'); await settle();
+  ok(await page.evaluate(() => !SW.ED.blocks().some(b => b.x === 'A new ending.')), 'putting Draft 2 back takes out the new ending');
+  ok(await page.evaluate(() => /Before putting back Draft 2/.test(localStorage.getItem('scriptwright.snap-' + SW.APP.project.id) || '')), 'and kept now as a snapshot first');
+  // Takes.
+  const dl2 = await page.evaluate(() => SW.ED.blocks().findIndex(b => b.t === 'dialogue'));
+  const orig = await page.evaluate(i => { SW.ED.go(i, SW.ED.blocks()[i].x.length, true); return SW.ED.blocks()[i].x; }, dl2);
+  await page.waitForTimeout(100);
+  await page.click('#tools [data-act="takes"]');
+  await settle();
+  await page.click('#sheet [data-act="takesave"]');
+  await settle();
+  await page.evaluate(i => { SW.ED.go(i, 0, true); SW.ED.replace('A whole new way to say it.'); SW.APP.refresh(); }, dl2);
+  await page.waitForTimeout(400);
+  ok(await page.evaluate(i => SW.ED.el(i).getAttribute('data-tk') === '1', dl2), 'a line with a take shows its number');
+  await page.evaluate(i => SW.ED.go(i, 0, true), dl2);
+  await page.click('#tools [data-act="takes"]');
+  await settle();
+  await shot('66-takes');
+  await page.click('#sheet [data-act="takeuse"]');
+  await settle();
+  ok(await page.evaluate(([i, o]) => SW.ED.blocks()[i].x === o && SW.APP.project.takes[SW.ED.blocks()[i].id][0].x === 'A whole new way to say it.', [dl2, orig]), 'using take 1 swaps it with the line');
+  await page.evaluate(() => SW.UI.closeSheet());
+  // Voice typing: no listener in this browser, so the sheet says so; the words still read as script.
+  await act('voice'); await settle();
+  ok(await page.locator('#sheet .micB').count() === 1, 'the voice typing sheet opens');
+  await page.evaluate(() => { const t = document.getElementById('hand'); SW.VOICE.final('new scene exterior roof day Marc says look up period'); });
+  await page.waitForTimeout(100);
+  ok(await page.locator('#handPrev .hp').count() === 3, 'what is heard reads as a heading, a name and a line');
+  await shot('67-voice');
+  const nb1 = (await blocks()).length;
+  await page.click('#sheet [data-act="handgo"]');
+  await settle();
+  ok((await blocks()).length === nb1 + 3 && (await blocks()).some(b => b[1] === 'EXT. ROOF - DAY'), 'and goes into the script');
+  // The table read, timed without a voice.
+  await page.evaluate(() => { SW.APP.S.readFast = 0.03; SW.APP.ACT.undo(); });
+  await page.waitForTimeout(300);
+  await act('read'); await settle();
+  ok(await page.locator('#sheet select[data-cast]').count() >= 2, 'the cast list: a voice for each character');
+  await shot('68-read');
+  await page.click('#sheet [data-act="readgo"][data-v="top"], #sheet [data-act="readgo"]:not([data-v="here"])');
+  await page.waitForTimeout(150);
+  ok(await page.evaluate(() => document.documentElement.classList.contains('readOn') && !!document.querySelector('#script .b.reading') && !!document.querySelector('#pill [data-act="readstop"]')), 'reading: the line is lit and the pill has the controls');
+  await shot('69-reading');
+  await page.waitForFunction(() => !document.documentElement.classList.contains('readOn'), null, { timeout: 15000 }).catch(() => {});
+  ok(await page.evaluate(() => !document.documentElement.classList.contains('readOn') && !document.querySelector('#script .b.reading')), 'the read reaches the end and stops');
+  ok(await page.evaluate(() => SW.APP.stats().scenes.filter(s => ((SW.APP.project.sm[s.id] || {}).tm || []).some(t => t.how === 'read')).length) >= 3, 'every scene read whole has a time');
+  // The stopwatch.
+  const sid = await page.evaluate(() => SW.APP.stats().scenes[0].id);
+  await act('clock', { id: sid }); await settle();
+  await page.click('#sheet [data-act="wgo"]');
+  await page.waitForTimeout(1200);
+  await page.click('#sheet [data-act="wsave"]');
+  await settle();
+  ok(await page.evaluate(id => SW.APP.project.sm[id].tm.some(t => t.how === 'watch' && t.ms >= 1000), sid), 'the stopwatch keeps a time');
+  await shot('70-stopwatch');
+  await page.evaluate(() => SW.UI.closeSheet());
+  // The report.
+  await act('report'); await settle();
+  ok(await page.locator('#sheet .tile').count() >= 4 && /HELENA/.test(await page.textContent('#sheet')), 'the report: tiles and who talks');
+  ok(await page.locator('#sheet .pc').count() === await page.evaluate(() => SW.APP.stats().scenes.length), 'the pace chart has a bar for every scene');
+  await page.locator('#sheet .pc').first().click();
+  ok((await page.textContent('#paceRead')).length > 5, 'tapping a bar reads it out');
+  await shot('71-report');
+  await page.evaluate(() => document.querySelector('#sheet .sheetBody, #sheet').scrollTo(0, 99999));
+  await page.waitForTimeout(150);
+  await shot('72-report-end');
+  await page.evaluate(() => SW.UI.closeSheet());
+  // It all saves.
+  await page.evaluate(() => { SW.APP.saveNow(); const id = SW.APP.project.id; SW.APP.open(SW.APP.index().find(x => x.id !== id).id); SW.APP.open(id); });
+  await settle();
+  ok(await page.evaluate(() => SW.APP.project.rev.hist.length === 1 && SW.ED.blocks().some(b => b.rv === 1) && Object.keys(SW.APP.project.takes).length === 1), 'revisions and takes are saved with the script');
+  await page.evaluate(() => { SW.APP.S.readFast = 1; });
+
   // A long script: page markers and timing.
   const t0 = Date.now();
   await page.evaluate(() => {

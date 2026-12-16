@@ -47,14 +47,24 @@
 
   /**
    * Makes the PDF. opts: { size, contd, titlePage, sceneNumbers, boldHeadings, watermark: { text, mode: 'diagonal'|'footer' },
-   * title }. fonts: { regular, bold } as Uint8Array (bold may be missing). Answers a Uint8Array.
+   * title, lock: page starts, rev: { marks: { i: lv }, date }, only: 'revised' }. fonts: { regular, bold } as Uint8Array (bold may be missing). Answers a Uint8Array.
    */
   function make(project, opts, fonts) {
     opts = opts || {};
     var size = SIZE[opts.size] || SIZE.letter, W = size[0], H = size[1];
-    var lay = C.paginate(project.blocks, { size: opts.size, contd: opts.contd });
+    var lay = C.paginate(project.blocks, { size: opts.size, contd: opts.contd, lock: opts.lock });
     var L = C.LAYOUT, sn = {};
-    C.scenes(project.blocks).forEach(function (s) { sn[s.i] = project.blocks[s.i].n || String(s.n); });
+    C.scenes(project.blocks).forEach(function (s) { sn[s.i] = s.n; });
+    var rv = (opts.rev && opts.rev.marks) || {}, PR = SW.PR;
+    /** The highest revision on a page (0 when none). */
+    function pageRev(pg) {
+      var lv = 0;
+      pg.lines.forEach(function (l) {
+        if (l.t === 'dual') { [l.l, l.r].forEach(function (x) { if (x && rv[x.i] > lv) lv = rv[x.i]; }); }
+        else if (l.i >= 0 && rv[l.i] > lv) lv = rv[l.i];
+      });
+      return lv;
+    }
 
     function y(row) { return H - IN - row * LINE - 9; }
     function txt(font, x, yy, s, sz) { return 'BT /' + font + ' ' + (sz || 12) + ' Tf 1 0 0 1 ' + x.toFixed(2) + ' ' + yy.toFixed(2) + ' Tm ' + str(s) + ' Tj ET\n'; }
@@ -72,7 +82,7 @@
     var pages = [];
     // Title page: title, credit and author centred a third of the way down; contact lower left, draft date lower right.
     var tp = project.tp || {};
-    if (opts.titlePage !== false && (tp.title || tp.author)) {
+    if (opts.titlePage !== false && opts.only !== 'revised' && (tp.title || tp.author)) {
       var s = '', row = 18;
       var centre = function (line, r, f) { s += txt(f || 'F1', (W - line.length * CH) / 2, y(r), line); };
       String(tp.title || '').split('\n').forEach(function (l) { centre(l.toUpperCase(), row++, hasBold ? 'F2' : 'F1'); });
@@ -86,11 +96,15 @@
       pages.push(s + mark(opts.watermark));
     }
     lay.pages.forEach(function (pg) {
-      var s = '';
-      if (pg.n > 1) { var no = pg.n + '.'; s += txt('F1', L.right * IN - no.length * CH, H - 36 - 9, no); }
+      var s = '', plv = pageRev(pg);
+      if (opts.only === 'revised' && !plv) return;
+      if (pg.n > 1 || pg.lb !== '1') { var no = pg.lb + '.'; s += txt('F1', L.right * IN - no.length * CH, H - 36 - 9, no); }
+      if (plv && PR) { var hd = PR.colorName(plv) + ' Revision' + (opts.rev.date ? ' (' + opts.rev.date + ')' : ''); s += txt('F1', L.scene * IN, H - 36 - 9, hd); }
       pg.lines.forEach(function (l, row) {
         if (l.t === 'blank' || (!l.s && l.t !== 'dual')) return;
         var yy = y(row);
+        var marked = l.t === 'dual' ? [l.l, l.r].some(function (x) { return x && rv[x.i]; }) : rv[l.i];
+        if (marked) s += txt('F1', W - 0.55 * IN, yy, '*');
         if (l.t === 'dual') {
           [l.l, l.r].forEach(function (part, col) {
             if (!part || !part.s) return;

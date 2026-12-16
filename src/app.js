@@ -21,7 +21,7 @@
 
   // ---------- settings ----------
   var DEF = { theme: 'auto', size: 16, fade: false, typewriter: false, marks: true, sn: true, contd: true, page: 'letter', buzz: true, lefty: false, last: '', seen: '', tray: false,
-    view: 'flow', pdfTitle: true, pdfSn: false, pdfBold: true, wm: '', wmMode: 'diagonal', inkShow: true, inkFinger: false, penBtn: 'ink', hover: true, inkSeen: false };
+    view: 'flow', pdfTitle: true, pdfSn: false, pdfBold: true, wm: '', wmMode: 'diagonal', inkShow: true, inkFinger: false, penBtn: 'ink', hover: true, inkSeen: false, revShow: true, revPaper: false, pdfOnlyRev: false, readParen: false, readHead: true, readRate: 1 };
   var S = A.S = Object.assign({}, DEF, store.json('settings', {}));
   function saveS() { store.put('settings', JSON.stringify(S)); }
   A.saveSettings = saveS;
@@ -83,6 +83,7 @@
     A.project.blocks = ED.blocks();
     if (!dirty) return;
     dirty = false;
+    if (SW.PR && statsCache) SW.PR.logWords(A.project, statsCache.words, Date.now());
     var ok = writeProject(A.project, statsCache ? statsCache.pages : 0);
     if (!ok && !saveWarned) { saveWarned = true; UI.toast('The phone would not take the save. Free some space, then keep writing.'); }
     if (ok) saveWarned = false;
@@ -91,6 +92,8 @@
   A.touch = saveSoon;
 
   function newId() { var id; do { id = C.uid('p').replace(/[^a-z0-9]/g, '').slice(0, 40); } while (store.get('p-' + id)); return id; }
+  /** A new script from lines, opened. */
+  A.newScript = function (title, blocks, tp) { A.saveNow(); var p = makeProject(title, blocks, tp); A.open(p.id); return p; };
   function makeProject(title, blocks, tp) {
     var p = C.newProject(title, blocks);
     p.id = newId();
@@ -109,6 +112,7 @@
     A.project = p;
     if (SW.ST) SW.ST.tidy(p);
     if (SW.INK) SW.INK.tidy(p);
+    if (SW.PR) SW.PR.tidy(p);
     S.last = p.id; saveS();
     ED.load(p);
     statsCache = null;
@@ -124,7 +128,7 @@
   var statsCache = null;
   A.refresh = function () { decorate(true); };
   A.stats = function () {
-    if (!statsCache) statsCache = C.stats(ED.peek(), { size: S.page, contd: S.contd });
+    if (!statsCache) statsCache = C.stats(ED.peek(), { size: S.page, contd: S.contd, lock: A.project && A.project.lock ? A.project.lock.pages : null });
     return statsCache;
   };
   A.sceneNo = function () {
@@ -162,14 +166,24 @@
       var el = kids[i];
       setA(el, 'data-sn', sn[i] ? String(sn[i]) : null);
       setA(el, 'data-cont', cont[i] ? '1' : null);
+      var tk = A.project.takes && A.project.takes[bl[i].id];
+      setA(el, 'data-tk', tk && tk.length ? String(tk.length) : null);
       el.classList.toggle('pb', !!before[i]);
       el.classList.toggle('pba', !!after[i]);
       el.classList.toggle('empty', !bl[i].x);
     }
     // The markers themselves, beside the text.
     var marks = document.getElementById('marks'), html = '';
-    Object.keys(before).forEach(function (i) { var e = kids[i]; if (e) html += '<div class="pill" style="top:' + (e.offsetTop - 2.4 * S.size) + 'px">Page break · p. ' + before[i] + '</div>'; });
-    Object.keys(after).forEach(function (i) { var e = kids[i]; if (e) html += '<div class="pill" style="top:' + (e.offsetTop + e.offsetHeight + 0.9 * S.size) + 'px">Page break · p. ' + after[i] + '</div>'; });
+    var lb = function (n) { return L.pages[n - 1] ? L.pages[n - 1].lb : n; };
+    Object.keys(before).forEach(function (i) { var e = kids[i]; if (e) html += '<div class="pill" style="top:' + (e.offsetTop - 2.4 * S.size) + 'px">Page break · p. ' + lb(before[i]) + '</div>'; });
+    Object.keys(after).forEach(function (i) { var e = kids[i]; if (e) html += '<div class="pill" style="top:' + (e.offsetTop + e.offsetHeight + 0.9 * S.size) + 'px">Page break · p. ' + lb(after[i]) + '</div>'; });
+    // Revision asterisks in the right margin, in the revision's colour.
+    var rv = SW.PR && S.revShow !== false ? SW.PR.marks(A.project, bl) : {};
+    for (var q = 0; q < kids.length && q < bl.length; q++) {
+      var lv = rv[q] || 0;
+      setA(kids[q], 'data-rv', lv ? String(lv) : null);
+      if (lv) kids[q].style.setProperty('--rvc', SW.PR.COLORS[lv][3]);
+    }
     marks.innerHTML = html;
     drawSide();
     if (SW.PEN) SW.PEN.soon();
@@ -256,7 +270,9 @@
       var on = r[0] === 'dual' ? d : r[0] === t;
       return '<button data-act="el" data-t="' + r[0] + '" data-keep class="' + (r[0] === 'dual' ? 'dual ' : '') + (on ? 'on' : '') + '">' + r[1] + '</button>';
     }).join('');
-    if (inking) document.getElementById('pill').innerHTML = SW.PEN.bar();
+    var reading = SW.STUDIO && SW.STUDIO.reading();
+    if (reading) document.getElementById('pill').innerHTML = SW.STUDIO.readBar();
+    else if (inking) document.getElementById('pill').innerHTML = SW.PEN.bar();
     else if (S.view === 'pages') {
       document.getElementById('pill').innerHTML = '<button data-act="write">' + UI.icon('pen').replace('<svg', '<svg style="display:inline;width:16px;height:16px;vertical-align:-3px;margin-right:6px"') + 'Write</button><span class="sep"></span><button data-act="zoom">' + (A.pz === 2 ? 'Fit' : 'Zoom') + '</button><span class="sep"></span><button data-act="files">Export</button>';
     } else document.getElementById('pill').innerHTML = PILL.map(function (r, k) {
@@ -382,8 +398,11 @@
   function pdfOpts() {
     var w = document.getElementById('wm');
     if (w) { S.wm = w.value.trim().slice(0, 60); saveS(); }
-    return { size: S.page, contd: S.contd, titlePage: S.pdfTitle, sceneNumbers: S.pdfSn, boldHeadings: S.pdfBold,
-      watermark: S.wm ? { text: S.wm, mode: S.wmMode } : null };
+    var p = A.project, PR = SW.PR, marks = PR ? PR.marks(p, ED.blocks()) : {};
+    return { size: S.page, contd: S.contd, titlePage: S.pdfTitle, sceneNumbers: S.pdfSn || !!(p.lock && p.lock.sc), boldHeadings: S.pdfBold,
+      watermark: S.wm ? { text: S.wm, mode: S.wmMode } : null, lock: p.lock ? p.lock.pages : null,
+      rev: { marks: marks, date: new Date().toLocaleDateString([], { month: 'numeric', day: 'numeric', year: '2-digit' }) },
+      only: S.pdfOnlyRev && Object.keys(marks).length ? 'revised' : '' };
   }
   /** Makes the PDF, then saves or shares it. */
   function pdf(share) {
@@ -475,7 +494,8 @@
   // ---------- the page view: the script as printed pages ----------
   function drawPages() {
     var box = document.getElementById('pages');
-    box.innerHTML = UI.pages(A.project, A.stats().layout, { titlePage: S.pdfTitle, sceneNumbers: S.pdfSn, boldHeadings: S.pdfBold, size: S.page });
+    box.innerHTML = UI.pages(A.project, A.stats().layout, { titlePage: S.pdfTitle, sceneNumbers: S.pdfSn || !!(A.project.lock && A.project.lock.sc), boldHeadings: S.pdfBold, size: S.page,
+      rev: SW.PR && S.revShow !== false ? SW.PR.marks(A.project, ED.peek()) : {}, paper: S.revPaper });
     fitPages();
   }
   function fitPages() {
@@ -618,6 +638,7 @@
     pdfTitle: function () { S.pdfTitle = !S.pdfTitle; saveS(); keepWm(); },
     pdfSn: function () { S.pdfSn = !S.pdfSn; saveS(); keepWm(); },
     pdfBold: function () { S.pdfBold = !S.pdfBold; saveS(); keepWm(); },
+    pdfOnlyRev: function () { S.pdfOnlyRev = !S.pdfOnlyRev; saveS(); keepWm(); },
     wmMode: function (d) { S.wmMode = d.v; saveS(); keepWm(); A.buzz('seg'); },
     pageview: function () { UI.closeDrawer(); setView(S.view === 'pages' ? 'flow' : 'pages'); },
     view: function () { setView(S.view === 'pages' ? 'flow' : 'pages'); },
@@ -704,6 +725,7 @@
     errclear: function () { errs = []; store.put('errors', '[]'); redrawSheet(); }
   };
   A.ACT = ACT;
+  if (SW.STUDIO) Object.keys(SW.STUDIO.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.STUDIO.ACT[k]; });
   if (SW.PEN) Object.keys(SW.PEN.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.PEN.ACT[k]; });
   if (SW.BOARD) Object.keys(SW.BOARD.ACT).forEach(function (k) { if (!ACT[k]) ACT[k] = SW.BOARD.ACT[k]; });
   /** Puts the caret at block i in the flowing script and scrolls there (from the Structure screen). */
@@ -770,13 +792,14 @@
     if (UI.closeDrawer()) return 'true';
     if (SW.BOARD && SW.BOARD.close()) return 'true';
     if (SW.PEN && SW.PEN.on()) { SW.PEN.toggle(false); return 'true'; }
+    if (SW.STUDIO && SW.STUDIO.reading()) { SW.STUDIO.readStop(); return 'true'; }
     if (S.tray) { ACT.tray(); return 'true'; }
     if (typing()) { A.typingOff(); return 'true'; }
     A.saveNow();
     return 'false';
   };
   SW.back = A.back;
-  A.leaving = function () { A.saveNow(); };
+  A.leaving = function () { A.saveNow(); if (SW.STUDIO) SW.STUDIO.closing(); };
   A.opened = function () {
     applyLook();
     var o = N && N.takeOpen ? String(N.takeOpen() || '') : '';
@@ -798,6 +821,8 @@
     document.getElementById('lookBtn').innerHTML = UI.icon('look');
     document.getElementById('viewBtn').innerHTML = UI.icon('page');
     document.getElementById('inkBtn').innerHTML = UI.icon('pen');
+    document.querySelector('#tools [data-act="takes"]').innerHTML = UI.icon('layers');
+    document.querySelector('#tools [data-act="voice"]').innerHTML = UI.icon('mic');
     UI.dragClose();
     if (SW.BOARD) SW.BOARD.initDrag();
     document.getElementById('stBack').innerHTML = UI.icon('close');

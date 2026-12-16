@@ -2,18 +2,19 @@
 (function (SW) {
   'use strict';
   SW.NEWS = {
-    id: 'stage4',
-    title: 'Scriptwright, stage 4: the S Pen',
+    id: 'stage5',
+    title: 'Scriptwright, stage 5: production',
     items: [
-      'Write in ink: tap the pen at the top of the page, then write anywhere with the S Pen: notes in the margin, a marker over a line, a red line through words you want gone. A finger still scrolls. Ink stays with the line it was written on, so it moves when the text moves.',
-      'The ink tools sit where the pill was: pen (tap it again for black, terracotta or slate), marker, redline, eraser, undo, and a hand to draw with a finger instead. Press the pen\'s button, or use its other end, to erase.',
-      'The doodle strip: while you write in ink, the doodles for the scene on screen sit just above the tools. Tap + for a doodle pad: draw the room, the blocking or a storyboard frame, with a caption. A scene\'s first doodle shows on its card in Structure.',
-      'Write by hand: write in the box with the S Pen (the phone turns it into text), and Scriptwright reads it as script. INT. or EXT. starts a heading, a NAME on its own line starts a speech, (quietly) is a parenthetical. It shows how it will read before it goes in.',
-      'Hover previews: hold the pen just above a character\'s name to see their card, or above a scene heading to see its length, summary, shots and doodle. On scene cards in Structure too.',
-      'The pen\'s button on the page: turns ink on, or steps to the next element, or does nothing (Settings, S Pen).',
-      'Ink and doodles (in the menu): every scene with ink or doodles, a switch to hide ink while you write, and Clear all ink.',
-      'Ink and doodles are saved with the script and in backups. They are not in PDF, Final Draft or Fountain files.',
-      'Not yet tried on a phone. Stages 1 to 3 are not either.'
+      'Revisions (Menu, Revisions): pick a colour (Blue, Pink, Yellow and on, the studio order) and start. Every line you change, add or cut gets an asterisk in the right margin. Finish it, and the next revision marks its own changes in the next colour. Page view can show revised pages on their colour of paper.',
+      'The PDF prints the asterisks and a "Blue Revision" line at the top of each revised page, and can print only the revised pages (Export, Revised pages only), the way changes go out to a cast and crew.',
+      'Locks (Menu, Locks and A-pages): lock scene numbers and a new scene between 4 and 5 becomes 4A; lock pages and text that no longer fits goes on A-pages (12A) so later pages keep their numbers. To cut a locked scene, open its card in Structure and tap Omit: the heading stays as OMITTED with its number.',
+      'Snapshots (Menu, Snapshots): keep a named copy of the script, compare it with now (lines added, cut and changed, scene by scene), put it back, or open it as a new script. One is kept by itself before a revision starts and before a snapshot is put back.',
+      'Takes: the layers button by the ribbon keeps the line you are on as a take. Write a new version over it and switch between them. A small number beside a line shows it has takes.',
+      'Voice typing (the microphone by the ribbon, or Menu): talk, and it is written as script. Say "new scene interior kitchen night", "Helena says we go now period", "parenthetical quietly", "new action", "cut to". The phone does the listening; with its offline speech pack installed, nothing leaves the phone.',
+      'Table read (Menu, Table read): the phone reads the script aloud with a voice and a pitch for each character and one for the narrator. The line being read is lit; back, pause, next and stop sit on the pill. Only voices already on the phone are used. Each scene read whole is timed.',
+      'Scene stopwatch (Menu, or a scene\'s card): time a scene in rehearsal, against what the page says it should run.',
+      'Analytics (Menu, Analytics): pages and running time, inside and outside, day and night, places, who talks most, every speaking part, who is in which scene, the pace of dialogue and action through the script, the longest scenes and speeches, scene times, and what you wrote each day for the last 30 days.',
+      'Not yet tried on a phone. Stages 1 to 4 are not either; voice typing and the table read need a phone to try at all.'
     ]
   };
   SW.NEWS.text = function () {

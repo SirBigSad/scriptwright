@@ -1,6 +1,15 @@
 package com.sirbigsad.scriptwright;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.pm.PackageManager;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import android.speech.tts.Voice;
+import java.util.Locale;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
@@ -55,6 +64,14 @@ public class MainActivity extends Activity {
     private volatile String incoming, incomingName;
     private int bg = 0xFFFAF7F0;
     private final ArrayList<Long> rebuilds = new ArrayList<>();
+    static final int ASK_MIC = 51;
+    /** The table read: the phone's own text-to-speech, its on-device voices only. */
+    private TextToSpeech tts;
+    private volatile boolean ttsReady;
+    /** Voice typing: the phone's speech recognition, asked to stay on the phone. */
+    private SpeechRecognizer rec;
+    private volatile boolean listening;
+    private String listenLang = "en-US";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -205,6 +222,88 @@ public class MainActivity extends Activity {
             incomingName = nm == null ? "" : nm;
             runOnUiThread(() -> tell(got ? "fileIn()" : "fileDone('fail')"));
         }).start();
+    }
+
+    /** Run a line of the page's JavaScript (on the main thread). */
+    private void js(String code) { runOnUiThread(() -> { if (web != null && ready) web.evaluateJavascript(code, null); }); }
+
+    private void ttsInit() {
+        if (tts != null) return;
+        tts = new TextToSpeech(this, status -> {
+            ttsReady = status == TextToSpeech.SUCCESS;
+            if (!ttsReady) return;
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String id) { }
+                @Override public void onDone(String id) { js("window.SW&&SW.READ&&SW.READ.done(" + JSONObject.quote(id) + ")"); }
+                @Override @Deprecated public void onError(String id) { onDone(id); }
+                @Override public void onError(String id, int code) { onDone(id); }
+            });
+        });
+    }
+    /** On-device voices only: a network voice would send the script away. */
+    private ArrayList<Voice> localVoices() {
+        ArrayList<Voice> out = new ArrayList<>();
+        if (!ttsReady || tts == null) return out;
+        try {
+            for (Voice v : tts.getVoices()) if (!v.isNetworkConnectionRequired() && (v.getFeatures() == null || !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))) out.add(v);
+        } catch (Exception ignored) { }
+        out.sort((a, b) -> a.getName().compareTo(b.getName()));
+        return out;
+    }
+
+    private void startListening() {
+        stopRec();
+        if (!listening) return;
+        rec = SpeechRecognizer.createSpeechRecognizer(this);
+        rec.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle p) { }
+            @Override public void onBeginningOfSpeech() { }
+            @Override public void onRmsChanged(float v) { }
+            @Override public void onBufferReceived(byte[] b) { }
+            @Override public void onEndOfSpeech() { }
+            @Override public void onEvent(int t, Bundle p) { }
+            @Override public void onPartialResults(Bundle b) {
+                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (r != null && !r.isEmpty()) js("window.SW&&SW.VOICE&&SW.VOICE.partial(" + JSONObject.quote(r.get(0)) + ")");
+            }
+            @Override public void onResults(Bundle b) {
+                ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (r != null && !r.isEmpty()) js("window.SW&&SW.VOICE&&SW.VOICE.final(" + JSONObject.quote(r.get(0)) + ")");
+                // Keep listening until the writer stops it.
+                if (listening) startListening(); else stopRec();
+            }
+            @Override public void onError(int e) {
+                if (listening && (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) { startListening(); return; }
+                listening = false;
+                stopRec();
+                String m = e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ? "The microphone is not allowed." : e == SpeechRecognizer.ERROR_NETWORK || e == SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+                        ? "The phone's speech recognition wanted the internet. Install its offline speech pack to use it here." : "Listening stopped.";
+                js("window.SW&&SW.VOICE&&SW.VOICE.err(" + JSONObject.quote(m) + ")");
+            }
+        });
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, listenLang);
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
+        try { rec.startListening(i); } catch (Exception ex) { listening = false; js("window.SW&&SW.VOICE&&SW.VOICE.err('The phone could not start listening.')"); }
+    }
+    private void stopRec() {
+        if (rec == null) return;
+        try { rec.cancel(); rec.destroy(); } catch (Exception ignored) { }
+        rec = null;
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == ASK_MIC) js("window.SW&&SW.VOICE&&SW.VOICE.perm(" + (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) + ")");
+    }
+
+    @Override protected void onDestroy() {
+        listening = false;
+        stopRec();
+        if (tts != null) { try { tts.stop(); tts.shutdown(); } catch (Exception ignored) { } tts = null; ttsReady = false; }
+        super.onDestroy();
     }
 
     /** Tell the page something, once it has loaded. */
@@ -379,6 +478,54 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface public void haptic(String kind) { runOnUiThread(() -> vibrate(kind)); }
+
+        /** The on-device voices as JSON: [{ id, name, lang }]. The first call starts the speech engine. */
+        @JavascriptInterface public String voices() {
+            if (tts == null) { runOnUiThread(MainActivity.this::ttsInit); return "[]"; }
+            JSONArray a = new JSONArray();
+            try {
+                int k = 0;
+                for (Voice v : localVoices()) {
+                    JSONObject o = new JSONObject();
+                    Locale l = v.getLocale();
+                    o.put("id", v.getName());
+                    o.put("name", l.getDisplayLanguage() + (l.getCountry().isEmpty() ? "" : " (" + l.getDisplayCountry() + ")") + " " + (++k));
+                    o.put("lang", l.toLanguageTag());
+                    a.put(o);
+                }
+            } catch (Exception ignored) { }
+            return a.toString();
+        }
+        /** Says a line; answers "ok", or "no" when the engine is not ready (the page then times the line itself). */
+        @JavascriptInterface public String speak(String text, String voice, String pitch, String rate, String id) {
+            if (tts == null) { runOnUiThread(MainActivity.this::ttsInit); return "no"; }
+            if (!ttsReady) return "no";
+            try {
+                for (Voice v : localVoices()) if (v.getName().equals(voice)) { tts.setVoice(v); break; }
+                tts.setPitch(Float.parseFloat(pitch));
+                tts.setSpeechRate(Float.parseFloat(rate));
+                int r = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
+                return r == TextToSpeech.SUCCESS ? "ok" : "no";
+            } catch (Exception e) { return "no"; }
+        }
+        @JavascriptInterface public void hush() { if (tts != null) try { tts.stop(); } catch (Exception ignored) { } }
+
+        @JavascriptInterface public String micAllowed() {
+            return checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ? "yes" : "no";
+        }
+        @JavascriptInterface public void askMic() { runOnUiThread(() -> requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, ASK_MIC)); }
+        /** Starts listening; answers "ok", or "none" when the phone has no speech recognition. */
+        @JavascriptInterface public String listen(String lang) {
+            if (!SpeechRecognizer.isRecognitionAvailable(MainActivity.this)) return "none";
+            listenLang = lang == null || lang.isEmpty() ? "en-US" : lang;
+            listening = true;
+            runOnUiThread(MainActivity.this::startListening);
+            return "ok";
+        }
+        @JavascriptInterface public void stopListen() {
+            listening = false;
+            runOnUiThread(() -> { stopRec(); js("window.SW&&SW.VOICE&&SW.VOICE.end()"); });
+        }
 
         /** Match the status and navigation bars to the theme; light is "1" for dark icons on a light page. */
         @JavascriptInterface public void bars(String hex, String light) {

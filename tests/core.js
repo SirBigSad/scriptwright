@@ -7,6 +7,7 @@ require('../src/fdx.js');
 require('../src/pdf.js');
 require('../src/structure.js');
 require('../src/ink.js');
+require('../src/prod.js');
 const fs = require('fs');
 const C = SW.C, F = SW.F;
 let fails = 0;
@@ -179,6 +180,93 @@ console.log('Ink');
   ok(h.map(b => b.t).join() === 'scene,action,character,paren,dialogue,dialogue,character,dialogue,scene,character,dialogue,transition,action', 'handwriting read as script: ' + h.map(b => b.t).join());
   ok(h[0].x === 'INT. DINER - NIGHT' && h[8].x === 'EXT. RUNWAY - DAWN' && h[9].x === 'MARC (V.O.)', 'headings and names in capitals');
   ok(I.fromHand('  \n\n').length === 0, 'nothing written, nothing added');
+}
+
+console.log('Production');
+{
+  const PR = SW.PR;
+  const mkS = () => { const bl = []; for (let s = 0; s < 6; s++) { bl.push(B('scene', 'INT. ROOM ' + s + ' - DAY')); bl.push(B('action', 'Line ' + s + ' of action.')); bl.push(B('character', 'ANA')); bl.push(B('dialogue', 'Words ' + s + '.')); } return bl; };
+  // Revisions.
+  let bl = mkS(); const pj = C.newProject('r', bl); PR.tidy(pj);
+  ok(pj.rev.lv === 0 && !pj.rev.on && pj.lock.sc === false && pj.lock.pages === null, 'a new script: no revision, no locks');
+  bl = PR.start(pj, bl, 1, 1000);
+  ok(pj.rev.on && pj.rev.lv === 1 && Object.keys(PR.marks(pj, bl)).length === 0, 'starting Blue marks nothing yet');
+  bl = bl.slice(); bl[3] = Object.assign({}, bl[3], { x: 'Changed words.' });
+  bl.splice(6, 0, B('action', 'A new line.'));
+  const cut = bl.splice(10, 1)[0];
+  let mk = PR.marks(pj, bl);
+  ok(mk[3] === 1 && mk[6] === 1 && Object.keys(mk).length === 3, 'changed, added and cut lines are marked (' + Object.keys(mk).join() + ')');
+  ok(mk[10] === 1 && bl[10].id !== cut.id, 'a cut line marks the line now in its place');
+  bl = PR.start(pj, bl, 2, 2000);
+  bl = bl.slice(); bl[0] = Object.assign({}, bl[0], { x: 'INT. NEW ROOM - DAY' });
+  mk = PR.marks(pj, bl);
+  ok(mk[3] === 1 && mk[0] === 2 && bl[3].rv === 1, 'Pink marks its own change; Blue marks stay in the lines');
+  bl = PR.finish(pj, bl);
+  ok(!pj.rev.on && bl[0].rv === 2 && PR.marks(pj, bl)[0] === 2, 'finishing keeps the marks');
+  ok(PR.nextLevel(pj) === 3 && PR.colorName(3) === 'Yellow', 'the next colour is Yellow');
+  const kept = C.tidy(JSON.parse(JSON.stringify({ blocks: bl })));
+  ok(kept.blocks[0].rv === 2, 'marks survive a save and repair');
+  const clean = PR.clearMarks(pj, bl);
+  ok(!clean.some(b => b.rv) && bl.some(b => b.rv), 'clearing marks makes new lines and leaves the old ones alone');
+  // Locked scene numbers and A-numbers.
+  let lk = PR.lockScenes(mkS());
+  lk.splice(4, 0, B('scene', 'INT. NEW - NIGHT'), B('scene', 'INT. NEWER - NIGHT'));
+  lk.unshift(B('scene', 'INT. FIRST - DAY'));
+  ok(C.scenes(lk).map(s => s.n).join() === 'A1,1,1A,1B,2,3,4,5,6', 'new scenes take letters: ' + C.scenes(lk).map(s => s.n).join());
+  ok(C.scenes(PR.unlockScenes(lk)).map(s => s.n).join() === '1,2,3,4,5,6,7,8,9', 'unlocked, they count again');
+  const om = PR.omit(lk, 1);
+  ok(om[1].x === 'OMITTED' && om[1].n === '1' && om[2].t === 'scene' && C.scenes(om).length === 9, 'an omitted scene keeps its number');
+  ok(C.letters(1) === 'A' && C.letters(26) === 'Z' && C.letters(27) === 'AA', 'letters run on');
+  // Locked pages: A-pages.
+  const long = []; for (let s = 0; s < 20; s++) { long.push(B('scene', 'INT. R' + s + ' - DAY')); for (let k = 0; k < 6; k++) long.push(B('action', 'Something happens here that takes a little while to describe on the page, as action does.')); }
+  const lay0 = C.paginate(long, {}), lock = C.pageStarts(long, lay0);
+  ok(lock.length === lay0.pages.length && lock[1], 'page starts kept: ' + lock.length);
+  const grown = long.slice(); grown.splice(25, 0, ...Array.from({ length: 14 }, () => B('action', 'Added text that pushes things along and along and along and along, page after page.')));
+  const lay1 = C.paginate(grown, { lock });
+  ok(lay1.pages.map(p => p.lb).join(' ') === '1 2 2A 3 4 5 6 7 8', 'added text goes on an A-page: ' + lay1.pages.map(p => p.lb).join(' '));
+  ok(C.paginate(grown, {}).pages[3].lb === '4', 'unlocked, pages count on');
+  const shrunk = long.slice(0, 15).concat(long.slice(40));
+  const lay2 = C.paginate(shrunk, { lock });
+  ok(lay2.pages[0].lb === '1' && lay2.pages.length <= lay0.pages.length, 'cut text leaves later pages where they were: ' + lay2.pages.map(p => p.lb).join(' '));
+  const st2 = C.stats(grown, { lock });
+  ok(st2.scenes[4].pl === lay1.pages[st2.scenes[4].page - 1].lb, 'scenes know their page label');
+  // Snapshots: the diff.
+  const a = mkS(), b2 = a.slice();
+  b2[1] = Object.assign({}, b2[1], { x: 'Different action.' });
+  b2.splice(5, 1);
+  b2.push(B('action', 'The end.'));
+  const df = PR.diff(a, b2), sm = PR.diffSummary(df);
+  ok(sm.add === 1 && sm.del === 1 && sm.edit === 1, 'compare: one added, one cut, one changed: ' + JSON.stringify(sm));
+  ok(df.filter(x => x.op === 'same').length === a.length - 2, 'everything else the same');
+  // Voice commands.
+  const sp = PR.spoken('new scene interior kitchen night Helena says we go now period parenthetical quietly fine period new action she runs out period cut to');
+  ok(sp === 'INT. KITCHEN - NIGHT\n\nHELENA\nWe go now.\n(quietly)\nFine.\n\nShe runs out.\n\nCUT TO:', 'spoken commands: ' + JSON.stringify(sp));
+  ok(SW.INK.fromHand(sp).map(x => x.t).join() === 'scene,character,dialogue,paren,dialogue,action,transition', 'and they read as script');
+  ok(PR.spoken('she says nothing period') === 'She says nothing.', '"she says" is not a name');
+  // Time.
+  ok(PR.clock(83500) === '1:24' && PR.clock(3723000) === '1:02:03' && PR.clock(0) === '0:00', 'clock times');
+  const lg = { log: {} }, d0 = new Date(2026, 11, 10, 12).getTime();
+  PR.logWords(lg, 100, d0); PR.logWords(lg, 350, d0 + 86400000); PR.logWords(lg, 300, d0 + 3 * 86400000);
+  const dy = PR.daily(lg, 4, d0 + 3 * 86400000);
+  ok(dy.map(x => x.w).join() === '0,250,0,-50', 'words written per day: ' + dy.map(x => x.w).join());
+  // Analytics.
+  const smp = F.parse(SW.SAMPLE).blocks, sp2 = C.newProject('s', smp); PR.tidy(sp2);
+  const rp = PR.report(sp2, smp, C.stats(smp));
+  ok(rp.scenes === 3 && rp.chars[0].name === 'HELENA' && rp.chars.length >= 2 && rp.places.length === 3, 'the report: scenes, who talks most, places');
+  ok(rp.intExt.INT > 0 && rp.intExt.EXT > 0 && rp.dayNight.NIGHT === 1, 'inside and out, day and night');
+  ok(rp.pace.length === 3 && rp.pace.every(x => x.dl + x.ac > 0), 'pace per scene');
+  // Repairs.
+  const bad = PR.tidy({ rev: { lv: 99, on: true, base: 'x' }, lock: { pages: [1] }, takes: { a: 'x', b: [{ x: 'ok' }, null] }, sm: { s: { tm: [{ ms: -1 }, { ms: 5 }] } } });
+  ok(bad.rev.lv === PR.COLORS.length - 1 && !bad.rev.on && bad.lock.pages === null && !bad.takes.a && bad.takes.b.length === 1 && bad.sm.s.tm.length === 1, 'broken production data repaired');
+  // The PDF: revision header, asterisks, only revised pages, A-page numbers.
+  const fonts = { regular: fs.readFileSync(__dirname + '/../src/fonts/CourierPrime-Regular.ttf'), bold: fs.readFileSync(__dirname + '/../src/fonts/CourierPrime-Bold.ttf') };
+  const gp = C.newProject('g', grown);
+  const marks = {}; marks[30] = 1;
+  const pdfA = SW.PDF.make(gp, { lock, rev: { marks, date: '12/16/26' }, titlePage: false }, fonts);
+  const txtA = Buffer.from(pdfA.bytes).toString('latin1');
+  ok(/\(Blue Revision \\\(12\/16\/26\\\)\) Tj/.test(txtA) && /\(\*\) Tj/.test(txtA) && /\(2A\.\) Tj/.test(txtA), 'the PDF: revision header, an asterisk, page 2A.');
+  const pdfB = SW.PDF.make(gp, { lock, rev: { marks }, only: 'revised', titlePage: false }, fonts);
+  ok(pdfB.pages === 1 && pdfA.pages === 9, 'revised pages only: ' + pdfB.pages + ' of ' + pdfA.pages);
 }
 
 console.log(fails ? fails + ' FAILED' : 'All passed');
