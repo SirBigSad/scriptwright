@@ -1,7 +1,7 @@
 // Repairs any script read from storage, a backup or an older version, so old saves always open.
 // Safe to run twice. A new field gets its default here.
-import { BLOCK_TYPES, emptyTitlePage, makeBlock, now, uid, deviceId } from './ast';
-import type { Block, BlockType, Script, SceneMeta, TitlePage } from './ast';
+import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
+import type { Beat, Block, BlockType, Revisions, Script, SceneMeta, SceneTake, TitlePage } from './ast';
 
 type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -82,16 +82,51 @@ export function tidyScript(raw: unknown): Script {
       if (str(m.synopsis)) sm.synopsis = str(m.synopsis);
       if (str(m.color)) sm.color = str(m.color);
       if (str(m.title)) sm.title = str(m.title);
+      if (m.status === 'idea' || m.status === 'draft' || m.status === 'done') sm.status = m.status;
+      if (str(m.beatId)) sm.beatId = str(m.beatId);
+      if (Array.isArray(m.takes)) {
+        const takes: SceneTake[] = [];
+        for (const t of m.takes.filter(isObj)) {
+          const tb = (Array.isArray(t.blocks) ? t.blocks : []).map((b) => tidyBlock(b, new Set())).filter((b): b is Block => !!b);
+          if (!tb.length) continue;
+          const take: SceneTake = { id: str(t.id) || uid(), label: str(t.label) || 'Take', blocks: tb, createdAt: str(t.createdAt) || now(), from: t.from === 'conflict' ? 'conflict' : 'writer' };
+          if (str(t.device)) take.device = str(t.device);
+          takes.push(take);
+        }
+        if (takes.length) sm.takes = takes;
+      }
       scenes[id] = sm;
     }
   }
   const t = now();
+  const beats: Beat[] = [];
+  const beatIds = new Set<string>();
+  for (const raw of (Array.isArray(p.beats) ? p.beats : []).filter(isObj)) {
+    let id = str(raw.id);
+    if (!id || beatIds.has(id)) id = uid();
+    beatIds.add(id);
+    const b: Beat = { id, title: str(raw.title), text: str(raw.text), rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t };
+    if (str(raw.color)) b.color = str(raw.color);
+    if (typeof raw.at === 'number' && raw.at >= 0 && raw.at <= 1) b.at = raw.at;
+    beats.push(b);
+  }
+  for (const m of Object.values(scenes)) if (m.beatId && !beatIds.has(m.beatId)) delete m.beatId;
+  const revisions: Revisions = newRevisions();
+  if (isObj(p.revisions)) {
+    const sets = (Array.isArray(p.revisions.sets) ? p.revisions.sets : []).filter(isObj)
+      .map((x) => ({ id: str(x.id), name: str(x.name), color: str(x.color) || '#8FB8E8' })).filter((x) => x.id && x.name);
+    if (sets.length) revisions.sets = sets;
+    const active = str(p.revisions.active);
+    if (active && revisions.sets.some((x) => x.id === active)) revisions.active = active;
+    if (str(p.revisions.startedAt)) revisions.startedAt = str(p.revisions.startedAt);
+  }
   const s: Script = {
     v: 2, id: str(p.id) || uid(), title, titlePage: tp, blocks, scenes,
-    paper: p.paper === 'a4' ? 'a4' : 'letter',
+    paper: p.paper === 'a4' ? 'a4' : 'letter', beats, revisions,
     rev: typeof p.rev === 'number' && p.rev > 0 ? Math.floor(p.rev) : 1,
     createdAt: str(p.createdAt) || t, updatedAt: str(p.updatedAt) || t,
   };
+  if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
   if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? x : null));
   if (isObj(p.fdx) && isObj(p.fdx.rootAttrs)) {
     const f = p.fdx;

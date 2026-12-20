@@ -2,9 +2,9 @@
 // Above it, suggestions for names, places and times. Its buttons never take the caret from the page.
 import { useEffect, useMemo, useRef } from 'react';
 import type { BlockType } from '../model/ast';
-import { suggest } from '../model/rules';
-import { addNote, dual, editor, redo, setElement, undo } from '../ui/actions';
-import { IconDual, IconNote, IconRedo, IconUndo } from '../ui/icons';
+import { sceneOf, suggest } from '../model/rules';
+import { addNote, dual, editor, openSheet, redo, setElement, undo } from '../ui/actions';
+import { IconDual, IconNote, IconRedo, IconTakes, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
 import { platform } from '../platform';
 
@@ -20,6 +20,7 @@ const keep = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault();
 export function Pill() {
   const blocks = useApp((s) => s.blocks);
   const caret = useApp((s) => s.caret);
+  const scenes = useApp((s) => s.scenes);
   const canUndo = useApp((s) => s.canUndo);
   const canRedo = useApp((s) => s.canRedo);
   const cur = blocks[Math.min(caret.i, blocks.length - 1)];
@@ -53,6 +54,7 @@ export function Pill() {
         <button title="Undo (Ctrl+Z)" aria-label="Undo" disabled={!canUndo} onPointerDown={keep} onClick={undo} data-act="undo"><IconUndo /></button>
         <button title="Redo (Ctrl+Y)" aria-label="Redo" disabled={!canRedo} onPointerDown={keep} onClick={redo} data-act="redo"><IconRedo /></button>
         <button title="Add a note" aria-label="Add a note" onPointerDown={keep} onClick={addNote} data-act="note"><IconNote /></button>
+        <button title="Takes: other versions of this line or scene" aria-label="Takes" onClick={() => openSheet('takes', scenes[sceneOf(scenes, caret.i)]?.id ?? null)} data-act="takes"><IconTakes /></button>
       </div>
     </div>
   );

@@ -8,8 +8,9 @@ import type { ScriptMeta } from '../store/db';
 import type { Caret } from '../editor/core';
 
 export type Theme = 'linen' | 'sepia' | 'black';
-export type View = 'write' | 'pages';
-export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new';
+export type View = 'write' | 'pages' | 'board';
+export type BoardTab = 'cards' | 'beats' | 'outline' | 'map';
+export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene' | 'beat' | 'templates' | 'takes' | 'merge' | 'production';
 
 export interface Settings {
   theme: Theme;
@@ -34,6 +35,9 @@ export interface AppState {
   caret: Caret;
   list: ScriptMeta[];
   sheet: Sheet;
+  /** What the open sheet is about: a scene id, a beat id, a take id. */
+  sheetArg: string | null;
+  boardTab: BoardTab;
   drawer: boolean;
   toast: string | null;
   saveState: 'saved' | 'dirty' | 'failed';
@@ -43,7 +47,7 @@ export interface AppState {
 
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
-  caret: { i: 0, o: 0 }, list: [], sheet: null, drawer: false, toast: null, saveState: 'saved', canUndo: false, canRedo: false,
+  caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', drawer: false, toast: null, saveState: 'saved', canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

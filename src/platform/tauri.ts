@@ -1,7 +1,7 @@
 // Windows, through Tauri: real Open and Save dialogs. A path only becomes readable or writable once
 // the writer has picked it in a dialog.
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { readTextFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { readTextFile, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { browser } from './browser';
 import type { Platform } from './types';
 
@@ -23,6 +23,13 @@ export const tauri: Platform = {
     const path = await save({ defaultPath: name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
     if (!path) return 'cancelled';
     await writeTextFile(path, text);
+    return 'saved';
+  },
+  async saveBytes(name, _mime, bytes) {
+    const ext = name.split('.').pop() ?? 'bin';
+    const path = await save({ defaultPath: name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    if (!path) return 'cancelled';
+    await writeFile(path, bytes);
     return 'saved';
   },
   buzz() {},

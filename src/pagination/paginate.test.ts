@@ -167,4 +167,12 @@ describe('page counting', () => {
     expect(l.pages.length).toBeGreaterThan(100);
     expect(ms).toBeLessThan(60);
   });
+
+  it('locking pages over a forced page break adds no empty page', () => {
+    const blocks = [makeBlock('scene', 'INT. A - DAY'), makeBlock('action', 'One.'), makeBlock('pageBreak', ''), makeBlock('scene', 'INT. B - DAY'), makeBlock('action', 'Two.')];
+    const free = paginate(blocks);
+    const locked = paginate(blocks, { lock: pageStarts(free) });
+    expect(locked.pages.map((p) => p.label)).toEqual(['1', '2']);
+    expect(locked.pages.every((p) => p.rows.length > 0)).toBe(true);
+  });
 });

@@ -52,6 +52,13 @@ export const capacitor: Platform = {
     try { await Share.share({ title: name, files: [w.uri] }); } catch { return 'cancelled'; }
     return 'shared';
   },
+  async saveBytes(name, _mime, bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const w = await Filesystem.writeFile({ path: `share/${name}`, data: btoa(bin), directory: Directory.Cache, recursive: true });
+    try { await Share.share({ title: name, files: [w.uri] }); } catch { return 'cancelled'; }
+    return 'shared';
+  },
   async launchFile() { return fromUrl((await App.getLaunchUrl())?.url); },
   onOpenFile(f) { void App.addListener('appUrlOpen', async (e) => { const file = await fromUrl(e.url); if (file) f(file); }); },
   buzz(kind) {

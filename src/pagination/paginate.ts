@@ -142,8 +142,14 @@ const isSpeech = (t: BlockType) => t === 'paren' || t === 'dialogue';
 function buildUnits(blocks: readonly Block[], cont: Set<string>): Unit[] {
   const units: Unit[] = [];
   let i = 0;
+  // An omitted scene keeps its number and prints the one word OMITTED; nothing in it is printed.
+  let omitted = false;
   while (i < blocks.length) {
     const b = blocks[i];
+    if (b.type === 'scene') {
+      omitted = !!b.omitted;
+      if (omitted) { units.push({ kind: 'scene', parts: [{ id: b.id, type: 'scene', lines: ['OMITTED'] }] }); i++; continue; }
+    } else if (omitted) { i++; continue; }
     if (b.type === 'pageBreak') { units.push({ kind: 'break', parts: [] }); i++; continue; }
     if (!PRINTED[b.type] || b.omitted) { i++; continue; }
     if (b.type === 'character') {
@@ -345,6 +351,8 @@ export function paginate(blocks: readonly Block[], opts: PaginateOptions = {}): 
 
   for (const run of runs) {
     const core = layoutRun(run.from === 0 && run.to === blocks.length ? blocks : blocks.slice(run.from, run.to), H, cont);
+    // A run that ends on a forced page break leaves an empty page behind; the next locked page is that break.
+    if (run.to < blocks.length) while (core.pages.length > 1 && !core.pages[core.pages.length - 1].rows.length) core.pages.pop();
     const base = out.pages.length;
     core.pages.forEach((p, k) => out.pages.push({
       n: base + k + 1,

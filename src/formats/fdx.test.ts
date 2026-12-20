@@ -79,6 +79,11 @@ describe('Final Draft import', () => {
     expect(find('THREE HOURS').fdx?.attrs).toEqual({ Alignment: 'Center' });
     expect(find('general line').fdx?.attrs).toEqual({ Type: 'General' });
   });
+  it('reads the file\'s own revision colours', () => {
+    expect(s.revisions.sets.map((r) => `${r.id}:${r.name}`)).toEqual(['1:First Revision', '2:Blue Rev.', '3:Pink Rev.']);
+    expect(s.revisions.sets[1].color).toBe('#CCFFFF');
+    expect(s.revisions.active).toBeNull();
+  });
   it('reads the title page', () => {
     expect(s.titlePage).toEqual({ title: 'THE LAST BOAT', credit: 'Written by', author: 'Odile Tern', source: '', draft: 'First draft, March 2026', contact: 'odile@example.test' });
   });
@@ -155,5 +160,8 @@ describe('Final Draft round trip', () => {
     expect(shape(again).blocks).toEqual(shape(s).blocks);
     expect(shape(again).scenes).toEqual([{ title: null, color: '#C2664A', synopsis: 'The kettle.\nSecond line.' }, null]);
     expect(again.titlePage).toMatchObject({ title: 'KETTLE', credit: 'Written by', author: 'Sam Reed' });
+    // Revision colours made here travel with the file.
+    expect(again.revisions.sets.map((r) => r.name)).toEqual(s.revisions.sets.map((r) => r.name));
+    expect(again.revisions.sets[1]).toEqual({ id: '2', name: 'Pink', color: '#F2A7C3' });
   });
 });

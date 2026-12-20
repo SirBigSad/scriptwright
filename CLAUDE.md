@@ -30,11 +30,14 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 ## Where things are
 
 - `src/model/` — the script as typed blocks (`ast.ts`), repairs for old saves (`tidy.ts`), writing rules (`rules.ts`: Enter/Tab, names, headings, scene numbers, suggestions, auto CONT'D), dual dialogue (`dual.ts`).
-- `src/pagination/` — pure page counting: breaks, (MORE)/(CONT'D), headings and cues never ending a page, dual pairs kept whole, locked pages and A-pages. The page view and (later) the PDF read its result.
+- `src/pagination/` — pure page counting: breaks, (MORE)/(CONT'D), headings and cues never ending a page, dual pairs kept whole, locked pages and A-pages. The page view and the PDF read its result.
 - `src/formats/` — `fdx.ts` (lossless Final Draft), `fountain.ts`, `xml.ts` (a small reader that remembers source positions), `emphasis.ts`, `fixtures/`.
 - `src/editor/` — `core.ts` (one contenteditable, a div per block, read back into blocks), `Editor.tsx` (marks beside the text), `Pill.tsx`.
 - `src/store/` — IndexedDB. `src/platform/` — the only place that imports Capacitor or Tauri. `src/ui/` — state, actions, screens, styles, help.
-- `src/planning/`, `src/features/`, `src/spen/`, `src/sync/` — empty until Phases 2 to 4.
+- `src/formats/pdf.ts` — the PDF (pdf-lib, Courier Prime embedded). Fetched only when a PDF is asked for, so the app starts small; keep it out of static imports.
+- `src/planning/` — `structure.ts` (scenes and acts as units: move, add, remove, omit; pure), `templates.ts` (story templates, own words), `Board.tsx` (Cards, Beats, Outline, Map), `PlanSheets.tsx` (scene card, beat, templates, takes, merge, revisions and locks), `useDragSort.ts`.
+- `src/features/` — `diff.ts` (lines and scenes compared, merge by place), `takes.ts`, `production.ts` (locks, revision colours). All pure.
+- `src/spen/`, `src/sync/` — empty until Phases 3 and 4.
 - `.github/workflows/build.yml` — check, Android, Windows, one release (main and `v*` tags only). It keeps the old file's name so a build can be started by hand on the branch.
 
 ## Rules that must hold
@@ -50,6 +53,11 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 9. **Original only.** No Final Draft names in the look, no copied assets, templates or sample text.
 
 ## Gotchas
+
+- A change made away from the page (cards, sheets) goes through `apply()` in `actions.ts` → `editor.setAll`: one step of undo, and every view follows. Scene records (`script.scenes`, keyed by the heading block's id), beats and revisions go through `updateScript`.
+- A scene's heading block id is the scene's name everywhere (cards, beats, takes): switching or merging a take keeps that block and replaces the rest.
+- A line changed while a revision runs is marked in `editBlock` (`setRevision`); new and pasted blocks are marked in `core.ts`.
+- `useLineTake` is not a React hook: import it under another name in components.
 
 - The Android shell draws under the system bars: use the `--safe-*` variables. Touch targets at least 44 px. True Black Ink is `#000000`.
 - Pill and suggestion buttons call `preventDefault` on pointer down so the keyboard stays up.

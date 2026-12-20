@@ -19,3 +19,6 @@ export const IconLook = () => <I><circle cx="12" cy="12" r="4" /><path d="M12 2v
 export const IconTitle = () => <I><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 9h6M10 13h4" /></I>;
 export const IconHelp = () => <I><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7" /><path d="M12 17h.01" /></I>;
 export const IconTrash = () => <I><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></I>;
+export const IconCards = () => <I><rect x="3" y="4" width="8" height="7" rx="1.5" /><rect x="13" y="4" width="8" height="7" rx="1.5" /><rect x="3" y="13" width="8" height="7" rx="1.5" /><rect x="13" y="13" width="8" height="7" rx="1.5" /></I>;
+export const IconTakes = () => <I><path d="M6 4v9a4 4 0 0 0 4 4h8" /><path d="m15 14 3 3-3 3" /><circle cx="6" cy="4" r="1.5" /><path d="M6 8h6a3 3 0 0 1 3 3" /></I>;
+export const IconLock = () => <I><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></I>;

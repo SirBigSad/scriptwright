@@ -19,19 +19,22 @@ export function pickWithInput(): Promise<PickedFile | null> {
   });
 }
 
+function download(name: string, blob: Blob): 'saved' {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return 'saved';
+}
+
 export const browser: Platform = {
   kind: 'browser',
   openFile: pickWithInput,
-  async saveFile(name, mime, text) {
-    const url = URL.createObjectURL(new Blob([text], { type: mime }));
-    const a = document.createElement('a');
-    a.href = url; a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 10_000);
-    return 'saved';
-  },
+  async saveFile(name, mime, text) { return download(name, new Blob([text], { type: mime })); },
+  async saveBytes(name, mime, bytes) { return download(name, new Blob([bytes as BlobPart], { type: mime })); },
   async launchFile() { return null; },
   onOpenFile() {},
   buzz(kind) { try { navigator.vibrate?.(kind === 'confirm' ? 18 : kind === 'reject' ? [12, 40, 12] : 8); } catch { /* not allowed */ } },

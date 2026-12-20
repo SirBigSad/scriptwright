@@ -4,16 +4,21 @@ import { EditorCore } from '../editor/core';
 import type { ChangeKind } from '../editor/core';
 import { isFdx, parseFdx, writeFdx } from '../formats/fdx';
 import { parseFountain, writeFountain } from '../formats/fountain';
-import { emptyTitlePage, makeBlock, newScript, now, setDevice, uid } from '../model/ast';
-import type { BlockType, Paper, Script, TitlePage } from '../model/ast';
+import { emptyTitlePage, makeBlock, newScript, now, setDevice, setRevision, uid } from '../model/ast';
+import type { Beat, Block, BlockType, Paper, SceneMeta, Script, TitlePage } from '../model/ast';
 import { scenes as findScenes } from '../model/rules';
-import { paginate } from '../pagination/paginate';
+import { pageStarts, paginate } from '../pagination/paginate';
+import type { PdfFonts, PdfOptions } from '../formats/pdf';
+import { clearRevisionMarks, lockSceneNumbers, unlockSceneNumbers } from '../features/production';
+import * as takes from '../features/takes';
+import * as structure from '../planning/structure';
+import { beatsFrom, isEmptyScript, scaffold, template } from '../planning/templates';
 import { platform } from '../platform';
 import type { PickedFile } from '../platform';
 import { deleteScript, getSetting, listScripts, loadScript, putSetting, saveScript } from '../store/db';
 import { sampleScript } from './sample';
 import { DEFAULT_SETTINGS, app } from './state';
-import type { Settings, Sheet, Theme, View } from './state';
+import type { BoardTab, Settings, Sheet, Theme, View } from './state';
 
 export const editor = new EditorCore();
 
@@ -26,8 +31,8 @@ export function toast(text: string): void {
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => app.setState({ toast: null }), 2600);
 }
-export const openSheet = (sheet: Sheet) => app.setState({ sheet, drawer: false });
-export const closeSheet = () => app.setState({ sheet: null });
+export const openSheet = (sheet: Sheet, sheetArg: string | null = null) => app.setState({ sheet, sheetArg, drawer: false });
+export const closeSheet = () => app.setState({ sheet: null, sheetArg: null });
 export const setDrawer = (drawer: boolean) => app.setState({ drawer });
 
 function applyTheme(theme: Theme): void {
@@ -100,6 +105,7 @@ editor.onCaret = (caret) => {
 // ---------- scripts ----------
 async function show(script: Script): Promise<void> {
   await saveNow();
+  setRevision(script.revisions.active);
   app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, caret: { i: 0, o: 0 } });
   setSettings({ lastScript: script.id });
 }
@@ -134,7 +140,7 @@ export async function removeScript(id: string): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages'>>): void {
   const st = app.getState();
   if (!st.script) return;
   app.setState({ script: { ...st.script, ...change } });
@@ -183,6 +189,39 @@ export async function pickAndImport(): Promise<void> {
 
 const safeName = (title: string) => title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Script';
 
+let pdfFonts: Promise<PdfFonts> | null = null;
+/** The bundled Courier Prime files, read once. They ship inside the app; nothing is downloaded. */
+function loadPdfFonts(): Promise<PdfFonts> {
+  const get = async (n: string) => {
+    const r = await fetch(`${import.meta.env.BASE_URL}fonts/CourierPrime-${n}.ttf`);
+    if (!r.ok) throw new Error('font');
+    return new Uint8Array(await r.arrayBuffer());
+  };
+  pdfFonts ??= Promise.all([get('Regular'), get('Bold'), get('Italic')]).then(([regular, bold, italic]) => ({ regular, bold, italic }));
+  pdfFonts.catch(() => { pdfFonts = null; });
+  return pdfFonts;
+}
+
+export async function exportPdf(options: Partial<PdfOptions>): Promise<void> {
+  await saveNow();
+  const s = app.getState().script;
+  if (!s) return;
+  try {
+    const current = { ...s, blocks: editor.getBlocks() };
+    const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+    // The PDF maker is big, so it is fetched only when a PDF is asked for (it is inside the app, not on the internet).
+    const { DEFAULT_PDF, makePdf } = await import('../formats/pdf');
+    const pdf = await makePdf(current, await loadPdfFonts(), { ...DEFAULT_PDF, date, ...options });
+    if (options.revisedOnly && pdf.scriptPages === 0) { toast('No page has a revision mark yet.'); return; }
+    const r = await platform().saveBytes(`${safeName(s.title)}.pdf`, 'application/pdf', pdf.bytes);
+    if (r === 'saved') toast(`PDF saved: ${pdf.pages} ${pdf.pages === 1 ? 'page' : 'pages'}.`);
+    if (r !== 'cancelled') { closeSheet(); platform().buzz('confirm'); }
+  } catch (e) {
+    console.error(e);
+    toast('The PDF could not be made.');
+  }
+}
+
 export async function exportScript(kind: 'fdx' | 'fountain'): Promise<void> {
   await saveNow();
   const s = app.getState().script;
@@ -202,7 +241,7 @@ export async function exportScript(kind: 'fdx' | 'fountain'): Promise<void> {
 
 // ---------- the page ----------
 export function setView(view: View): void {
-  if (view === 'pages') { editor.flush(); relayout(); }
+  if (view !== 'write') { editor.flush(); relayout(); }
   flushSync(() => setSettings({ view }));
   if (view === 'write') editor.focus();
 }
@@ -226,6 +265,190 @@ export function addNote(): void { editor.insert([makeBlock('note', '')]); platfo
 export function undo(): void { if (editor.undo()) platform().buzz('tick'); relayout(); }
 export function redo(): void { if (editor.redo()) platform().buzz('tick'); relayout(); }
 
+// ---------- structure: cards, outline, beats ----------
+export const setBoardTab = (boardTab: BoardTab) => app.setState({ boardTab });
+
+/** A change to the script made away from the page. One step of undo; the page, cards and outline all follow. */
+function apply(next: Block[], kind: 'structure' = 'structure'): boolean {
+  const cur = editor.getBlocks();
+  if (next === cur) return false;
+  editor.setAll(next, kind);
+  return true;
+}
+
+export function setSceneMeta(sceneId: string, change: Partial<SceneMeta>): void {
+  const s = app.getState().script;
+  if (!s) return;
+  const old = s.scenes[sceneId];
+  const meta: SceneMeta = { ...(old ?? { rev: 0, updatedAt: '' }), ...change, rev: (old?.rev ?? 0) + 1, updatedAt: now() };
+  for (const k of Object.keys(meta) as (keyof SceneMeta)[]) if (meta[k] === undefined || meta[k] === '') delete meta[k];
+  updateScript({ scenes: { ...s.scenes, [sceneId]: meta } });
+}
+
+export function moveScene(id: string, beforeId: string | null): void {
+  if (apply(structure.moveUnit(editor.getBlocks(), id, beforeId))) platform().buzz('click');
+}
+export function nudgeScene(id: string, dir: -1 | 1): void {
+  if (apply(structure.nudgeUnit(editor.getBlocks(), id, dir))) platform().buzz('tick');
+}
+export function renameUnit(id: string, text: string): void { apply(structure.renameUnit(editor.getBlocks(), id, text)); }
+export function addSceneAfter(afterId: string | null, heading = ''): string {
+  const r = structure.addScene(editor.getBlocks(), afterId, heading);
+  apply(r.blocks);
+  return r.scene.id;
+}
+export function addAct(beforeId: string | null, title: string): void { apply(structure.addSection(editor.getBlocks(), beforeId, title.trim() || 'New act').blocks); }
+export function deleteUnit(id: string): void {
+  const s = app.getState().script;
+  apply(structure.removeUnit(editor.getBlocks(), id));
+  if (s?.scenes[id]) { const scenes = { ...s.scenes }; delete scenes[id]; updateScript({ scenes }); }
+  closeSheet();
+  toast('Removed. Undo brings it back.');
+}
+export function omitScene(id: string, omitted: boolean): void { apply(structure.setOmitted(editor.getBlocks(), id, omitted)); }
+
+// Beats.
+const stamp = (b: Beat, change: Partial<Beat>): Beat => ({ ...b, ...change, rev: b.rev + 1, updatedAt: now() });
+export function addBeat(): string {
+  const s = app.getState().script!;
+  const beat: Beat = { id: uid(), title: '', text: '', rev: 1, updatedAt: now() };
+  updateScript({ beats: [...s.beats, beat] });
+  return beat.id;
+}
+export function updateBeat(id: string, change: Partial<Beat>): void {
+  const s = app.getState().script!;
+  updateScript({ beats: s.beats.map((b) => (b.id === id ? stamp(b, change) : b)) });
+}
+export function deleteBeat(id: string): void {
+  const s = app.getState().script!;
+  const scenes = Object.fromEntries(Object.entries(s.scenes).map(([k, m]) => {
+    if (m.beatId !== id) return [k, m];
+    const c = { ...m }; delete c.beatId;
+    return [k, c];
+  }));
+  updateScript({ beats: s.beats.filter((b) => b.id !== id), scenes });
+  closeSheet();
+}
+export function moveBeat(id: string, beforeId: string | null): void {
+  const s = app.getState().script!;
+  const beat = s.beats.find((b) => b.id === id);
+  if (!beat || beforeId === id) return;
+  const rest = s.beats.filter((b) => b.id !== id);
+  const at = beforeId ? rest.findIndex((b) => b.id === beforeId) : rest.length;
+  if (at < 0) return;
+  updateScript({ beats: [...rest.slice(0, at), beat, ...rest.slice(at)] });
+  platform().buzz('click');
+}
+/** A new scene written for a beat: it goes after the last scene of that beat (or at the end) and is tied to it. */
+export function sceneForBeat(beatId: string): void {
+  const s = app.getState().script!;
+  const beat = s.beats.find((b) => b.id === beatId);
+  if (!beat) return;
+  const mine = app.getState().scenes.filter((sc) => s.scenes[sc.id]?.beatId === beatId);
+  const id = addSceneAfter(mine.length ? mine[mine.length - 1].id : null);
+  setSceneMeta(id, { beatId, synopsis: beat.title });
+  closeSheet();
+  goToBlock(id);
+}
+/** Puts a story template on the beat board. On an empty script it also lays out the acts. */
+export function applyTemplate(id: string, mode: 'replace' | 'add'): void {
+  const t = template(id);
+  const s = app.getState().script;
+  if (!t || !s) return;
+  const beats = beatsFrom(t);
+  updateScript({ beats: mode === 'replace' ? beats : [...s.beats, ...beats], beatTemplate: t.id });
+  if (isEmptyScript(editor.getBlocks()) && t.acts.length) apply(scaffold(t));
+  closeSheet();
+  app.setState({ boardTab: 'beats' });
+  toast(`${t.name}: ${beats.length} beats on the board.`);
+}
+
+// ---------- takes ----------
+function replaceBlock(next: Block): void {
+  const blocks = editor.getBlocks();
+  const i = blocks.findIndex((b) => b.id === next.id);
+  if (i < 0 || blocks[i] === next) return;
+  const out = blocks.slice();
+  out[i] = next;
+  apply(out);
+}
+const blockById = (id: string) => editor.getBlocks().find((b) => b.id === id);
+export function keepLineTake(blockId: string): void {
+  const b = blockById(blockId);
+  if (!b) return;
+  if (!b.text.trim()) { toast('Write the line first.'); return; }
+  const next = takes.keepLineTake(b);
+  if (next === b) { toast('This wording is already kept.'); return; }
+  replaceBlock(next);
+  toast('Kept as a take. Now write it another way.');
+}
+export function useLineTake(blockId: string, takeId: string): void { const b = blockById(blockId); if (b) replaceBlock(takes.useLineTake(b, takeId)); }
+export function dropLineTake(blockId: string, takeId: string): void { const b = blockById(blockId); if (b) replaceBlock(takes.dropLineTake(b, takeId)); }
+
+export function branchScene(sceneId: string, label?: string): void {
+  const s = app.getState().script!;
+  const scene = structure.sceneBlocks(editor.getBlocks(), sceneId);
+  if (!scene.length) return;
+  const meta = takes.branchScene(s.scenes[sceneId], scene, label);
+  updateScript({ scenes: { ...s.scenes, [sceneId]: meta } });
+  toast(`Kept as “${meta.takes![meta.takes!.length - 1].label}”. Go on writing; you can switch back any time.`);
+  platform().buzz('confirm');
+}
+export function switchTake(sceneId: string, takeId: string): void {
+  const s = app.getState().script!;
+  const blocks = editor.getBlocks();
+  const r = s.scenes[sceneId] && takes.switchToTake(s.scenes[sceneId], structure.sceneBlocks(blocks, sceneId), takeId);
+  if (!r) return;
+  updateScript({ scenes: { ...s.scenes, [sceneId]: r.meta } });
+  apply(structure.replaceScene(blocks, sceneId, r.blocks));
+  toast('Switched. The version you left is kept as a take.');
+  platform().buzz('confirm');
+}
+export function mergeTake(sceneId: string, takeId: string, pick: ('mine' | 'theirs')[]): void {
+  const s = app.getState().script!;
+  const blocks = editor.getBlocks();
+  const r = s.scenes[sceneId] && takes.mergeTake(s.scenes[sceneId], structure.sceneBlocks(blocks, sceneId), takeId, pick);
+  if (!r) return;
+  updateScript({ scenes: { ...s.scenes, [sceneId]: r.meta } });
+  apply(structure.replaceScene(blocks, sceneId, r.blocks));
+  openSheet('takes', sceneId);
+  toast('Merged. The scene as it was is kept as a take.');
+  platform().buzz('confirm');
+}
+export function dropSceneTake(sceneId: string, takeId: string): void {
+  const s = app.getState().script!;
+  if (s.scenes[sceneId]) updateScript({ scenes: { ...s.scenes, [sceneId]: takes.dropSceneTake(s.scenes[sceneId], takeId) } });
+}
+
+// ---------- production: revisions and locks ----------
+export function startRevision(setId: string): void {
+  const s = app.getState().script!;
+  setRevision(setId);
+  updateScript({ revisions: { ...s.revisions, active: setId, startedAt: now() } });
+  toast(`${s.revisions.sets.find((x) => x.id === setId)?.name ?? ''} revision started. What you change now is marked with *.`);
+}
+export function stopRevision(): void {
+  const s = app.getState().script!;
+  setRevision(null);
+  updateScript({ revisions: { ...s.revisions, active: null } });
+}
+export function clearMarks(): void {
+  apply(clearRevisionMarks(editor.getBlocks()));
+  toast('Revision marks cleared. Undo brings them back.');
+}
+export function setScenesLocked(on: boolean): void {
+  apply(on ? lockSceneNumbers(editor.getBlocks()) : unlockSceneNumbers(editor.getBlocks()));
+  toast(on ? 'Scene numbers locked. New scenes get a letter, like 12A.' : 'Scene numbers unlocked.');
+}
+export function setPagesLocked(on: boolean): void {
+  editor.flush();
+  const s = app.getState().script!;
+  const layout = paginate(editor.peek(), { paper: s.paper });
+  updateScript({ lockedPages: on ? pageStarts(layout) : undefined });
+  toast(on ? 'Pages locked. New writing goes on A-pages, like 12A.' : 'Pages unlocked.');
+}
+
+
 // ---------- starting up ----------
 export async function boot(): Promise<void> {
   const saved = await getSetting<Partial<Settings>>('settings', {});
@@ -244,6 +467,7 @@ export async function boot(): Promise<void> {
     await saveScript(script);
     list = await listScripts();
   }
+  setRevision(script.revisions.active);
   app.setState({ list, script, blocks: script.blocks, loadToken: 1, ready: true });
 
   // Never lose writing: save when the app goes to the background or closes.
@@ -257,7 +481,7 @@ export async function boot(): Promise<void> {
     const st = app.getState();
     if (st.sheet) { closeSheet(); return true; }
     if (st.drawer) { setDrawer(false); return true; }
-    if (st.settings.view === 'pages') { setView('write'); return true; }
+    if (st.settings.view !== 'write') { setView('write'); return true; }
     return false;
   });
   const opened = await p.launchFile().catch(() => null);

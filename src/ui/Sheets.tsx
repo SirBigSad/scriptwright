@@ -1,13 +1,16 @@
 // The sheets that slide up from the bottom: Look, Export, Title page, New script, Help.
+// The planning and production sheets are in src/planning/PlanSheets.tsx.
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TitlePage } from '../model/ast';
-import { closeSheet, createScript, exportScript, setPaper, setSettings, setTitlePage } from './actions';
+import { PlanSheets } from '../planning/PlanSheets';
+import { revisionCounts } from '../features/production';
+import { closeSheet, createScript, exportPdf, exportScript, setPaper, setSettings, setTitlePage } from './actions';
 import { IconClose } from './icons';
 import { useApp } from './state';
 import type { Theme } from './state';
 
-function Sheet({ title, children }: { title: string; children: ReactNode }) {
+export function Sheet({ title, children }: { title: string; children: ReactNode }) {
   return (
     <>
       <div className="scrim" onClick={closeSheet} />
@@ -19,7 +22,7 @@ function Sheet({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Toggle({ label, hint, on, set }: { label: string; hint: string; on: boolean; set: (v: boolean) => void }) {
+export function Toggle({ label, hint, on, set }: { label: string; hint: string; on: boolean; set: (v: boolean) => void }) {
   return (
     <button className={`row${on ? ' checked' : ''}`} role="switch" aria-checked={on} onClick={() => set(!on)}>
       <span className="grow"><b>{label}</b><small>{hint}</small></span><span className="switch" />
@@ -58,15 +61,36 @@ function Look() {
 }
 
 function Files() {
+  const blocks = useApp((s) => s.blocks);
+  const marked = revisionCounts(blocks).size > 0;
+  const [titlePage, setTitle] = useState(true);
+  const [sceneNumbers, setNumbers] = useState(true);
+  const [watermark, setWatermark] = useState('');
+  const [mode, setMode] = useState<'across' | 'foot'>('across');
+  const [revisedOnly, setRevised] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const go = () => { setBusy(true); void exportPdf({ titlePage, sceneNumbers, watermark: watermark.trim(), watermarkMode: mode, revisedOnly: revisedOnly && marked }).finally(() => setBusy(false)); };
   return (
     <Sheet title="Export">
+      <div className="lbl">PDF</div>
+      <Toggle label="Title page" hint="First page, from the Title page sheet." on={titlePage} set={setTitle} />
+      <Toggle label="Scene numbers" hint="In both margins, beside each heading." on={sceneNumbers} set={setNumbers} />
+      {marked && <Toggle label="Revised pages only" hint="Just the pages that carry a revision mark." on={revisedOnly} set={setRevised} />}
+      <label className="field"><span>Watermark (leave empty for none)</span><input value={watermark} placeholder="A reader's name, or DRAFT" onChange={(e) => setWatermark(e.target.value)} data-testid="watermark" /></label>
+      {watermark.trim() && (
+        <div className="seg" style={{ marginTop: 8 }}>
+          <button className={mode === 'across' ? 'on' : ''} onClick={() => setMode('across')}>Across the page</button>
+          <button className={mode === 'foot' ? 'on' : ''} onClick={() => setMode('foot')}>At the foot</button>
+        </div>
+      )}
+      <div className="btns"><button className="btn primary" disabled={busy} onClick={go} data-act="export-pdf">{busy ? 'Making the PDF…' : 'Save as PDF'}</button></div>
+      <div className="lbl">Other formats</div>
       <button className="row" onClick={() => void exportScript('fdx')} data-act="export-fdx">
         <span className="grow"><b>Final Draft (.fdx)</b><small>Opens in Final Draft and most screenwriting apps.</small></span>
       </button>
       <button className="row" onClick={() => void exportScript('fountain')} data-act="export-fountain">
         <span className="grow"><b>Fountain (.fountain)</b><small>Plain text that any editor can read.</small></span>
       </button>
-      <p style={{ color: 'var(--ink-2)', fontSize: 13, margin: '14px 12px 0' }}>PDF export comes with the next stage of the rebuild.</p>
     </Sheet>
   );
 }
@@ -117,9 +141,13 @@ function Help() {
           <tr><td>Type <kbd>INT.</kbd> or <kbd>EXT.</kbd></td><td>The line becomes a scene heading. Places and times of day you used before are offered above the pill.</td></tr>
           <tr><td>Dual dialogue</td><td>Put the caret in a speech and tap the two-column button. It pairs with the speech before it, side by side.</td></tr>
           <tr><td>Page view</td><td>The page button at the top shows the script as it prints, with page breaks, (MORE) and (CONT'D). Tap a line to write there.</td></tr>
+          <tr><td>Cards, beats, outline, map</td><td>The cards button at the top shows the script as index cards. Drag a card by its dots to move the scene; tap it for its colour, what happens, and its beat. Beats are the big moments; start from a story template or write your own. The map shows how long each scene is and where the beats fall.</td></tr>
+          <tr><td>Takes</td><td>The Takes button on the pill keeps another wording of a line, or the whole scene as it is now, beside the script. Later you can compare, switch, or merge place by place. Whatever you leave is kept.</td></tr>
+          <tr><td>Revisions and locks</td><td>In the menu. Lock scene numbers and pages once the script is out, so new work becomes 12A. Start a revision colour and every changed line gets a <kbd>*</kbd> in the margin, on screen, in the PDF and in Final Draft files.</td></tr>
+          <tr><td>PDF</td><td>Export makes a PDF in Courier Prime with a title page, scene numbers, an optional watermark, or only the revised pages.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
-          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx) and Fountain. Export writes both. A Final Draft file keeps everything it came with.</td></tr>
+          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx) and Fountain. Export writes both, and PDF. A Final Draft file keeps everything it came with.</td></tr>
         </tbody></table>
         <p>Your scripts are saved on this device as you write. Nothing is sent anywhere.</p>
         <p style={{ fontSize: 12 }}>Scriptwright 2 · build {__BUILD__}</p>
@@ -135,5 +163,5 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
-  return null;
+  return <PlanSheets />;
 }

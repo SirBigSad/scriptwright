@@ -1,0 +1,282 @@
+// The sheets of the planning and production tools: a scene card, a beat, story templates, takes,
+// merging a take, revisions and locks.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Block, SceneMeta } from '../model/ast';
+import { changeCount, sceneDiff, wordDiff } from '../features/diff';
+import { revisionCounts, scenesLocked } from '../features/production';
+import {
+  applyTemplate, branchScene, clearMarks, closeSheet, deleteBeat, deleteUnit, dropLineTake, dropSceneTake, goToBlock, keepLineTake, mergeTake,
+  nudgeScene, omitScene, openSheet, renameUnit, sceneForBeat, setPagesLocked, setSceneMeta, setScenesLocked, startRevision, stopRevision,
+  switchTake, updateBeat, useLineTake as pickLineTake,
+} from '../ui/actions';
+import { Sheet, Toggle } from '../ui/Sheets';
+import { useApp } from '../ui/state';
+import { sceneBlocks } from './structure';
+import { TEMPLATES } from './templates';
+
+export const CARD_COLORS: { name: string; value: string }[] = [
+  { name: 'Terracotta', value: '#C2664A' }, { name: 'Sage', value: '#7C9A82' }, { name: 'Slate', value: '#5E7285' },
+  { name: 'Ochre', value: '#C9A24B' }, { name: 'Plum', value: '#8E6C8A' },
+];
+
+function Colors({ value, set }: { value?: string; set: (v: string | undefined) => void }) {
+  return (
+    <div className="dots" role="radiogroup" aria-label="Colour">
+      <button role="radio" aria-checked={!value} className={`dot none${!value ? ' on' : ''}`} aria-label="No colour" onClick={() => set(undefined)} />
+      {CARD_COLORS.map((c) => (
+        <button key={c.value} role="radio" aria-checked={value === c.value} className={`dot${value === c.value ? ' on' : ''}`} style={{ background: c.value }} aria-label={c.name} onClick={() => set(c.value)} />
+      ))}
+    </div>
+  );
+}
+
+/** A text field that writes its value when you leave it or the sheet closes, so one change is one step of undo. */
+function Late({ label, value, commit, many, placeholder, testid }: { label: string; value: string; commit: (v: string) => void; many?: boolean; placeholder?: string; testid?: string }) {
+  const [v, setV] = useState(value);
+  const live = useRef({ v, value, commit });
+  useEffect(() => { live.current = { v, value, commit }; });
+  const done = () => { const c = live.current; if (c.v !== c.value) { c.value = c.v; c.commit(c.v); } };
+  useEffect(() => done, []);
+  const props = { value: v, placeholder, onBlur: done, 'data-testid': testid, onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setV(e.target.value) };
+  return <label className="field"><span>{label}</span>{many ? <textarea rows={3} {...props} /> : <input {...props} />}</label>;
+}
+
+const day = (iso: string): string => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+};
+
+// ---------- a scene card (or an act) ----------
+function SceneCard({ id }: { id: string }) {
+  const script = useApp((s) => s.script)!;
+  const blocks = useApp((s) => s.blocks);
+  const scenes = useApp((s) => s.scenes);
+  const head = blocks.find((b) => b.id === id);
+  if (!head) return <Sheet title="Scene"><p className="hint">This scene is no longer in the script.</p></Sheet>;
+  if (head.type === 'section') {
+    return (
+      <Sheet title="Act or sequence">
+        <Late key={id} label="Name" value={head.text} commit={(v) => renameUnit(id, v)} />
+        <p className="hint">Deleting an act removes only its title line. The scenes under it stay.</p>
+        <div className="btns"><button className="btn danger" onClick={() => deleteUnit(id)}>Delete this title</button></div>
+      </Sheet>
+    );
+  }
+  const row = scenes.find((s) => s.id === id);
+  const m: SceneMeta | undefined = script.scenes[id];
+  const set = (change: Partial<SceneMeta>) => setSceneMeta(id, change);
+  const k = scenes.findIndex((s) => s.id === id);
+  return (
+    <Sheet title={`Scene ${row?.n ?? ''}`}>
+      <Late key={id + 'h'} label="Heading" value={head.text} placeholder="INT. PLACE - DAY" commit={(v) => renameUnit(id, v)} testid="scene-heading" />
+      <Late key={id + 's'} label="What happens" value={m?.synopsis ?? ''} placeholder={row?.syn || 'One or two lines for the card.'} many commit={(v) => set({ synopsis: v })} testid="scene-synopsis" />
+      <div className="lbl">Colour</div>
+      <Colors value={m?.color} set={(color) => set({ color })} />
+      <div className="lbl">How far along</div>
+      <div className="seg">
+        {([['', 'Not set'], ['idea', 'Idea'], ['draft', 'Draft'], ['done', 'Done']] as const).map(([v, l]) => (
+          <button key={v} className={(m?.status ?? '') === v ? 'on' : ''} onClick={() => set({ status: v || undefined })}>{l}</button>
+        ))}
+      </div>
+      {script.beats.length > 0 && (
+        <label className="field"><span>Beat</span>
+          <select value={m?.beatId ?? ''} onChange={(e) => set({ beatId: e.target.value || undefined })} data-testid="scene-beat">
+            <option value="">No beat</option>
+            {script.beats.map((b, i) => <option key={b.id} value={b.id}>{i + 1}. {b.title || 'Untitled beat'}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="btns">
+        <button className="btn primary" onClick={() => { closeSheet(); goToBlock(id); }} data-act="scene-write">Write this scene</button>
+        <button className="btn" onClick={() => openSheet('takes', id)} data-act="scene-takes">Takes{m?.takes?.length ? ` (${m.takes.length})` : ''}</button>
+        <button className="btn" disabled={k <= 0} onClick={() => nudgeScene(id, -1)}>Move earlier</button>
+        <button className="btn" disabled={k < 0 || k >= scenes.length - 1} onClick={() => nudgeScene(id, 1)}>Move later</button>
+      </div>
+      <Toggle label="Omitted" hint="Keeps the scene number and prints OMITTED in its place." on={!!head.omitted} set={(v) => omitScene(id, v)} />
+      <div className="btns"><button className="btn danger" onClick={() => deleteUnit(id)} data-act="scene-delete">Delete the scene</button></div>
+    </Sheet>
+  );
+}
+
+// ---------- a beat ----------
+function BeatCard({ id }: { id: string }) {
+  const script = useApp((s) => s.script)!;
+  const scenes = useApp((s) => s.scenes);
+  const beat = script.beats.find((b) => b.id === id);
+  if (!beat) return <Sheet title="Beat"><p className="hint">This beat is no longer on the board.</p></Sheet>;
+  const mine = scenes.filter((s) => script.scenes[s.id]?.beatId === id);
+  return (
+    <Sheet title="Beat">
+      <Late key={id + 't'} label="Name" value={beat.title} placeholder="What this moment is" commit={(v) => updateBeat(id, { title: v })} testid="beat-title" />
+      <Late key={id + 'x'} label="What happens" value={beat.text} many commit={(v) => updateBeat(id, { text: v })} testid="beat-text" />
+      <div className="lbl">Colour</div>
+      <Colors value={beat.color} set={(color) => updateBeat(id, { color })} />
+      <div className="lbl">Scenes for this beat</div>
+      {mine.length === 0 && <p className="hint">None yet. To tie a scene that exists to this beat, open the scene's card and choose the beat there.</p>}
+      {mine.map((s) => (
+        <button key={s.id} className="row" onClick={() => { closeSheet(); goToBlock(s.id); }}><span className="n">{s.n}</span><span className="grow"><b>{s.head || 'Untitled scene'}</b></span></button>
+      ))}
+      <div className="btns">
+        <button className="btn primary" onClick={() => sceneForBeat(id)} data-act="beat-scene">Write a scene for this beat</button>
+        <button className="btn danger" onClick={() => deleteBeat(id)}>Delete the beat</button>
+      </div>
+    </Sheet>
+  );
+}
+
+// ---------- story templates ----------
+function Templates() {
+  const has = useApp((s) => (s.script?.beats.length ?? 0) > 0);
+  return (
+    <Sheet title="Story templates">
+      <p className="hint">A template puts its beats on the board, each with a line about what belongs there. On an empty script it also lays out the acts. The words are yours to change.</p>
+      {TEMPLATES.map((t) => (
+        <div key={t.id} className="tpl" data-tpl={t.id}>
+          <b>{t.name}</b><small>{t.beats.length} beats · {t.about}</small>
+          <div className="btns">
+            {has
+              ? <><button className="btn" onClick={() => applyTemplate(t.id, 'add')}>Add to my beats</button><button className="btn" onClick={() => { if (window.confirm('Replace the beats on the board with this template? Scenes are not touched.')) applyTemplate(t.id, 'replace'); }}>Replace my beats</button></>
+              : <button className="btn primary" onClick={() => applyTemplate(t.id, 'replace')} data-act="use-template">Use this</button>}
+          </div>
+        </div>
+      ))}
+    </Sheet>
+  );
+}
+
+// ---------- takes ----------
+function Mini({ blocks }: { blocks: readonly Block[] }) {
+  if (!blocks.length) return <div className="mini none">(nothing here)</div>;
+  return <>{blocks.map((b) => <div key={b.id} className="mini" data-t={b.type}>{b.text || ' '}</div>)}</>;
+}
+
+function Takes({ sceneId }: { sceneId: string | null }) {
+  const script = useApp((s) => s.script)!;
+  const blocks = useApp((s) => s.blocks);
+  const scenes = useApp((s) => s.scenes);
+  const caret = useApp((s) => s.caret);
+  const row = scenes.find((s) => s.id === sceneId);
+  const line = blocks[Math.min(caret.i, blocks.length - 1)] as Block | undefined;
+  const lineHere = line && (!row || (caret.i >= row.i && caret.i < row.end)) && line.type !== 'scene' && line.type !== 'pageBreak' ? line : undefined;
+  const m = sceneId ? script.scenes[sceneId] : undefined;
+  const live = useMemo(() => (sceneId ? sceneBlocks(blocks, sceneId) : []), [blocks, sceneId]);
+  return (
+    <Sheet title="Takes">
+      <p className="hint">A take is another version kept beside the one in the script. Nothing is copied into the script until you choose it.</p>
+      {lineHere && (
+        <>
+          <div className="lbl">The line you are on</div>
+          <div className="mini live" data-t={lineHere.type}>{lineHere.text || ' '}</div>
+          {(lineHere.takes ?? []).map((t) => (
+            <div key={t.id} className="take" data-take={t.id}>
+              <p className="words">{wordDiff(lineHere.text, t.text).map((p, i) => <span key={i} className={p.kind}>{p.text}</span>)}</p>
+              <div className="btns">
+                <button className="btn" onClick={() => pickLineTake(lineHere.id, t.id)} data-act="line-use">Use this wording</button>
+                <button className="btn danger" onClick={() => dropLineTake(lineHere.id, t.id)}>Delete</button>
+              </div>
+            </div>
+          ))}
+          <div className="btns"><button className="btn" onClick={() => keepLineTake(lineHere.id)} data-act="line-keep">Keep this wording as a take</button></div>
+        </>
+      )}
+      {row && sceneId && (
+        <>
+          <div className="lbl">Scene {row.n}: {row.head || 'Untitled scene'}</div>
+          {(m?.takes ?? []).map((t) => {
+            const n = changeCount(sceneDiff(live, t.blocks));
+            return (
+              <div key={t.id} className="take" data-take={t.id}>
+                <b>{t.label}{t.from === 'conflict' ? ' · from another device' : ''}</b>
+                <small>{day(t.createdAt)} · {n === 0 ? 'the same as the script' : `differs in ${n} ${n === 1 ? 'place' : 'places'}`}</small>
+                <div className="btns">
+                  <button className="btn" disabled={n === 0} onClick={() => openSheet('merge', `${sceneId}|${t.id}`)} data-act="take-compare">Compare and merge</button>
+                  <button className="btn" disabled={n === 0} onClick={() => switchTake(sceneId, t.id)} data-act="take-switch">Switch to it</button>
+                  <button className="btn danger" onClick={() => { if (window.confirm(`Delete “${t.label}”? This cannot be undone.`)) dropSceneTake(sceneId, t.id); }}>Delete</button>
+                </div>
+              </div>
+            );
+          })}
+          <div className="btns"><button className="btn primary" onClick={() => branchScene(sceneId)} data-act="scene-keep">Keep the scene as it is now as a take</button></div>
+        </>
+      )}
+      {!row && !lineHere && <p className="hint">Put the caret in a line or a scene first.</p>}
+    </Sheet>
+  );
+}
+
+function Merge({ arg }: { arg: string }) {
+  const [sceneId, takeId] = arg.split('|');
+  const script = useApp((s) => s.script)!;
+  const blocks = useApp((s) => s.blocks);
+  const take = script.scenes[sceneId]?.takes?.find((t) => t.id === takeId);
+  const hunks = useMemo(() => (take ? sceneDiff(sceneBlocks(blocks, sceneId), take.blocks) : []), [blocks, sceneId, take]);
+  const [pick, setPick] = useState<('mine' | 'theirs')[]>([]);
+  if (!take) return <Sheet title="Compare"><p className="hint">This take is gone.</p></Sheet>;
+  let k = -1;
+  const total = changeCount(hunks);
+  const theirs = pick.filter((p) => p === 'theirs').length;
+  return (
+    <Sheet title={`Compare with ${take.label}`}>
+      <p className="hint">Where the two differ, tap the version you want. Then merge. The scene as it is now is kept as a take, so nothing is lost.</p>
+      {hunks.map((h, i) => {
+        if (h.kind === 'same') return <div key={i} className="same">{h.blocks.length === 1 ? h.blocks[0].text || '1 line the same' : `${h.blocks.length} lines the same`}</div>;
+        const n = ++k;
+        const side = pick[n] ?? 'mine';
+        const choose = (s: 'mine' | 'theirs') => setPick((p) => { const out = Array.from({ length: total }, (_, j) => p[j] ?? 'mine'); out[n] = s; return out; });
+        return (
+          <div key={i} className="hunk" data-hunk={n}>
+            <button className={`side${side === 'mine' ? ' on' : ''}`} aria-pressed={side === 'mine'} onClick={() => choose('mine')}><i>In the script</i><Mini blocks={h.mine} /></button>
+            <button className={`side${side === 'theirs' ? ' on' : ''}`} aria-pressed={side === 'theirs'} onClick={() => choose('theirs')} data-side="theirs"><i>{take.label}</i><Mini blocks={h.theirs} /></button>
+          </div>
+        );
+      })}
+      <div className="btns">
+        <button className="btn primary" disabled={theirs === 0} onClick={() => mergeTake(sceneId, takeId, pick)} data-act="merge-go">{theirs === 0 ? 'Choose something from the take' : `Merge (${theirs} of ${total} from the take)`}</button>
+        <button className="btn" onClick={() => openSheet('takes', sceneId)}>Back</button>
+      </div>
+    </Sheet>
+  );
+}
+
+// ---------- revisions and locks ----------
+function Production() {
+  const script = useApp((s) => s.script)!;
+  const blocks = useApp((s) => s.blocks);
+  const counts = useMemo(() => revisionCounts(blocks), [blocks]);
+  const r = script.revisions;
+  const active = r.sets.find((s) => s.id === r.active);
+  const marked = [...counts.values()].reduce((a, b) => a + b, 0);
+  return (
+    <Sheet title="Revisions and locks">
+      <p className="hint">For a script that is already out with other people. Lock it so numbers stay put, then mark what changes with a colour.</p>
+      <div className="lbl">Locks</div>
+      <Toggle label="Lock scene numbers" hint="Every scene keeps its number. A new scene gets a letter, like 12A." on={scenesLocked(blocks)} set={setScenesLocked} />
+      <Toggle label="Lock pages" hint="Every page keeps its number. New writing runs onto A-pages, like 12A." on={!!script.lockedPages} set={setPagesLocked} />
+      <div className="lbl">Revision colour</div>
+      <p className="hint" data-testid="rev-state">{active ? `${active.name} revision is running. Every line you change gets a * in the margin.` : 'No revision is running. Changes are not marked.'}</p>
+      <div className="revs">
+        {r.sets.map((s) => (
+          <button key={s.id} className={`rev${r.active === s.id ? ' on' : ''}`} aria-pressed={r.active === s.id} onClick={() => (r.active === s.id ? stopRevision() : startRevision(s.id))} data-rev={s.id}>
+            <i style={{ background: s.color }} /><b>{s.name}</b><small>{counts.get(s.id) ? `${counts.get(s.id)} marked` : ' '}</small>
+          </button>
+        ))}
+      </div>
+      <div className="btns">
+        {active && <button className="btn" onClick={stopRevision} data-act="rev-stop">Stop marking</button>}
+        <button className="btn danger" disabled={!marked} onClick={() => { if (window.confirm('Take every revision mark off the script? The writing stays.')) clearMarks(); }}>Clear all marks</button>
+      </div>
+    </Sheet>
+  );
+}
+
+export function PlanSheets() {
+  const sheet = useApp((s) => s.sheet);
+  const arg = useApp((s) => s.sheetArg);
+  if (sheet === 'scene' && arg) return <SceneCard key={arg} id={arg} />;
+  if (sheet === 'beat' && arg) return <BeatCard key={arg} id={arg} />;
+  if (sheet === 'templates') return <Templates />;
+  if (sheet === 'takes') return <Takes sceneId={arg} />;
+  if (sheet === 'merge' && arg) return <Merge key={arg} arg={arg} />;
+  if (sheet === 'production') return <Production />;
+  return null;
+}

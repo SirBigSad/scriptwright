@@ -10,6 +10,8 @@ export interface Platform {
   openFile(): Promise<PickedFile | null>;
   /** Saves text as a file: a Save dialog on the PC, the share sheet on the phone, a download in a browser. */
   saveFile(name: string, mime: string, text: string): Promise<SaveResult>;
+  /** The same for a file that is not text (a PDF). */
+  saveBytes(name: string, mime: string, bytes: Uint8Array): Promise<SaveResult>;
   /** A file the app was opened with ("Open with Scriptwright"), if any. */
   launchFile(): Promise<PickedFile | null>;
   /** Called when a file is opened with the app while it is already running. */

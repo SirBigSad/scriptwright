@@ -1,0 +1,233 @@
+// The structure screen: the same script as index cards, as beats, as an outline and as a map.
+// Everything here edits the script itself, so a change shows on the page at once and the other way round.
+import { useMemo } from 'react';
+import type { Beat, Script } from '../model/ast';
+import type { SceneRow } from '../model/rules';
+import { eighths } from '../pagination/paginate';
+import type { PageLayout } from '../pagination/paginate';
+import { addAct, addBeat, addSceneAfter, editor, goToBlock, moveBeat, moveScene, nudgeScene, openSheet, setBoardTab } from '../ui/actions';
+import { IconPlus } from '../ui/icons';
+import { useApp } from '../ui/state';
+import type { BoardTab } from '../ui/state';
+import { units } from './structure';
+import { useDragSort } from './useDragSort';
+
+const Grip = () => (
+  <span className="grip" data-grip aria-label="Drag to move" role="button">
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
+  </span>
+);
+
+/** How long each scene is, in printed lines. */
+function lengths(scenes: SceneRow[], layout: PageLayout | null, blockIds: string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!layout) return out;
+  for (const s of scenes) {
+    let n = 0;
+    for (let i = s.i; i < s.end; i++) n += layout.used.get(blockIds[i]) ?? 0;
+    out.set(s.id, n);
+  }
+  return out;
+}
+
+function useBoard() {
+  const script = useApp((s) => s.script)!;
+  const scenes = useApp((s) => s.scenes);
+  const layout = useApp((s) => s.layout);
+  const blocks = useApp((s) => s.blocks);
+  const len = useMemo(() => lengths(scenes, layout, blocks.map((b) => b.id)), [scenes, layout, blocks]);
+  const beatOf = useMemo(() => new Map(script.beats.map((b) => [b.id, b])), [script.beats]);
+  return { script, scenes, layout, blocks, len, beatOf };
+}
+
+const STATUS = { idea: 'Idea', draft: 'Draft', done: 'Done' } as const;
+
+// ---------- cards ----------
+function Cards() {
+  const { script, scenes, layout, blocks, len, beatOf } = useBoard();
+  const order = useMemo(() => scenes.map((s) => s.id), [scenes]);
+  const drag = useDragSort(order, moveScene);
+  if (!scenes.length) return <Empty text="No scenes yet." action="Add the first scene" onAction={() => openSheet('scene', addSceneAfter(null))} />;
+  return (
+    <div className="cards" onPointerDown={drag.onPointerDown} data-testid="cards">
+      {scenes.map((s) => {
+        const m = script.scenes[s.id];
+        const beat = m?.beatId ? beatOf.get(m.beatId) : undefined;
+        const omitted = blocks[s.i]?.omitted;
+        return (
+          <article key={s.id} className={`card${drag.cls(s.id)}${omitted ? ' omitted' : ''}`} data-card-id={s.id} style={{ '--ribbon': m?.color ?? 'var(--line)' } as React.CSSProperties}>
+            <header>
+              <span className="no">{s.n}</span>
+              <button className="head" onClick={() => openSheet('scene', s.id)}>{s.head || 'Untitled scene'}</button>
+              <Grip />
+            </header>
+            <button className="text" onClick={() => openSheet('scene', s.id)}>{omitted ? 'Omitted' : m?.synopsis || s.syn || 'Tap to say what happens.'}</button>
+            <footer>
+              <span>p.{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1} · {eighths(len.get(s.id) ?? 0, layout?.perPage)}</span>
+              {beat && <span className="tag">{beat.title || 'Beat'}</span>}
+              {m?.status && <span className={`tag st-${m.status}`}>{STATUS[m.status]}</span>}
+              {m?.takes?.length ? <span className="tag">{m.takes.length} {m.takes.length === 1 ? 'take' : 'takes'}</span> : null}
+            </footer>
+          </article>
+        );
+      })}
+      <button className="card add" onClick={() => openSheet('scene', addSceneAfter(scenes[scenes.length - 1]?.id ?? null))} data-act="add-scene"><IconPlus />New scene</button>
+    </div>
+  );
+}
+
+// ---------- beats ----------
+function Beats() {
+  const { script, scenes } = useBoard();
+  const order = useMemo(() => script.beats.map((b) => b.id), [script.beats]);
+  const drag = useDragSort(order, moveBeat);
+  const linked = (b: Beat) => scenes.filter((s) => script.scenes[s.id]?.beatId === b.id);
+  return (
+    <>
+      <div className="board-actions">
+        <button className="btn" onClick={() => openSheet('templates')} data-act="templates">Story templates</button>
+        <button className="btn" onClick={() => openSheet('beat', addBeat())} data-act="add-beat">New beat</button>
+      </div>
+      {!script.beats.length
+        ? <Empty text="Beats are the big moments of the story, before they are scenes. Start from a template or add your own." />
+        : (
+          <div className="cards" onPointerDown={drag.onPointerDown} data-testid="beats">
+            {script.beats.map((b, k) => {
+              const sc = linked(b);
+              return (
+                <article key={b.id} className={`card beat${drag.cls(b.id)}`} data-card-id={b.id} style={{ '--ribbon': b.color ?? 'var(--line)' } as React.CSSProperties}>
+                  <header>
+                    <span className="no">{k + 1}</span>
+                    <button className="head" onClick={() => openSheet('beat', b.id)}>{b.title || 'Untitled beat'}</button>
+                    <Grip />
+                  </header>
+                  <button className="text" onClick={() => openSheet('beat', b.id)}>{b.text || 'Tap to write this beat.'}</button>
+                  <footer>
+                    {b.at !== undefined && <span>about {Math.round(b.at * 100)}%</span>}
+                    {sc.map((s) => <button key={s.id} className="tag link" onClick={() => goToBlock(s.id)}>Scene {s.n}</button>)}
+                    {!sc.length && <span>no scene yet</span>}
+                  </footer>
+                </article>
+              );
+            })}
+          </div>
+        )}
+    </>
+  );
+}
+
+// ---------- outline ----------
+function Outline() {
+  const { script, scenes, blocks, layout } = useBoard();
+  const byId = new Map(scenes.map((s) => [s.id, s]));
+  const us = units(blocks).filter((u) => u.kind !== 'pre');
+  return (
+    <>
+      <div className="board-actions">
+        <button className="btn" onClick={() => { const t = window.prompt('Name of the act or sequence', 'Act One'); if (t !== null) addAct(us[0]?.id ?? null, t); }} data-act="add-act">New act</button>
+        <button className="btn" onClick={() => openSheet('scene', addSceneAfter(scenes[scenes.length - 1]?.id ?? null))}>New scene</button>
+      </div>
+      {!us.length && <Empty text="Nothing to outline yet." />}
+      <div className="outline" data-testid="outline">
+        {us.map((u, k) => {
+          const up = <button className="icon-btn sm" aria-label="Move up" disabled={k === 0} onClick={() => nudgeScene(u.id, -1)}>↑</button>;
+          const down = <button className="icon-btn sm" aria-label="Move down" disabled={k === us.length - 1} onClick={() => nudgeScene(u.id, 1)}>↓</button>;
+          if (u.kind === 'section') {
+            return (
+              <div key={u.id} className="ol-row act" data-unit={u.id}>
+                <button className="grow" onClick={() => openSheet('scene', u.id)}><b>{blocks[u.from].text || 'Untitled act'}</b></button>{up}{down}
+              </div>
+            );
+          }
+          const s = byId.get(u.id);
+          if (!s) return null;
+          const m = script.scenes[u.id];
+          return (
+            <div key={u.id} className="ol-row" data-unit={u.id} style={{ '--ribbon': m?.color ?? 'transparent' } as React.CSSProperties}>
+              <span className="no">{s.n}</span>
+              <button className="grow" onClick={() => openSheet('scene', u.id)}>
+                <b>{s.head || 'Untitled scene'}</b>
+                <small>{blocks[u.from].omitted ? 'Omitted' : m?.synopsis || s.syn || ' '}</small>
+              </button>
+              <span className="pg">p.{layout?.pages[(layout.start.get(u.id) ?? 1) - 1]?.label ?? 1}</span>{up}{down}
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+// ---------- map ----------
+function StoryMap() {
+  const { script, scenes, blocks, len, layout } = useBoard();
+  const total = Math.max(1, [...len.values()].reduce((a, b) => a + b, 0));
+  if (!scenes.length) return <Empty text="The map draws itself once there are scenes." />;
+  // Where each scene sits along the script, from 0 to 1.
+  let run = 0;
+  const spans = scenes.map((s) => { const w = (len.get(s.id) ?? 0) / total; const x = run; run += w; return { s, x, w }; });
+  const mid = new Map(spans.map((p) => [p.s.id, p.x + p.w / 2]));
+  const acts = units(blocks).filter((u) => u.kind === 'section').map((u) => {
+    const next = scenes.find((s) => s.i > u.from);
+    return { id: u.id, title: blocks[u.from].text, x: next ? spans.find((p) => p.s.id === next.id)!.x : 1 };
+  });
+  const pages = layout?.pages.length ?? 1;
+  const ticks = [...new Set(Array.from({ length: Math.min(pages, 12) + 1 }, (_, k) => Math.round((k * pages) / Math.min(pages, 12))))];
+  const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
+  return (
+    <div className="map" data-testid="map">
+      <p className="hint">Each block is a scene, as wide as it is long. Beats sit where their scenes are; a hollow beat has no scene yet and sits where the template expects it.</p>
+      <div className="map-scroll">
+        <div className="map-inner" style={{ minWidth: Math.max(scenes.length * 30, script.beats.length * 46) }}>
+          <div className="map-beats">
+            {script.beats.map((b: Beat) => {
+              const mine = scenes.filter((s) => script.scenes[s.id]?.beatId === b.id);
+              const x = mine.length ? mine.reduce((a, s) => a + (mid.get(s.id) ?? 0), 0) / mine.length : b.at ?? 0;
+              return (
+                <button key={b.id} className={`map-beat${mine.length ? '' : ' hollow'}`} style={{ left: pct(Math.min(0.995, x)), '--ribbon': b.color ?? 'var(--slate)' } as React.CSSProperties}
+                  title={b.title} onClick={() => openSheet('beat', b.id)}><i /><span>{b.title || 'Beat'}</span></button>
+              );
+            })}
+          </div>
+          <div className="map-acts">
+            {acts.map((a) => <span key={a.id} style={{ left: pct(a.x) }}>{a.title}</span>)}
+          </div>
+          <div className="map-strip">
+            {spans.map(({ s, x, w }) => (
+              <button key={s.id} className="map-scene" style={{ left: pct(x), width: pct(w), background: script.scenes[s.id]?.color ?? undefined }}
+                title={`${s.n}. ${s.head}`} onClick={() => goToBlock(s.id)} data-scene={s.id}><span>{s.n}</span></button>
+            ))}
+          </div>
+          <div className="map-ruler">
+            {ticks.map((t, k) => <span key={k} style={{ left: pct(t / pages) }}>{t === 0 ? 'p.1' : t}</span>)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Empty({ text, action, onAction }: { text: string; action?: string; onAction?: () => void }) {
+  return <div className="empty"><p>{text}</p>{action && <button className="btn primary" onClick={onAction}>{action}</button>}</div>;
+}
+
+const TABS: { id: BoardTab; label: string }[] = [{ id: 'cards', label: 'Cards' }, { id: 'beats', label: 'Beats' }, { id: 'outline', label: 'Outline' }, { id: 'map', label: 'Map' }];
+
+export function Board() {
+  const tab = useApp((s) => s.boardTab);
+  const script = useApp((s) => s.script) as Script | null;
+  if (!script) return null;
+  // The page may hold typing the cards have not seen yet.
+  void editor;
+  return (
+    <div className="scroll board" data-testid="board">
+      <div className="seg board-tabs" role="tablist">
+        {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setBoardTab(t.id)} data-tab={t.id}>{t.label}</button>)}
+      </div>
+      {tab === 'cards' && <Cards />}
+      {tab === 'beats' && <Beats />}
+      {tab === 'outline' && <Outline />}
+      {tab === 'map' && <StoryMap />}
+    </div>
+  );
+}

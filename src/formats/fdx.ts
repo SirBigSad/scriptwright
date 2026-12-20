@@ -7,6 +7,7 @@
 //  - every other part of the file (settings, SmartType lists, revisions table…) is kept whole in
 //    script.fdx and written back in the same order.
 import { emptyTitlePage, makeBlock, newScript, uid } from '../model/ast';
+import type { RevisionSet } from '../model/ast';
 import type { Block, BlockType, Script, SceneMeta, TitlePage } from '../model/ast';
 import { fromRuns, toRuns } from './emphasis';
 import type { Run } from './emphasis';
@@ -182,6 +183,15 @@ export function parseFdx(src: string, fallbackTitle = 'Untitled'): Script {
 
   const title = tp.title || fallbackTitle;
   const script = newScript(title, blocks.length ? blocks : undefined);
+  // The file's own revision colours, so its marks show under their own names.
+  const revNode = kid(root, 'Revisions');
+  if (revNode) {
+    const sets: RevisionSet[] = kids(revNode, 'Revision').filter((r) => r.attrs.ID && r.attrs.Name).map((r) => {
+      const page = colorIn(r.attrs.PageColor ?? ''), ink = colorIn(r.attrs.Color ?? '');
+      return { id: r.attrs.ID, name: r.attrs.Name, color: /^#(?!FFFFFF)[0-9A-F]{6}$/.test(page) ? page : /^#(?!000000)[0-9A-F]{6}$/.test(ink) ? ink : '#8FB8E8' };
+    });
+    if (sets.length) script.revisions = { sets, active: null };
+  }
   script.titlePage = { ...tp, title: tp.title || title };
   script.scenes = scenes;
   script.fdx = { rootAttrs: { ...root.attrs }, before, after };
@@ -313,6 +323,14 @@ export function writeFdx(script: Script): string {
   const after = keep?.after ?? [];
   for (const s of after) out += `  ${s === TITLE_MARK ? title() : s}\n`;
   if (!after.includes(TITLE_MARK) && !(keep?.before ?? []).includes(TITLE_MARK)) out += `  ${title()}\n`;
+  // A script revised here, with no revisions table of its own from a file: write the colours used.
+  const hasTable = [...(keep?.before ?? []), ...after].some((x) => x.startsWith('<Revisions'));
+  if (!hasTable && script.blocks.some((b) => b.revisionSetId)) {
+    const active = script.revisions.active ?? [...script.blocks].reverse().find((b) => b.revisionSetId)!.revisionSetId!;
+    out += `  <Revisions ActiveSet="${encodeAttr(active)}" Location="7.75" RevisionMode="${script.revisions.active ? 'Yes' : 'No'}" RevisionsShown="Active" ShowAllMarks="No" ShowAllSets="No">\n`;
+    for (const r of script.revisions.sets) out += `    <Revision Color="#000000000000" FullRevision="No" ID="${encodeAttr(r.id)}" Mark="*" Name="${encodeAttr(r.name)}" PageColor="${colorOut(r.color)}" Style=""/>\n`;
+    out += '  </Revisions>\n';
+  }
   return out + '</FinalDraft>\n';
 }
 

@@ -46,12 +46,51 @@ export interface Block {
   deviceId: string;
 }
 
+/** A whole earlier (or other) version of one scene, kept beside the live one. */
+export interface SceneTake {
+  id: string;
+  label: string;
+  /** The scene as it stood: its heading first. */
+  blocks: Block[];
+  createdAt: string;
+  /** Made by the writer, or kept automatically when two devices changed the same scene. */
+  from: 'writer' | 'conflict';
+  device?: string;
+}
+
+export type SceneStatus = 'idea' | 'draft' | 'done';
+
 export interface SceneMeta {
   synopsis?: string;
   color?: string;
   title?: string;
+  status?: SceneStatus;
+  /** The beat card this scene belongs to. */
+  beatId?: string;
+  takes?: SceneTake[];
   rev: number;
   updatedAt: string;
+}
+
+/** A card on the beat board. */
+export interface Beat {
+  id: string;
+  title: string;
+  text: string;
+  color?: string;
+  /** Where a story template puts it, from 0 (start) to 1 (end). */
+  at?: number;
+  rev: number;
+  updatedAt: string;
+}
+
+export interface RevisionSet { id: string; name: string; color: string }
+export interface Revisions {
+  sets: RevisionSet[];
+  /** The set new changes are marked with, or null when no revision is running. */
+  active: string | null;
+  /** When the running revision was started. */
+  startedAt?: string;
 }
 
 export interface TitlePage {
@@ -83,6 +122,10 @@ export interface Script {
   paper: Paper;
   /** Locked page starts: the id of the first block of each page (null where a page began inside a block). */
   lockedPages?: (string | null)[];
+  beats: Beat[];
+  /** The story template the beats came from, if any. */
+  beatTemplate?: string;
+  revisions: Revisions;
   fdx?: FdxDocKeep;
   rev: number;
   createdAt: string;
@@ -114,6 +157,20 @@ export function uid(): string {
   return `${h.slice(0, 4).join('')}-${h.slice(4, 6).join('')}-${h.slice(6, 8).join('')}-${h.slice(8, 10).join('')}-${h.slice(10).join('')}`;
 }
 
+// ---------- revisions ----------
+/** The studio order of revision colours. White is the first draft: no mark at all. */
+export const REVISION_SETS: readonly RevisionSet[] = [
+  { id: '1', name: 'Blue', color: '#8FB8E8' }, { id: '2', name: 'Pink', color: '#F2A7C3' }, { id: '3', name: 'Yellow', color: '#F0DC6E' },
+  { id: '4', name: 'Green', color: '#9BD3A0' }, { id: '5', name: 'Goldenrod', color: '#E0B64A' }, { id: '6', name: 'Buff', color: '#E6CFA0' },
+  { id: '7', name: 'Salmon', color: '#F4A58A' }, { id: '8', name: 'Cherry', color: '#E2607A' },
+];
+export const newRevisions = (): Revisions => ({ sets: REVISION_SETS.map((s) => ({ ...s })), active: null });
+
+let revision: string | null = null;
+/** While a revision is running, every edit made in the editor is marked with its set. */
+export function setRevision(id: string | null): void { revision = id; }
+export function activeRevision(): string | null { return revision; }
+
 export function makeBlock(type: BlockType, text = '', extra: Partial<Block> = {}): Block {
   return { id: uid(), type, text, rev: 1, updatedAt: now(), deviceId: device, ...extra };
 }
@@ -125,6 +182,8 @@ export function makeBlock(type: BlockType, text = '', extra: Partial<Block> = {}
  */
 export function editBlock(old: Block, change: Partial<Block>): Block {
   const b: Block = { ...old, ...change, id: old.id, rev: old.rev + 1, updatedAt: now(), deviceId: device };
+  // A change to the words or the element during a revision carries that revision's mark.
+  if (revision && !('revisionSetId' in change) && ((change.text !== undefined && change.text !== old.text) || (change.type !== undefined && change.type !== old.type))) b.revisionSetId = revision;
   for (const k of Object.keys(b) as (keyof Block)[]) if (b[k] === undefined) delete b[k];
   return b;
 }
@@ -138,6 +197,6 @@ export function newScript(title = 'Untitled', blocks?: Block[]): Script {
   return {
     v: 2, id: uid(), title, titlePage: emptyTitlePage(title),
     blocks: blocks && blocks.length ? blocks : [makeBlock('scene', '')],
-    scenes: {}, paper: 'letter', rev: 1, createdAt: t, updatedAt: t,
+    scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), rev: 1, createdAt: t, updatedAt: t,
   };
 }

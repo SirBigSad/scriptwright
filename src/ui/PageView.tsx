@@ -19,7 +19,7 @@ function left(kind: Row['kind']): number {
   }
 }
 
-function Sheet({ page, w, h, right, numbers, showNumber }: { page: Page; w: number; h: number; right: number; numbers: Map<string, string>; showNumber: boolean }) {
+function Sheet({ page, w, h, right, numbers, showNumber, revs }: { page: Page; w: number; h: number; right: number; numbers: Map<string, string>; showNumber: boolean; revs: Map<string, string> }) {
   const cell = (c: Cell | null | undefined, col: 0 | 1, y: number, key: string) =>
     c ? <div key={key} className="r" data-id={c.blockId} style={{ top: y, left: LAYOUT.dual[col][c.kind] * PX }}>{c.text}</div> : null;
   const seen = new Set<string>();
@@ -29,8 +29,10 @@ function Sheet({ page, w, h, right, numbers, showNumber }: { page: Page; w: numb
       {page.rows.map((r, k) => {
         const y = PX + k * LINE;
         if (r.kind === 'blank') return null;
-        if (r.kind === 'dual') return [cell(r.l, 0, y, `l${k}`), cell(r.r, 1, y, `r${k}`)];
-        const out = [];
+        const id = r.kind === 'dual' ? [r.l?.blockId, r.r?.blockId].find((x) => x && revs.has(x)) : r.blockId;
+        const star = id && revs.has(id) ? <div key={`s${k}`} className="num star" style={{ top: y, left: (right + 0.25) * PX, color: revs.get(id) }}>*</div> : null;
+        if (r.kind === 'dual') return [cell(r.l, 0, y, `l${k}`), cell(r.r, 1, y, `r${k}`), star];
+        const out = [star];
         if (r.kind === 'scene' && r.blockId && !seen.has(r.blockId)) {
           seen.add(r.blockId);
           const n = numbers.get(r.blockId);
@@ -50,6 +52,8 @@ function Sheet({ page, w, h, right, numbers, showNumber }: { page: Page; w: numb
 export function PageView() {
   const layout = useApp((s) => s.layout);
   const scenes = useApp((s) => s.scenes);
+  const blocks = useApp((s) => s.blocks);
+  const sets = useApp((s) => s.script?.revisions.sets);
   const paper = useApp((s) => s.script?.paper ?? 'letter');
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -69,6 +73,8 @@ export function PageView() {
 
   if (!layout) return null;
   const numbers = new Map(scenes.map((s) => [s.id, s.n]));
+  const color = new Map((sets ?? []).map((r) => [r.id, r.color]));
+  const revs = new Map(blocks.filter((b) => b.revisionSetId).map((b) => [b.id, color.get(b.revisionSetId!) ?? 'inherit']));
   const onClick = (e: React.MouseEvent) => {
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
     if (id) goToBlock(id);
@@ -79,7 +85,7 @@ export function PageView() {
         {layout.pages.map((p, k) => (
           <div key={p.n} className="sheet-wrap" style={{ width: w * scale, height: h * scale }}>
             <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', width: w, height: h }}>
-              <Sheet page={p} w={w} h={h} right={right} numbers={numbers} showNumber={k > 0} />
+              <Sheet page={p} w={w} h={h} right={right} numbers={numbers} showNumber={k > 0} revs={revs} />
             </div>
           </div>
         ))}

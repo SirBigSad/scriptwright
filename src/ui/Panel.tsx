@@ -1,7 +1,7 @@
 // The side of the app: your scripts, the scenes of the open one, and the way to everything else.
 // A drawer on a phone, always there on a wide screen.
 import { goToBlock, openScript, openSheet, pickAndImport, removeScript } from './actions';
-import { IconExport, IconHelp, IconLook, IconOpen, IconPlus, IconTitle, IconTrash } from './icons';
+import { IconExport, IconHelp, IconLock, IconLook, IconOpen, IconPlus, IconTitle, IconTrash } from './icons';
 import { useApp } from './state';
 
 const when = (iso: string): string => {
@@ -34,7 +34,8 @@ export function Panel() {
 
       <div className="lbl" style={{ marginLeft: 12 }}>This script</div>
       <button className="row" onClick={() => openSheet('title')}><IconTitle /><span className="grow"><b>Title page</b></span></button>
-      <button className="row" onClick={() => openSheet('files')}><IconExport /><span className="grow"><b>Export</b><small>Final Draft or Fountain</small></span></button>
+      <button className="row" onClick={() => openSheet('files')}><IconExport /><span className="grow"><b>Export</b><small>PDF, Final Draft or Fountain</small></span></button>
+      <button className="row" onClick={() => openSheet('production')} data-act="production"><IconLock /><span className="grow"><b>Revisions and locks</b><small>Colours, * marks, locked numbers and pages</small></span></button>
       <button className="row" onClick={() => openSheet('look')}><IconLook /><span className="grow"><b>Look</b><small>Paper, focus fade, typewriter</small></span></button>
 
       <div className="lbl" style={{ marginLeft: 12 }}>Scripts</div>

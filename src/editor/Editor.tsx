@@ -38,7 +38,7 @@ function layoutDual(root: HTMLElement): void {
   }
 }
 
-function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout: PageLayout, scenes: SceneRow[]): void {
+function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout: PageLayout, scenes: SceneRow[], colors: Map<string, string>): void {
   const numbers = new Map(scenes.map((s) => [s.id, s.n]));
   const els = root.children;
   const n = Math.min(els.length, blocks.length);
@@ -48,6 +48,8 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     setAttr(el, 'data-n', b.type === 'scene' ? numbers.get(b.id) ?? null : null);
     setAttr(el, 'data-contd', b.type === 'character' && layout.contd.has(b.id) ? '1' : null);
     setAttr(el, 'data-ph', b.text ? null : PLACEHOLDER[b.type] ?? null);
+    setAttr(el, 'data-omit', b.omitted ? '1' : null);
+    setAttr(el, 'data-takes', b.takes?.length ? String(b.takes.length) : null);
   }
   layoutDual(root);
   // Page breaks: a line above the block that starts a page, or a small tag where a page begins inside one.
@@ -68,6 +70,12 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     const id = first ? (first.kind === 'dual' ? first.l?.blockId ?? first.r?.blockId : first.blockId) : null;
     if (id) mark(id, pg.n, layout.start.get(id) !== pg.n);
   }
+  // Revision marks: a * in the right margin beside every line changed in a revision, in its colour.
+  for (let i = 0; i < n; i++) {
+    const b = blocks[i], el = els[i] as HTMLElement;
+    if (!b.revisionSetId || el.getAttribute('data-id') !== b.id) continue;
+    html += `<div class="revmark" style="top:${root.offsetTop + el.offsetTop}px;color:${colors.get(b.revisionSetId) ?? 'inherit'}">*</div>`;
+  }
   if (marks.innerHTML !== html) marks.innerHTML = html;
 }
 
@@ -79,6 +87,7 @@ export function Editor({ hidden }: { hidden: boolean }) {
   const layout = useApp((s) => s.layout);
   const scenes = useApp((s) => s.scenes);
   const caret = useApp((s) => s.caret);
+  const revisions = useApp((s) => s.script?.revisions);
   const fade = useApp((s) => s.settings.focusFade);
   const typewriter = useApp((s) => s.settings.typewriter);
 
@@ -116,12 +125,12 @@ export function Editor({ hidden }: { hidden: boolean }) {
   // Marks beside the text, after the page has been laid out.
   useEffect(() => {
     if (hidden || !layout) return;
-    const run = () => decorate(rootRef.current!, marksRef.current!, editor.peek(), layout, scenes);
+    const run = () => decorate(rootRef.current!, marksRef.current!, editor.peek(), layout, scenes, new Map((revisions?.sets ?? []).map((r) => [r.id, r.color])));
     run();
     const ro = new ResizeObserver(run);
     ro.observe(rootRef.current!.parentElement!);
     return () => ro.disconnect();
-  }, [layout, scenes, hidden]);
+  }, [layout, scenes, hidden, revisions]);
 
   // The line being written, for focus fade.
   useEffect(() => {

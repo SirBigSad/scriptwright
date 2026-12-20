@@ -222,6 +222,200 @@ const run = async () => {
   ok(!lastRows.some((c) => /scene/.test(c || '')), 'no page ends on a scene heading');
   await page.click('[data-act=write]');
 
+  // ===== Phase 2: cards, beats, outline, map, takes, revisions, PDF =====
+  const closeSheet = async () => { await page.click('[data-testid=sheet] [aria-label=Close]'); await page.waitForSelector('[data-testid=sheet]', { state: 'detached' }); };
+  const heads = () => page.$$eval('[data-testid=cards] .card:not(.add) .head', (els) => els.map((e) => e.textContent));
+  const sceneCount = async () => (await lines()).filter((l) => l.startsWith('scene|')).length;
+  const nScenes = await sceneCount();
+
+  // ----- cards -----
+  await page.click('[data-act=board]');
+  await page.waitForSelector('[data-testid=cards]');
+  eq((await heads()).length, nScenes, 'the cards show one card for every scene');
+  await page.click('[data-testid=cards] .card:nth-child(2) .head');
+  await page.fill('[data-testid=scene-synopsis]', 'Maya finds the room empty.');
+  await page.click('[data-testid=sheet] .dot[aria-label=Sage]');
+  await page.click('[data-testid=sheet] .seg button:has-text("Draft")');
+  await page.waitForTimeout(100);
+  await shot('09-scene-card-sheet');
+  await closeSheet();
+  ok((await page.textContent('[data-testid=cards] .card:nth-child(2)')).includes('Maya finds the room empty.') , 'what you write on a card stays on the card');
+  ok((await page.textContent('[data-testid=cards] .card:nth-child(2) footer')).includes('Draft'), 'a card shows how far along the scene is');
+
+  const h0 = await heads();
+  const g = await (await page.$('[data-testid=cards] .card:nth-child(3) [data-grip]')).boundingBox();
+  const t = await (await page.$('[data-testid=cards] .card:nth-child(2)')).boundingBox();
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(t.x + 12, t.y + 12, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const h1 = await heads();
+  ok(h1[1] === h0[2] && h1[2] === h0[1], 'dragging a card by its dots moves the scene');
+  await shot('10-cards');
+  await page.click('[data-act=write]');
+  const sc = (await lines()).filter((l) => l.startsWith('scene|')).map((l) => l.slice(6));
+  ok(sc[1] === h1[1] && sc[2] === h1[2], 'the script itself is in the new order');
+  await page.click('[data-act=board]');
+
+  // ----- beats and templates -----
+  await page.click('[data-tab=beats]');
+  await page.click('[data-act=templates]');
+  await page.waitForTimeout(250);
+  await shot('11-templates');
+  await page.click('[data-tpl] [data-act=use-template]');
+  await page.waitForSelector('[data-testid=beats] .card');
+  const nb = await page.$$eval('[data-testid=beats] .card', (e) => e.length);
+  ok(nb >= 7, `a story template puts its beats on the board (${nb})`);
+  await page.waitForTimeout(2800);
+  await shot('12-beats');
+  await page.click('[data-testid=beats] .card:nth-child(2) .head');
+  await page.fill('[data-testid=beat-text]', 'She decides to stay.');
+  await page.click('[data-act=beat-scene]');
+  await page.waitForSelector('[data-testid=write-view]:visible');
+  eq(await sceneCount(), nScenes + 1, 'a beat can start a new scene in the script');
+  await page.keyboard.type('int. harbour office - night');
+  await page.click('[data-act=board]');
+  await page.click('[data-tab=beats]');
+  ok(/Scene \d/.test(await page.textContent('[data-testid=beats] .card:nth-child(2) footer')), 'the beat card links to its scene');
+  ok((await page.textContent('[data-testid=beats] .card:nth-child(2)')).includes('She decides to stay.'), 'what you write on a beat stays');
+
+  // ----- outline -----
+  await page.click('[data-tab=outline]');
+  const rows0 = await page.$$eval('[data-testid=outline] .ol-row b', (e) => e.map((x) => x.textContent));
+  await page.click('[data-testid=outline] .ol-row:nth-child(1) [aria-label="Move down"]');
+  await page.waitForTimeout(150);
+  const rows1 = await page.$$eval('[data-testid=outline] .ol-row b', (e) => e.map((x) => x.textContent));
+  ok(rows1[0] === rows0[1] && rows1[1] === rows0[0], 'the outline moves a scene down');
+  await page.click('[data-testid=outline] .ol-row:nth-child(2) [aria-label="Move up"]');
+  await shot('13-outline');
+
+  // ----- map -----
+  await page.click('[data-tab=map]');
+  eq(await page.$$eval('.map-scene', (e) => e.length), nScenes + 1, 'the map draws a block for every scene');
+  ok(await page.$$eval('.map-beat', (e) => e.length) === nb, 'the map shows every beat');
+  await shot('14-map');
+  await page.click('.map-scene:nth-child(3)');
+  await page.waitForSelector('[data-testid=write-view]:visible');
+  ok(true, 'tapping a scene on the map goes to write it');
+
+  // ----- takes for a line -----
+  const dlg = '[data-testid=script] > .b[data-t=dialogue]';
+  await page.click(dlg);
+  await page.keyboard.press('End');
+  const lineId = await page.evaluate(() => { const n = getSelection().anchorNode; return (n.nodeType === 1 ? n : n.parentElement).closest('.b').dataset.id; });
+  let mine = `[data-testid=script] > .b[data-id="${lineId}"]`;
+  const was = await page.textContent(mine);
+  await page.click('[data-act=takes]');
+  await page.click('[data-act=line-keep]');
+  await closeSheet();
+  await page.click(mine);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' And another thing.');
+  await page.waitForTimeout(900);
+  await page.click('[data-act=takes]');
+  ok(await page.$('[data-testid=sheet] .words .del') !== null, 'a kept wording is shown against the line, word by word');
+  await page.waitForTimeout(250);
+  await shot('15-takes-line');
+  await page.click('[data-act=line-use]');
+  await page.waitForTimeout(150);
+  eq(await page.textContent(mine), was, 'using a take puts its wording back in the script');
+  ok(await page.$('[data-testid=sheet] .take') !== null, 'the wording it replaced is kept as a take');
+
+  // ----- takes for a scene: branch, change, compare, merge -----
+  await page.click('[data-act=scene-keep]');
+  await closeSheet();
+  await page.click(mine);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' CHANGED IN THE SCRIPT.');
+  await page.waitForTimeout(900);
+  await page.click('[data-act=takes]');
+  ok(/differs in 1 place/.test(await page.textContent('[data-testid=sheet]')), 'a scene take says where it differs from the script');
+  await page.click('[data-act=take-compare]');
+  await page.waitForSelector('.hunk');
+  await page.click('.hunk [data-side=theirs]');
+  await page.waitForTimeout(250);
+  await shot('16-merge');
+  await page.click('[data-act=merge-go]');
+  await page.waitForTimeout(200);
+  const merged = await lines();
+  ok(merged.some((l) => l.endsWith('|' + was)) && !merged.some((l) => l.includes('CHANGED IN THE SCRIPT')), 'merging takes the chosen lines from the take');
+  const newId = await page.evaluate((w) => [...document.querySelectorAll('[data-testid=script] > .b')].find((e) => e.textContent === w)?.dataset.id, was);
+  mine = `[data-testid=script] > .b[data-id="${newId}"]`;
+  ok(/Before merging/.test(await page.textContent('[data-testid=sheet]')), 'the scene as it was before the merge is kept');
+  await closeSheet();
+
+  // ----- locks and revisions -----
+  await menu();
+  await page.click(`${scope} [data-act=production]`);
+  const lockRow = '[data-testid=sheet] .row:has-text("Lock scene numbers")';
+  if (await page.getAttribute(lockRow, 'aria-checked') === 'true') await page.click(lockRow);   // the opened file came with some numbers locked
+  await page.click(lockRow);
+  eq(await page.getAttribute(lockRow, 'aria-checked'), 'true', 'scene numbers can be locked');
+  await page.click('[data-testid=sheet] .row:has-text("Lock pages")');
+  await page.click('[data-rev="1"]');
+  ok(/Blue revision is running/.test(await page.textContent('[data-testid=rev-state]')), 'a revision colour can be started');
+  await page.waitForTimeout(250);
+  await shot('17-revisions');
+  await closeSheet();
+  await page.click(mine);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Revised.');
+  await page.waitForTimeout(900);
+  eq(await page.$$eval('.revmark', (e) => e.length), 1, 'a line changed in a revision gets a * in the margin');
+  await page.waitForTimeout(2600);
+  await shot('18-revision-mark');
+  await page.click('[data-act=board]');
+  await page.click('[data-tab=cards]');
+  await page.click('[data-act=add-scene]');
+  await page.fill('[data-testid=scene-heading]', 'EXT. QUAY - DAWN');
+  await closeSheet();
+  const no = () => page.$$eval('[data-testid=cards] .card:not(.add) .no', (e) => e.map((x) => x.textContent));
+  let nums = await no();
+  ok(/^\d+A$/.test(nums[nums.length - 1]), `with numbers locked, a new scene gets a letter (${nums[nums.length - 1]})`);
+  await page.click('[data-testid=cards] .card:not(.add):last-of-type .head');
+  await page.click('[data-testid=sheet] .btn:has-text("Move earlier")');
+  await closeSheet();
+  nums = await no();
+  ok(/^\d+A$/.test(nums[nums.length - 2]) && nums[nums.length - 2] !== nums[nums.length - 1] + 'A', `moved one place earlier, it takes its letter from the scene now before it (${nums[nums.length - 2]})`);
+  await page.click('[data-act=pages]');
+  await page.waitForSelector('.sheet-page');
+  ok(await page.$$eval('.sheet-page .star', (e) => e.length) >= 1, 'the page view shows the revision mark');
+
+  // ----- PDF -----
+  await menu();
+  await page.click(`${scope} .row:has-text("Export")`);
+  await page.fill('[data-testid=watermark]', 'DRAFT');
+  await page.waitForTimeout(250);
+  await shot('19-export');
+  const [dl3] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=export-pdf]')]);
+  const pf = join(tmpdir(), `sw-${Date.now()}.pdf`);
+  await dl3.saveAs(pf);
+  const pdfBytes = readFileSync(pf);
+  ok(pdfBytes.subarray(0, 5).toString() === '%PDF-' && pdfBytes.length > 20000, `Export saves a real PDF (${Math.round(pdfBytes.length / 1024)} kB)`);
+  writeFileSync(`${DIR}/script.pdf`, pdfBytes);
+  await menu();
+  await page.click(`${scope} .row:has-text("Export")`);
+  await page.click('[data-testid=sheet] .row:has-text("Revised pages only")');
+  const [dl4] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=export-pdf]')]);
+  const pf2 = join(tmpdir(), `sw-${Date.now()}-rev.pdf`);
+  await dl4.saveAs(pf2);
+  ok(readFileSync(pf2).length < pdfBytes.length, 'Revised pages only gives a shorter PDF');
+  await page.click('[data-act=write]');
+
+  // ----- it is all still there after closing and opening again -----
+  await page.waitForFunction(() => /saved/.test(document.querySelector('[data-testid=status]').textContent));
+  const marksBefore = await page.$$eval('.revmark', (e) => e.length);
+  await page.reload();
+  await page.waitForSelector('[data-testid=script] > .b');
+  await page.waitForTimeout(400);
+  ok(marksBefore >= 2 && await page.$$eval('.revmark', (e) => e.length) === marksBefore, `revision marks are still there after reopening (${marksBefore})`);
+  await page.click('[data-act=board]');
+  ok((await page.textContent('[data-testid=cards]')).includes('Maya finds the room empty.'), 'cards keep their words after reopening');
+  await page.click('[data-tab=beats]');
+  eq(await page.$$eval('[data-testid=beats] .card', (e) => e.length), nb, 'beats are still there after reopening');
+  await page.click('[data-act=write]');
+
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
 };

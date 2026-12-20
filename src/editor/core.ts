@@ -1,7 +1,7 @@
 // The writing page: one editable area with a <div> per block. The browser handles typing inside a
 // block; Enter, Tab, Backspace at an edge, paste, undo and element changes are handled here, and the
 // page is read back into blocks. The blocks are the truth; the page is only how they are shown.
-import { BLOCK_TYPES, editBlock, makeBlock, uid } from '../model/ast';
+import { BLOCK_TYPES, activeRevision, editBlock, makeBlock as plainBlock, uid } from '../model/ast';
 import type { Block, BlockType } from '../model/ast';
 import { normalizeDual, toggleDual } from '../model/dual';
 import { EMPTY_ENTER, ENTER, cycle as cycleType, tab as tabRule } from '../model/rules';
@@ -10,6 +10,12 @@ import { parseFountain } from '../formats/fountain';
 export type ChangeKind = 'type' | 'enter' | 'join' | 'set' | 'dual' | 'replace' | 'insert' | 'paste' | 'structure' | 'undo' | 'load';
 export interface Caret { i: number; o: number }
 interface State { blocks: Block[]; caret: Caret }
+
+/** A new line written in the editor: during a revision it carries that revision's mark. */
+const makeBlock: typeof plainBlock = (type, text = '', extra = {}) => {
+  const r = activeRevision();
+  return plainBlock(type, text, r ? { revisionSetId: r, ...extra } : extra);
+};
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const isSpeechType = (t: BlockType) => t === 'character' || t === 'paren' || t === 'dialogue';
@@ -357,7 +363,8 @@ export class EditorCore {
   private paste(text: string): void {
     text = text.replace(/\r\n?/g, '\n');
     if (!/\n/.test(text.trim())) { document.execCommand('insertText', false, text.replace(/\n/g, ' ')); return; }
-    const got = parseFountain(text).blocks;
+    const rev = activeRevision();
+    const got = parseFountain(text).blocks.map((b) => (rev ? { ...b, revisionSetId: rev } : b));
     if (!got.length) return;
     const c = this.at();
     const b = this.blocks[c.i], o = Math.min(c.o, b.text.length);
