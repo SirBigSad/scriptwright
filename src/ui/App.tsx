@@ -1,12 +1,15 @@
 import { Editor } from '../editor/Editor';
 import { Pill } from '../editor/Pill';
 import { redo, setDrawer, setView, undo } from './actions';
+import { RefDrawer } from '../features/RefDrawer';
+import { Series } from '../features/Series';
 import { Board } from '../planning/Board';
-import { IconCards, IconMenu, IconPages, IconPen, IconRedo, IconUndo } from './icons';
+import { IconCards, IconDrawer, IconMenu, IconPages, IconPen, IconRedo, IconUndo } from './icons';
 import { PageView } from './PageView';
 import { Panel } from './Panel';
 import { Sheets } from './Sheets';
 import { useApp } from './state';
+import { pauseRead, resumeRead, stopRead, toggleRef } from './tools';
 
 function TopBar() {
   const script = useApp((s) => s.script);
@@ -17,6 +20,7 @@ function TopBar() {
   const saveState = useApp((s) => s.saveState);
   const canUndo = useApp((s) => s.canUndo);
   const canRedo = useApp((s) => s.canRedo);
+  const refOpen = useApp((s) => s.refOpen);
   const pages = layout?.pages.length ?? 1;
   // The page the caret is on: the page of the nearest printed block at or before it.
   let page = 1;
@@ -37,6 +41,28 @@ function TopBar() {
       <button className={`icon-btn${view === 'write' ? ' on' : ''}`} aria-label="Write" title="Write" aria-pressed={view === 'write'} onClick={() => setView('write')} data-act="write"><IconPen /></button>
       <button className={`icon-btn${view === 'pages' ? ' on' : ''}`} aria-label="Page view" title="Page view" aria-pressed={view === 'pages'} onClick={() => setView('pages')} data-act="pages"><IconPages /></button>
       <button className={`icon-btn${view === 'board' ? ' on' : ''}`} aria-label="Cards, beats and outline" title="Cards, beats and outline" aria-pressed={view === 'board'} onClick={() => setView('board')} data-act="board"><IconCards /></button>
+      <button className={`icon-btn only-wide${refOpen ? ' on' : ''}`} aria-label="Reference drawer" title="Reference drawer" aria-pressed={refOpen} onClick={toggleRef} data-act="ref"><IconDrawer /></button>
+    </div>
+  );
+}
+
+/** While the table read is going: who is speaking, and pause, go on, stop. */
+function ReadBar() {
+  const readState = useApp((s) => s.readState);
+  const reading = useApp((s) => s.reading);
+  const blocks = useApp((s) => s.blocks);
+  const i = blocks.findIndex((b) => b.id === reading);
+  let who = 'Narrator';
+  if (i >= 0 && blocks[i].type === 'dialogue') for (let k = i - 1; k >= 0; k--) if (blocks[k].type === 'character') { who = blocks[k].text.replace(/\s*\(.*$/, ''); break; }
+  return (
+    <div className="dock">
+      <div className="pill readbar" role="toolbar" aria-label="Table read" data-testid="readbar">
+        <span className="who">{readState === 'paused' ? 'Paused' : who}</span>
+        {readState === 'paused'
+          ? <button className="on" onClick={resumeRead} data-act="read-resume">Go on</button>
+          : <button onClick={pauseRead} data-act="read-pause">Pause</button>}
+        <button onClick={stopRead} data-act="read-stop">Stop</button>
+      </div>
     </div>
   );
 }
@@ -46,17 +72,23 @@ export function App() {
   const view = useApp((s) => s.settings.view);
   const drawer = useApp((s) => s.drawer);
   const toast = useApp((s) => s.toast);
+  const refOpen = useApp((s) => s.refOpen);
+  const readState = useApp((s) => s.readState);
   if (!ready) return null;
   return (
     <div className="app">
       <TopBar />
       <div className="body">
         <aside className="side"><Panel /></aside>
-        <main className="main">
-          <Editor hidden={view !== 'write'} />
-          {view === 'pages' && <PageView />}
-          {view === 'board' && <Board />}
-          {view === 'write' && <Pill />}
+        <main className={`main${refOpen ? ' with-ref' : ''}`}>
+          <div className="stage">
+            <Editor hidden={view !== 'write'} />
+            {view === 'pages' && <PageView />}
+            {view === 'board' && <Board />}
+            {view === 'series' && <Series />}
+            {view === 'write' && (readState === 'off' ? <Pill /> : <ReadBar />)}
+          </div>
+          {refOpen && <RefDrawer />}
         </main>
       </div>
       {drawer && (

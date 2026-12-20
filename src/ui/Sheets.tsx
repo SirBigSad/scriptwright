@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TitlePage } from '../model/ast';
+import { ToolSheets } from '../features/ToolSheets';
 import { PlanSheets } from '../planning/PlanSheets';
 import { revisionCounts } from '../features/production';
 import { closeSheet, createScript, exportPdf, exportScript, setPaper, setSettings, setTitlePage } from './actions';
@@ -145,6 +146,15 @@ function Help() {
           <tr><td>Takes</td><td>The Takes button on the pill keeps another wording of a line, or the whole scene as it is now, beside the script. Later you can compare, switch, or merge place by place. Whatever you leave is kept.</td></tr>
           <tr><td>Revisions and locks</td><td>In the menu. Lock scene numbers and pages once the script is out, so new work becomes 12A. Start a revision colour and every changed line gets a <kbd>*</kbd> in the margin, on screen, in the PDF and in Final Draft files.</td></tr>
           <tr><td>PDF</td><td>Export makes a PDF in Courier Prime with a title page, scene numbers, an optional watermark, or only the revised pages.</td></tr>
+          <tr><td>S Pen and ink</td><td>The ink button on the pill pins a hand-drawn note to the line you are on; it shows in the margin. Shots can each have a drawn frame, and the scratchpad takes handwriting. Once the pen has touched a drawing, only the pen draws, so your hand can rest. The pen's button rubs out.</td></tr>
+          <tr><td>Scratchpad</td><td>In the menu. A place for ideas that are not in any script yet, typed or written by hand. A note can be put into the script when it is ready.</td></tr>
+          <tr><td>Table read</td><td>In the menu. The script read aloud, each character in a voice, pitch and speed you can choose. The line being read is marked.</td></tr>
+          <tr><td>Dictate</td><td>In the menu. Say “scene heading”, “action”, “character Maya”, then the words; they become formatted lines. Where the app cannot listen itself, use your keyboard's microphone in the same box.</td></tr>
+          <tr><td>Timing</td><td>In the menu. An estimate of the running time by scene and act, and a stopwatch to time a read-through scene by scene.</td></tr>
+          <tr><td>Continuity</td><td>In the menu. Who first appears where, the story's days, tags like <kbd>#lighter</kbd> written in notes followed from set-up to callback, and things that may not add up.</td></tr>
+          <tr><td>Shot list</td><td>On a scene's card: framing, movement, lens and a drawn frame for each shot.</td></tr>
+          <tr><td>Series</td><td>In the menu. Episodes on a status board, a shared bible, who and where across episodes, and one search over all of them.</td></tr>
+          <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats or this scene's takes open beside the page.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
           <tr><td>Files</td><td>Open a file reads Final Draft (.fdx) and Fountain. Export writes both, and PDF. A Final Draft file keeps everything it came with.</td></tr>
@@ -163,5 +173,5 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
-  return <PlanSheets />;
+  return <><PlanSheets /><ToolSheets /></>;
 }

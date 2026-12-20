@@ -42,7 +42,7 @@ const run = async () => {
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('pageerror', (e) => { errors.push(String(e)); if (process.env.DEBUG) console.log('PAGEERROR', e); });
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   const shot = (name) => page.screenshot({ path: `${DIR}/${name}.png` });
   const lines = () => page.$$eval('[data-testid=script] > .b', (els) => els.map((e) => `${e.dataset.t}${e.dataset.side ? ':' + e.dataset.side : ''}|${e.textContent}`));
@@ -414,6 +414,223 @@ const run = async () => {
   ok((await page.textContent('[data-testid=cards]')).includes('Maya finds the room empty.'), 'cards keep their words after reopening');
   await page.click('[data-tab=beats]');
   eq(await page.$$eval('[data-testid=beats] .card', (e) => e.length), nb, 'beats are still there after reopening');
+  await page.click('[data-act=write]');
+
+  // ===== Phase 3: ink, scratchpad, shots, table read, dictation, timing, continuity, series, drawer =====
+  const tool = async (act) => { await menu(); await page.click(`${scope} [data-act=${act}]`); };
+  const drawLine = async (dy = 0) => {
+    const c = await page.waitForSelector('[data-testid=ink-canvas]');
+    await page.waitForTimeout(320);   // the sheet slides up first
+    const b = await c.boundingBox();
+    await page.mouse.move(b.x + 30, b.y + 30 + dy);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 120, b.y + 70 + dy, { steps: 8 });
+    await page.mouse.move(b.x + 210, b.y + 35 + dy, { steps: 8 });
+    await page.mouse.up();
+  };
+  const strokes = () => page.getAttribute('[data-testid=ink-canvas]', 'data-strokes');
+
+  // ----- scratchpad -----
+  await tool('scratch');
+  await page.fill('[data-testid=scratch-new]', 'The ferry horn sounds twice when someone is late.');
+  await page.click('[data-act=scratch-add]');
+  await page.waitForSelector('[data-testid=scratch] .note');
+  eq(await page.inputValue('[data-testid=scratch] .note textarea'), 'The ferry horn sounds twice when someone is late.', 'the scratchpad keeps a quick note');
+  await page.click('[data-act=scratch-draw]');
+  await drawLine(); await drawLine(40);
+  eq(await strokes(), '2', 'the pen canvas takes strokes');
+  await page.waitForTimeout(200);
+  await shot('20-ink');
+  await page.click('[data-act=ink-undo]');
+  eq(await strokes(), '1', 'undo takes the last stroke back');
+  await page.click('[data-act=ink-done]');
+  await page.waitForSelector('[data-testid=scratch] .note .frame path');
+  ok(true, 'a handwritten note shows as a picture in the scratchpad');
+  await page.waitForTimeout(200);
+  await shot('21-scratchpad');
+  const before3 = (await lines()).length;
+  await page.click('[data-testid=scratch] .note:has(textarea:not(:placeholder-shown)) [data-act=scratch-use]');
+  await page.waitForTimeout(200);
+  ok((await lines()).includes('note|The ferry horn sounds twice when someone is late.') && (await lines()).length === before3 + 1, 'a scratchpad note can be put into the script');
+
+  // ----- margin ink on a line -----
+  await page.click('[data-testid=script] > .b[data-t=action]');
+  await page.click('[data-act=ink]');
+  await drawLine();
+  await page.click('[data-act=ink-done]');
+  await page.waitForSelector('.pinmark path');
+  eq(await page.$$eval('.pinmark', (e) => e.length), 1, 'ink pinned to a line shows in the margin');
+  await page.click('.pinmark');
+  await page.waitForSelector('[data-testid=ink-canvas][data-strokes="1"]');
+  await page.click('[data-act=ink-eraser]');
+  await drawLine();
+  eq(await strokes(), '0', 'the eraser rubs a stroke out');
+  await page.click('[data-act=ink-done]');
+  await page.waitForSelector('.pinmark', { state: 'detached' });
+  ok(true, 'ink rubbed out completely leaves the margin');
+  await page.click('[data-testid=script] > .b[data-t=action]');
+  await page.click('[data-act=ink]');
+  await drawLine();
+  await page.click('[data-act=ink-done]');
+  await page.waitForSelector('.pinmark path');
+  await page.waitForTimeout(2600);
+  await shot('22-margin-ink');
+
+  // ----- shot list with a storyboard frame -----
+  await page.click('[data-act=board]');
+  await page.click('[data-tab=cards]');
+  await page.click('[data-testid=cards] .card:nth-child(1) .head');
+  await page.click('[data-act=scene-shots]');
+  await page.click('[data-act=shot-add]');
+  await page.fill('[data-shot-field=framing]', 'Wide');
+  await page.fill('[data-shot-field=lens]', '24mm');
+  await page.click('[data-act=shot-draw]');
+  await drawLine();
+  await page.click('[data-act=ink-done]');
+  await page.waitForSelector('.shot .frame path');
+  eq(await page.inputValue('[data-shot-field=framing]'), 'Wide', 'a shot keeps its framing and its drawn frame');
+  await page.waitForTimeout(200);
+  await shot('23-shots');
+  await closeSheet();
+  await page.click('[data-testid=cards] .card:nth-child(1) .head');
+  ok(/Shots \(1\)/.test(await page.textContent('[data-act=scene-shots]')), 'the scene card counts its shots');
+  await closeSheet();
+  await page.click('[data-act=write]');
+
+  // ----- table read (the browser's voice is swapped for a silent one that takes 0.4 s a line) -----
+  await page.evaluate(() => {
+    const voices = ['Narrator', 'Ada', 'Ben'].map((name) => ({ name, voiceURI: name, lang: 'en-GB', default: false, localService: true }));
+    window.__said = [];
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: {
+      getVoices: () => voices, addEventListener() {}, removeEventListener() {},
+      cancel() { clearTimeout(window.__t); },
+      speak(u) { window.__said.push([u.voice?.name, u.pitch, u.text]); u.onstart?.(); window.__t = setTimeout(() => u.onend?.(), 400); },
+    } });
+  });
+  await page.click('[data-testid=script] > .b[data-t=dialogue]');
+  await tool('read');
+  await page.waitForSelector('[data-voice=narrator] select');
+  ok(await page.$$eval('.voice', (e) => e.length) >= 3, 'the table read lists the narrator and the cast with voices');
+  await page.waitForTimeout(200);
+  await shot('24-table-read');
+  await page.click('[data-act=read-scene]');
+  if (process.env.DEBUG) { await page.waitForTimeout(700); console.log('DEBUG', await page.evaluate(() => [document.querySelector('[data-testid=toast]')?.textContent, !!document.querySelector('[data-testid=sheet]'), !!document.querySelector('[data-testid=pill]'), window.__said])); await shot('debug'); }
+  await page.waitForSelector('[data-testid=readbar]');
+  await page.waitForSelector('.b.reading');
+  ok(true, 'the line being read is marked on the page');
+  await page.waitForTimeout(900);
+  await shot('25-reading');
+  await page.click('[data-act=read-pause]');
+  ok((await page.textContent('[data-testid=readbar]')).includes('Paused'), 'the read can be paused');
+  await page.click('[data-act=read-resume]');
+  await page.waitForTimeout(600);
+  await page.click('[data-act=read-stop]');
+  await page.waitForSelector('[data-testid=pill]');
+  const said = await page.evaluate(() => window.__said);
+  ok(said.length >= 2 && new Set(said.map((x) => `${x[0]}/${x[1]}`)).size >= 2, `different speakers get different voices (${said.length} lines read)`);
+  ok(await page.$('.b.reading') === null, 'stopping the read clears the mark');
+
+  // ----- dictation -----
+  await page.click('[data-testid=script] > .b:last-child');
+  await tool('dictate');
+  ok(await page.$('[data-testid=no-listen]') !== null || await page.$('[data-act=listen]') !== null, 'Dictate says plainly whether the app can listen here');
+  await page.fill('[data-testid=said]', 'scene heading interior boat shed night. action rain on the roof. character ines. we wait comma then');
+  eq(await page.$$eval('[data-testid=spoken] .spoken', (e) => e.length), 4, 'what was said is sorted into script lines');
+  await page.waitForTimeout(200);
+  await shot('26-dictate');
+  await page.click('[data-act=spoken-insert]');
+  await page.waitForTimeout(200);
+  const after = await lines();
+  ok(['scene|INT. BOAT SHED - NIGHT', 'action|Rain on the roof.', 'character|INES', 'dialogue|We wait, then'].every((l) => after.includes(l)), 'dictated lines go into the script in the right elements');
+
+  // ----- timing and the stopwatch -----
+  await tool('timing');
+  ok(/^\d+:\d\d/.test(await page.textContent('[data-testid=runtime] b')), `the running time is estimated (${await page.textContent('[data-testid=runtime] b')})`);
+  await page.click('[data-act=watch-start]');
+  await page.waitForTimeout(1300);
+  await page.click('[data-act=watch-stop]');
+  ok(/0:0[12]/.test(await page.textContent('[data-testid=watch] b')), 'the stopwatch runs and stops');
+  await shot('27-timing');
+  await page.click('[data-act=watch-keep]');
+  ok(/timed 0:0[12]/.test(await page.textContent('[data-testid=sheet]')), 'a timed scene keeps its time');
+  await closeSheet();
+
+  // ----- continuity -----
+  await page.click('[data-testid=script] > .b:last-child');
+  await page.click('[data-act=note]');
+  await page.keyboard.type('#horn is heard here first');
+  await page.waitForTimeout(900);
+  await tool('radar');
+  const radarText = await page.textContent('[data-testid=sheet]');
+  ok(/#horn is set up in scene/.test(radarText), 'a tag used once is pointed out as never called back');
+  ok(/First appearances/.test(radarText) && /Day 1/.test(radarText), 'the radar lists first appearances and the days');
+  await page.waitForTimeout(200);
+  await shot('28-continuity');
+  await closeSheet();
+
+  // ----- series -----
+  await tool('series');
+  await page.waitForSelector('[data-testid=series]');
+  await page.fill('[data-testid=series-new]', 'Harbour');
+  await page.click('[data-act=series-create]');
+  await page.waitForSelector('[data-testid=status-board]');
+  await page.selectOption('[data-testid=ep-pick]', { label: 'Round Trip' });
+  await page.click('[data-act=ep-add]');
+  await page.fill('[data-testid=ep-new]', 'Low Tide');
+  await page.click('[data-act=ep-create]');
+  await page.waitForFunction(() => document.querySelectorAll('.ep').length === 2);
+  eq(await page.$$eval('.ep .code', (e) => e.map((x) => x.value)), ['101', '102'], 'episodes are numbered on from the last');
+  await page.selectOption('.ep:has-text("Round Trip") [data-testid=ep-status]', 'draft');
+  await page.waitForSelector('[data-status=draft] .ep');
+  ok((await page.textContent('[data-status=draft]')).includes('Round Trip') && (await page.textContent('[data-status=idea]')).includes('Low Tide'), 'the status board sorts episodes by how far along they are');
+  await page.waitForTimeout(200);
+  await shot('29-series');
+  await page.click('[data-tab=bible]');
+  await page.click('[data-act=entry-new]');
+  await page.fill('[data-testid=entry-name]', 'Ines');
+  await page.fill('[data-testid=entry-text]', 'Runs the ticket office. Never late, until now.');
+  await page.click('[data-act=entry-save]');
+  await page.waitForSelector('[data-testid=bible] .entry');
+  ok((await page.textContent('[data-testid=bible]')).includes('Never late, until now.'), 'the bible keeps an entry');
+  await page.click('[data-tab=ledger]');
+  await page.waitForSelector('[data-testid=ledger] [data-ledger]');
+  ok(await page.$('[data-ledger=MAYA]') !== null, 'the ledger lists who speaks across the episodes');
+  await page.click('[data-tab=search]');
+  await page.fill('[data-testid=search-q]', 'boat shed');
+  await page.waitForSelector('[data-act=hit]');
+  await shot('30-series-search');
+  await page.click('[data-act=hit]');
+  await page.waitForSelector('[data-testid=write-view]:visible');
+  await page.waitForTimeout(300);
+  const hitLine = await page.evaluate(() => { const n = getSelection().anchorNode; return (n?.nodeType === 1 ? n : n?.parentElement)?.closest('.b')?.textContent; });
+  eq(hitLine, 'INT. BOAT SHED - NIGHT', 'a search hit opens the episode at its line');
+
+  // ----- reference drawer -----
+  await tool('ref-toggle');
+  await page.waitForSelector('[data-testid=ref-drawer]');
+  ok(await page.$('[data-testid=ref-drawer] [data-testid=scratch]') !== null, 'the reference drawer opens beside the page with the scratchpad');
+  await page.click('[data-ref=bible]');
+  ok((await page.textContent('[data-testid=ref-drawer]')).includes('Never late, until now.'), "the drawer shows the series bible for this episode");
+  const box = await (await page.$('[data-testid=ref-drawer]')).boundingBox();
+  const wv = await (await page.$('[data-testid=write-view]')).boundingBox();
+  ok(wide ? box.x >= wv.x + wv.width - 2 : box.y >= wv.y + wv.height - 2, 'the page and the drawer sit side by side without covering each other');
+  await page.waitForTimeout(200);
+  await shot('31-reference-drawer');
+  await page.click('[data-testid=ref-drawer] [aria-label="Close the reference drawer"]');
+
+  // ----- still there after closing and opening again -----
+  await page.waitForFunction(() => /saved/.test(document.querySelector('[data-testid=status]').textContent));
+  await page.reload();
+  await page.waitForSelector('[data-testid=script] > .b');
+  await page.waitForSelector('.pinmark path');
+  ok(true, 'margin ink is still there after reopening');
+  await tool('scratch');
+  eq(await page.$$eval('[data-testid=scratch] .note', (e) => e.length), 2, 'scratchpad notes are still there after reopening');
+  await page.waitForSelector('[data-testid=scratch] .note .frame path');
+  await closeSheet();
+  await tool('series');
+  eq(await page.$$eval('.ep', (e) => e.length), 2, 'the series is still there after reopening');
   await page.click('[data-act=write]');
 
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);

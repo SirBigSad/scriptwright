@@ -6,7 +6,14 @@ import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { Share } from '@capacitor/share';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
-import type { PickedFile, Platform } from './types';
+import { SpeechRecognition } from '@capacitor-community/speech-recognition';
+import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import type { PickedFile, Platform, VoiceInfo } from './types';
+
+// The phone's voices, as the text-to-speech plugin lists them. It wants a voice by its place in this list.
+let ttsVoices: Promise<{ voiceURI: string; name: string; lang: string }[]> | null = null;
+const phoneVoices = () => (ttsVoices ??= TextToSpeech.getSupportedVoices().then((r) => r.voices, () => []));
+let speaking: (() => void) | null = null;
 
 function fromBase64(b64: string): string {
   const bin = atob(b64);
@@ -35,6 +42,43 @@ async function fromUrl(url: string | undefined): Promise<PickedFile | null> {
 }
 
 export const capacitor: Platform = {
+  async voices(): Promise<VoiceInfo[]> {
+    const mine = (navigator.language || 'en').slice(0, 2);
+    const list = (await phoneVoices()).map((v) => ({ id: v.voiceURI || v.name, name: v.name, lang: v.lang }));
+    // Only the writer's language: a phone lists hundreds of voices.
+    const own = list.filter((v) => v.lang.toLowerCase().startsWith(mine));
+    return own.length ? own : list;
+  },
+  async speak(text, o) {
+    const list = await phoneVoices();
+    const at = list.findIndex((v) => (v.voiceURI || v.name) === o.voice);
+    await new Promise<void>((resolve) => {
+      let over = false;
+      const end = () => { if (!over) { over = true; speaking = null; resolve(); } };
+      speaking = () => { void TextToSpeech.stop().catch(() => {}); end(); };
+      TextToSpeech.speak({ text, rate: o.rate, pitch: o.pitch, lang: at >= 0 ? list[at].lang : navigator.language || 'en-US', ...(at >= 0 ? { voice: at } : {}) }).then(end, end);
+    });
+  },
+  stopSpeaking() { if (speaking) speaking(); else void TextToSpeech.stop().catch(() => {}); },
+  async canListen() {
+    try { return (await SpeechRecognition.available()).available; } catch { return false; }
+  },
+  async listen(heard, ended) {
+    let perm = await SpeechRecognition.checkPermissions();
+    if (perm.speechRecognition !== 'granted') perm = await SpeechRecognition.requestPermissions();
+    if (perm.speechRecognition !== 'granted') throw new Error('not-allowed');
+    // The phone listens for one stretch of speech at a time; each stretch is added to what came before.
+    let done = '', live = '', stopped = false;
+    await SpeechRecognition.removeAllListeners();
+    await SpeechRecognition.addListener('partialResults', (d) => { live = d.matches?.[0] ?? ''; heard(`${done} ${live}`.trim()); });
+    await SpeechRecognition.addListener('listeningState', (d) => {
+      if (d.status !== 'stopped' || stopped) return;
+      done = `${done} ${live}`.trim(); live = '';
+      stopped = true; ended();
+    });
+    await SpeechRecognition.start({ language: navigator.language || 'en-US', partialResults: true, popup: false });
+    return () => { if (!stopped) { stopped = true; void SpeechRecognition.stop().catch(() => {}); } void SpeechRecognition.removeAllListeners(); };
+  },
   kind: 'android',
   async openFile() {
     let picked;

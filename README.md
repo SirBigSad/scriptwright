@@ -4,7 +4,7 @@ A calm, private screenwriting app for your phone and your PC.
 
 **This branch is the rebuild (Scriptwright 2).** The app you can install today is still the one on `main`; the rebuild replaces it when it can do everything the old one does. The plan is in `PLAN.md`, progress in `HANDOFF.md`.
 
-What the rebuild does so far (Phases 1 and 2 of 4):
+What the rebuild does so far (Phases 1 to 3 of 4):
 
 - Write in proper screenplay format in Courier Prime, with Enter and Tab moving between elements, and names, places and times offered as you type.
 - A pill in the thumb zone to switch elements, dual dialogue side by side, undo and redo.
@@ -14,6 +14,9 @@ What the rebuild does so far (Phases 1 and 2 of 4):
 - Takes: keep another wording of a line, or a whole scene as it stands, then compare, switch or merge place by place.
 - Production: lock scene numbers and pages (new work becomes 12A), revision colours with a * beside every changed line.
 - PDF export with a title page, scene numbers, a watermark, or only the revised pages.
+- S Pen: hand-drawn notes pinned to a line, storyboard frames for shots, handwritten scratchpad notes. Pressure and tilt shape the line; a resting hand leaves no mark.
+- Table read in a voice per character, dictation with spoken commands, running time and a stopwatch, a continuity check, shot lists.
+- Series: episodes on a status board, a shared bible, who and where across episodes, one search over all of them. A reference drawer keeps notes and the bible beside the page.
 - Soft Linen, Warm Sepia and True Black Ink; focus fade; typewriter mode.
 - Scripts are saved on the device as you write. No accounts, no ads, no tracking.
 

@@ -1,0 +1,72 @@
+// The reference drawer: the bible, the beats, this scene's takes or the scratchpad, open beside the
+// page while you write. On a wide screen it sits to the right; on a phone it takes the lower part.
+import { useMemo } from 'react';
+import { sceneOf } from '../model/rules';
+import { sceneBlocks } from '../planning/structure';
+import { openSheet, setView } from '../ui/actions';
+import { IconClose } from '../ui/icons';
+import { useApp } from '../ui/state';
+import type { RefTab } from '../ui/state';
+import { setRefTab, setSeriesTab, toggleRef } from '../ui/tools';
+import { ScratchList } from './ToolSheets';
+
+const TABS: { id: RefTab; label: string }[] = [{ id: 'scratch', label: 'Scratchpad' }, { id: 'bible', label: 'Bible' }, { id: 'beats', label: 'Beats' }, { id: 'takes', label: 'Takes' }];
+
+function BibleRef() {
+  const shows = useApp((s) => s.shows);
+  const id = useApp((s) => s.script?.id);
+  const show = shows.find((s) => s.episodes.some((e) => e.scriptId === id));
+  if (!show) return <p className="hint">This script is not an episode of a series yet. <button className="tag link" onClick={() => setView('series')}>Open Series</button></p>;
+  if (!show.bible.length) return <p className="hint">The bible of “{show.title}” is empty. <button className="tag link" onClick={() => { setSeriesTab('bible'); setView('series'); }}>Write it</button></p>;
+  return <>{show.bible.map((b) => <div key={b.id} className="entry flat"><b>{b.name}</b><span>{b.text}</span></div>)}</>;
+}
+
+function BeatsRef() {
+  const beats = useApp((s) => s.script?.beats ?? []);
+  if (!beats.length) return <p className="hint">No beats yet. They live on the board, under Beats.</p>;
+  return <>{beats.map((b, k) => <button key={b.id} className="entry" onClick={() => openSheet('beat', b.id)}><b>{k + 1}. {b.title || 'Untitled beat'}</b><span>{b.text}</span></button>)}</>;
+}
+
+function TakesRef() {
+  const script = useApp((s) => s.script);
+  const blocks = useApp((s) => s.blocks);
+  const scenes = useApp((s) => s.scenes);
+  const caret = useApp((s) => s.caret);
+  const row = scenes[sceneOf(scenes, caret.i)];
+  const line = blocks[Math.min(caret.i, blocks.length - 1)];
+  const takes = (row && script?.scenes[row.id]?.takes) || [];
+  const live = useMemo(() => (row ? sceneBlocks(blocks, row.id).length : 0), [blocks, row]);
+  if (!takes.length && !line?.takes?.length) return <p className="hint">No takes for this line or scene. The Takes button on the pill keeps one.</p>;
+  return (
+    <>
+      {(line?.takes ?? []).map((t) => <div key={t.id} className="entry flat"><b>Another wording of this line</b><span className="mono">{t.text}</span></div>)}
+      {takes.map((t) => (
+        <div key={t.id} className="entry flat">
+          <b>{t.label}</b><small>{t.blocks.length} lines; the script has {live}</small>
+          {t.blocks.slice(1).map((b) => <div key={b.id} className="mini" data-t={b.type}>{b.text}</div>)}
+        </div>
+      ))}
+      {row && <div className="btns"><button className="btn sm" onClick={() => openSheet('takes', row.id)}>Compare, switch or merge</button></div>}
+    </>
+  );
+}
+
+export function RefDrawer() {
+  const tab = useApp((s) => s.refTab);
+  return (
+    <aside className="ref" data-testid="ref-drawer" aria-label="Reference drawer">
+      <header>
+        <div className="seg" role="tablist">
+          {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setRefTab(t.id)} data-ref={t.id}>{t.label}</button>)}
+        </div>
+        <button className="icon-btn" aria-label="Close the reference drawer" onClick={toggleRef}><IconClose /></button>
+      </header>
+      <div className="ref-body">
+        {tab === 'scratch' && <ScratchList compact />}
+        {tab === 'bible' && <BibleRef />}
+        {tab === 'beats' && <BeatsRef />}
+        {tab === 'takes' && <TakesRef />}
+      </div>
+    </aside>
+  );
+}

@@ -11,13 +11,17 @@
   - New unit tests: structure and templates 7, takes, compare and production 7, PDF 6, Final Draft revisions +2, locked pages over a page break +1.
   - Built: the board (Cards with drag to reorder, Beats with four story templates, Outline with acts, Map); scene cards (what happens, colour, how far along, beat, omitted); takes for a line (word-by-word compare) and for a scene (compare, switch, merge place by place; what you leave is always kept); Revisions and locks (lock scene numbers, lock pages, eight revision colours, * marks while writing, on the page view, in the PDF and in Final Draft files); PDF export (title page, scene numbers, watermark across or at the foot, revised pages only).
 
-## Next: Phase 3 — S Pen and room tools
+- **Phase 3 — power tools and S Pen**. Gate green: `tsc`, `eslint`, 102 unit tests in 10 files, `vite build`. Browser test `tests/ui.mjs` passes at 412x915, 360x640 and 1440x900 (97 checks each).
+  - New unit tests (`src/features/phase3.test.ts`, 31): ink 7, running time 3, continuity 6, table read 4, dictation 4, series 5, old saves 2; storage +1.
+  - Built: the pen canvas (pressure, tilt, palm rejection, the pen's eraser, undo) used for margin ink pinned to a line, storyboard frames and handwritten scratchpad notes; the scratchpad; shot lists per scene; the table read (a voice, pitch and speed per character, the line being read marked, pause and stop); dictation (spoken commands sorted into script lines; listens through the device where it can, otherwise the keyboard's microphone); timing (estimate by scene and act, stopwatch per scene); the continuity radar (first appearances, story days, #tags from set-up to callback, possible slips); series (episodes on a status board, bible, who and where, search across episodes); the reference drawer beside the page.
 
-S Pen (handwriting into the page, margin notes, sketches), table read, dictation, showrunner tools, continuity, stopwatch, shot lists, reference drawer, scratchpad. See `PLAN.md`.
+## Next: Phase 4 — sync, packaging, release
+
+The merge engine (`sync/merge.ts`), private GitHub repo sync, backup files, the import of the old app's scripts (plan D2), the release workflow, a fresh-eyes review of sync, page counting and FDX, then delete `legacy/`, tidy `CLAUDE.md` and merge to `main`. See `PLAN.md` section 6. Things sync must carry besides scripts: `shows`, `scratch` and `sketches` (each row has `rev`, `updatedAt`, and `deleted: true` as a gravestone).
 
 ## Key files
 
-`src/model/ast.ts`, `src/model/rules.ts`, `src/pagination/paginate.ts`, `src/formats/fdx.ts`, `src/editor/core.ts`, `src/ui/actions.ts`, `src/planning/Board.tsx`, `src/planning/PlanSheets.tsx`, `src/features/takes.ts`, `src/formats/pdf.ts`, `src/store/db.ts`, `.github/workflows/build.yml`.
+`src/model/ast.ts`, `src/model/rules.ts`, `src/pagination/paginate.ts`, `src/formats/fdx.ts`, `src/editor/core.ts`, `src/ui/actions.ts`, `src/planning/Board.tsx`, `src/planning/PlanSheets.tsx`, `src/features/takes.ts`, `src/features/ToolSheets.tsx`, `src/features/Series.tsx`, `src/ui/tools.ts`, `src/spen/ink.ts`, `src/spen/InkCanvas.tsx`, `src/platform/speech.ts`, `src/formats/pdf.ts`, `src/store/db.ts`, `.github/workflows/build.yml`.
 
 ## Open points
 
@@ -27,6 +31,12 @@ S Pen (handwriting into the page, margin notes, sketches), table read, dictation
 - With scene numbers locked, a new scene after 12A is numbered 12AA (always unique), where some productions would write 12B.
 - Cards are dragged by their dots; the outline moves with arrows. Dragging has only been tried with a mouse pointer in the test browser, not a finger or the S Pen.
 - The PDF has been checked by test and by eye for one sample; it has not been opened in Final Draft's or a printer's software.
+- The S Pen has never touched this: pressure, tilt, palm rejection and the eraser button are written to the web standard and unit-tested with made-up pen events, but only a mouse has drawn on the canvas.
+- Speaking and listening on Android go through two plugins (`@capacitor-community/text-to-speech`, `speech-recognition`) that have only been compiled, never heard. Windows speaks with the web view's voices and cannot listen: Dictate then says to use the keyboard's microphone (Win+H). In the browser test the voice is a silent stand-in.
+- "Write by hand" keeps handwriting as ink; it is not turned into typed text (the phone's own S Pen-to-text in the keyboard does that in any text box).
+- Sketches are stored as strokes (numbers), not PNG files as the plan's sync layout says: smaller and sharp at any size. Phase 4 can sync them as JSON.
+- Margin ink and shot lists do not print in the PDF and are not written to Final Draft or Fountain files; they live in the app (and later in sync and backups).
+- Deleting a script leaves its episode slot in a series marked "This script was deleted" until taken out.
 - A take from another device (`from: 'conflict'`) is shown, but nothing makes one until sync (Phase 4).
 - Tauri's content security policy is off (`null`) until it can be tried on Windows; the Windows icon is an upscaled 432 px image.
 - On Android, saving a file goes through the share sheet; "Open with" cannot see the file's name, so the type is read from its contents.

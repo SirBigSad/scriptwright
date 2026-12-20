@@ -4,6 +4,8 @@ import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
 import type { Script } from '../model/ast';
 import { tidyScript } from '../model/tidy';
+import type { ScratchNote, Show } from '../features/shows';
+import type { Sketch } from '../spen/ink';
 
 export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number }
 interface VersionRow { key: string; id: string; rev: number; savedAt: string; script: Script }
@@ -14,10 +16,10 @@ interface Schema extends DBSchema {
   versions: { key: string; value: VersionRow; indexes: { byScript: string } };
   settings: { key: string; value: { key: string; value: unknown } };
   // Made now so the layout of the database never has to change for the later phases.
-  shows: { key: string; value: { id: string } };
+  shows: { key: string; value: Show };
   snapshots: { key: string; value: { id: string } };
-  scratch: { key: string; value: { id: string } };
-  sketches: { key: string; value: { id: string } };
+  scratch: { key: string; value: ScratchNote };
+  sketches: { key: string; value: Sketch };
   syncState: { key: string; value: { id: string } };
   conflicts: { key: string; value: { id: string } };
   outbox: { key: string; value: { id: string } };
@@ -101,3 +103,30 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
 export async function putSetting(key: string, value: unknown): Promise<void> {
   await (await db()).put('settings', { key, value });
 }
+
+// ---------- series, scratchpad, sketches ----------
+// A deleted one stays as a small gravestone (deleted: true) so the delete can sync later; lists leave them out.
+const alive = <T extends { deleted?: boolean }>(rows: T[]): T[] => rows.filter((r) => !r.deleted);
+
+export async function listShows(): Promise<Show[]> {
+  return alive(await (await db()).getAll('shows')).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
+}
+export async function putShow(s: Show): Promise<void> { await (await db()).put('shows', s); }
+
+/** Scratchpad notes, the newest first. */
+export async function listScratch(): Promise<ScratchNote[]> {
+  return alive(await (await db()).getAll('scratch')).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+export async function putScratch(n: ScratchNote): Promise<void> { await (await db()).put('scratch', n); }
+
+export async function getSketch(id: string): Promise<Sketch | null> {
+  const s = await (await db()).get('sketches', id);
+  return s && !s.deleted ? s : null;
+}
+export async function getSketches(ids: readonly string[]): Promise<Map<string, Sketch>> {
+  const d = await db();
+  const out = new Map<string, Sketch>();
+  for (const id of new Set(ids)) { const s = await d.get('sketches', id); if (s && !s.deleted) out.set(id, s); }
+  return out;
+}
+export async function putSketch(s: Sketch): Promise<void> { await (await db()).put('sketches', s); }

@@ -22,3 +22,10 @@ export const IconTrash = () => <I><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /
 export const IconCards = () => <I><rect x="3" y="4" width="8" height="7" rx="1.5" /><rect x="13" y="4" width="8" height="7" rx="1.5" /><rect x="3" y="13" width="8" height="7" rx="1.5" /><rect x="13" y="13" width="8" height="7" rx="1.5" /></I>;
 export const IconTakes = () => <I><path d="M6 4v9a4 4 0 0 0 4 4h8" /><path d="m15 14 3 3-3 3" /><circle cx="6" cy="4" r="1.5" /><path d="M6 8h6a3 3 0 0 1 3 3" /></I>;
 export const IconLock = () => <I><rect x="5" y="10" width="14" height="10" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></I>;
+export const IconDrawer = () => <I><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14 4v16M17 9h1M17 12h1" /></I>;
+export const IconInk = () => <I><path d="M4 19c2-5 3-1 5-4s1-6 3-6 1 7 3 6 2-5 5-6" /></I>;
+export const IconVoice = () => <I><path d="M4 10v4h3l5 4V6L7 10z" /><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" /></I>;
+export const IconMic = () => <I><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M6 11a6 6 0 0 0 12 0M12 17v4" /></I>;
+export const IconClock = () => <I><circle cx="12" cy="13" r="8" /><path d="M12 9v4l3 2M10 2h4" /></I>;
+export const IconRadar = () => <I><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /><path d="M12 12 18 6" /></I>;
+export const IconSeries = () => <I><rect x="3" y="5" width="6" height="14" rx="1.5" /><rect x="10" y="5" width="6" height="14" rx="1.5" /><path d="M19 6v12" /></I>;

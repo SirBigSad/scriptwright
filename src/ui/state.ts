@@ -6,11 +6,16 @@ import type { SceneRow } from '../model/rules';
 import type { PageLayout } from '../pagination/paginate';
 import type { ScriptMeta } from '../store/db';
 import type { Caret } from '../editor/core';
+import type { ScratchNote, Show } from '../features/shows';
+import type { Sketch } from '../spen/ink';
 
 export type Theme = 'linen' | 'sepia' | 'black';
-export type View = 'write' | 'pages' | 'board';
+export type View = 'write' | 'pages' | 'board' | 'series';
+export type RefTab = 'bible' | 'beats' | 'takes' | 'scratch';
+export type SeriesTab = 'episodes' | 'bible' | 'ledger' | 'search';
 export type BoardTab = 'cards' | 'beats' | 'outline' | 'map';
-export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene' | 'beat' | 'templates' | 'takes' | 'merge' | 'production';
+export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene' | 'beat' | 'templates' | 'takes' | 'merge' | 'production'
+  | 'ink' | 'shots' | 'read' | 'dictate' | 'timing' | 'radar' | 'scratch';
 
 export interface Settings {
   theme: Theme;
@@ -38,6 +43,20 @@ export interface AppState {
   /** What the open sheet is about: a scene id, a beat id, a take id. */
   sheetArg: string | null;
   boardTab: BoardTab;
+  /** Series, the scratchpad, and the sketches loaded so far (by id). */
+  shows: Show[];
+  showId: string | null;
+  seriesTab: SeriesTab;
+  scratch: ScratchNote[];
+  sketches: Record<string, Sketch>;
+  /** The reference drawer beside the page. */
+  refOpen: boolean;
+  refTab: RefTab;
+  /** The table read: the block being read aloud, and whether it is going. */
+  reading: string | null;
+  readState: 'off' | 'on' | 'paused';
+  /** The stopwatch: the scene being timed and when it was started (ms), or the seconds held while stopped. */
+  watch: { sceneId: string; startedAt: number | null; held: number } | null;
   drawer: boolean;
   toast: string | null;
   saveState: 'saved' | 'dirty' | 'failed';
@@ -47,7 +66,8 @@ export interface AppState {
 
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
-  caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', drawer: false, toast: null, saveState: 'saved', canUndo: false, canRedo: false,
+  caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
+  reading: null, readState: 'off', watch: null, drawer: false, toast: null, saveState: 'saved', canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

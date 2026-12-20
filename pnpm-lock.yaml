@@ -8,6 +8,12 @@ importers:
 
   .:
     dependencies:
+      '@capacitor-community/speech-recognition':
+        specifier: ^9.0.0
+        version: 9.0.0(@capacitor/core@9.2.0)
+      '@capacitor-community/text-to-speech':
+        specifier: ^9.0.0
+        version: 9.0.0(@capacitor/core@9.2.0)
       '@capacitor/android':
         specifier: ^9.2.0
         version: 9.2.0(@capacitor/core@9.2.0)
@@ -186,6 +192,16 @@ packages:
 
   '@cacheable/utils@2.5.2':
     resolution: {integrity: sha512-tg+/fHidqcD3cDa1n3CzrGjCVL9UzxP4UORvMgNtR1qSa3k95v8qkD3JfigHJwkoyec3ewI4pDlSIvWbs709pQ==}
+
+  '@capacitor-community/speech-recognition@9.0.0':
+    resolution: {integrity: sha512-khdoOkvS+uc+j9KF2trG1uFNBk8zh96Uq4PWxkjc7/uLbX6tncY9PwOnHXsqPvufJcuLzBEknCvFkEfSdQHNzA==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
+
+  '@capacitor-community/text-to-speech@9.0.0':
+    resolution: {integrity: sha512-U7JytWOjtBqSsCsaiuxuKl4nAmYCajwFAax2YqEVYzBp3g5CpmSsOJDHsHnm7YUjOHcsNx7cNrJcZTX9F5D4HQ==}
+    peerDependencies:
+      '@capacitor/core': '>=9.0.0'
 
   '@capacitor/android@9.2.0':
     resolution: {integrity: sha512-vhBUIK8FPp2fMJdCUMoaEKw6Rc775360Jvyn8rUaY8HlB+sEdToPu1WHThWjivF4Xne7MkQigsMoQU+cZD+53w==}
@@ -1772,6 +1788,14 @@ snapshots:
     dependencies:
       hashery: 3.0.6
       keyv: 5.6.0
+
+  '@capacitor-community/speech-recognition@9.0.0(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
+
+  '@capacitor-community/text-to-speech@9.0.0(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
 
   '@capacitor/android@9.2.0(@capacitor/core@9.2.0)':
     dependencies:

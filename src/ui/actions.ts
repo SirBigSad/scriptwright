@@ -140,7 +140,7 @@ export async function removeScript(id: string): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices'>>): void {
   const st = app.getState();
   if (!st.script) return;
   app.setState({ script: { ...st.script, ...change } });
@@ -450,6 +450,9 @@ export function setPagesLocked(on: boolean): void {
 
 
 // ---------- starting up ----------
+/** Filled in by src/ui/tools.ts (the Phase 3 tools), which builds on this file. */
+export const hooks = { stopRead: () => {}, bootTools: async () => {} };
+
 export async function boot(): Promise<void> {
   const saved = await getSetting<Partial<Settings>>('settings', {});
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
@@ -480,10 +483,12 @@ export async function boot(): Promise<void> {
   p.onBack(() => {
     const st = app.getState();
     if (st.sheet) { closeSheet(); return true; }
+    if (st.readState !== 'off') { hooks.stopRead(); return true; }
     if (st.drawer) { setDrawer(false); return true; }
     if (st.settings.view !== 'write') { setView('write'); return true; }
     return false;
   });
+  await hooks.bootTools();
   const opened = await p.launchFile().catch(() => null);
   if (opened) await importFile(opened);
 }

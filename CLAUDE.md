@@ -37,7 +37,10 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 - `src/formats/pdf.ts` — the PDF (pdf-lib, Courier Prime embedded). Fetched only when a PDF is asked for, so the app starts small; keep it out of static imports.
 - `src/planning/` — `structure.ts` (scenes and acts as units: move, add, remove, omit; pure), `templates.ts` (story templates, own words), `Board.tsx` (Cards, Beats, Outline, Map), `PlanSheets.tsx` (scene card, beat, templates, takes, merge, revisions and locks), `useDragSort.ts`.
 - `src/features/` — `diff.ts` (lines and scenes compared, merge by place), `takes.ts`, `production.ts` (locks, revision colours). All pure.
-- `src/spen/`, `src/sync/` — empty until Phases 3 and 4.
+- `src/features/` also: `timing.ts`, `continuity.ts`, `tableread.ts`, `dictation.ts`, `shows.ts` (all pure), `ToolSheets.tsx` (ink, shots, table read, dictate, timing, continuity, scratchpad), `Series.tsx`, `RefDrawer.tsx`.
+- `src/spen/` — `ink.ts` (strokes, pressure, palm rejection, eraser, outlines; pure), `InkCanvas.tsx`.
+- `src/ui/tools.ts` — the actions for all of the above; it builds on `actions.ts` (never the other way round).
+- `src/sync/` — empty until Phase 4.
 - `.github/workflows/build.yml` — check, Android, Windows, one release (main and `v*` tags only). It keeps the old file's name so a build can be started by hand on the branch.
 
 ## Rules that must hold
@@ -57,6 +60,8 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 - A change made away from the page (cards, sheets) goes through `apply()` in `actions.ts` → `editor.setAll`: one step of undo, and every view follows. Scene records (`script.scenes`, keyed by the heading block's id), beats and revisions go through `updateScript`.
 - A scene's heading block id is the scene's name everywhere (cards, beats, takes): switching or merging a take keeps that block and replaces the rest.
 - A line changed while a revision runs is marked in `editBlock` (`setRevision`); new and pasted blocks are marked in `core.ts`.
+- Speaking and listening go through `platform()` (`voices`, `speak`, `stopSpeaking`, `canListen`, `listen`): Web Speech in a browser and on Windows, Capacitor plugins on Android. Never call `speechSynthesis` from a screen.
+- A sketch is strokes (`x, y, pressure` numbers) in the `sketches` store; a script only holds sketch ids (`pins`, `shots[].sketchId`). Series and scratchpad rows are deleted by a gravestone (`deleted: true`) so the delete can sync.
 - `useLineTake` is not a React hook: import it under another name in components.
 
 - The Android shell draws under the system bars: use the `--safe-*` variables. Touch targets at least 44 px. True Black Ink is `#000000`.

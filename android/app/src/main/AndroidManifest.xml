@@ -53,4 +53,6 @@
 
     <!-- Internet is used only when the writer presses Sync, and only to reach api.github.com. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The microphone is used only while Dictate is listening, after the writer taps "Start listening". -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 </manifest>

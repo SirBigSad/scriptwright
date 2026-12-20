@@ -4,7 +4,26 @@ export interface PickedFile { name: string; text: string }
 export type SaveResult = 'saved' | 'shared' | 'cancelled';
 export type Buzz = 'tick' | 'click' | 'confirm' | 'reject';
 
-export interface Platform {
+/** A voice the device can speak with. */
+export interface VoiceInfo { id: string; name: string; lang: string }
+export interface SpeakOptions { voice?: string; pitch: number; rate: number }
+/** Speaking and listening. Each device does these its own way; some cannot listen at all. */
+export interface Speech {
+  voices(): Promise<VoiceInfo[]>;
+  /** Says the text. Ends when it has been said, or at once when stopSpeaking is called. */
+  speak(text: string, options: SpeakOptions): Promise<void>;
+  stopSpeaking(): void;
+  /** Whether this device can turn speech into text for the app. */
+  canListen(): Promise<boolean>;
+  /**
+   * Starts listening. `heard` gets everything said so far, again and again as it grows; `ended`
+   * is called when listening stops by itself. Answers a function that stops it. Throws when the
+   * microphone is not allowed.
+   */
+  listen(heard: (text: string) => void, ended: () => void): Promise<() => void>;
+}
+
+export interface Platform extends Speech {
   kind: 'android' | 'windows' | 'browser';
   /** Lets the writer pick a script file and reads it as text. Null when they back out. */
   openFile(): Promise<PickedFile | null>;

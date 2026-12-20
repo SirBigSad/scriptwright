@@ -1,7 +1,8 @@
 // The side of the app: your scripts, the scenes of the open one, and the way to everything else.
 // A drawer on a phone, always there on a wide screen.
-import { goToBlock, openScript, openSheet, pickAndImport, removeScript } from './actions';
-import { IconExport, IconHelp, IconLock, IconLook, IconOpen, IconPlus, IconTitle, IconTrash } from './icons';
+import { goToBlock, openScript, openSheet, pickAndImport, removeScript, setDrawer, setView } from './actions';
+import { toggleRef } from './tools';
+import { IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
 import { useApp } from './state';
 
 const when = (iso: string): string => {
@@ -37,6 +38,15 @@ export function Panel() {
       <button className="row" onClick={() => openSheet('files')}><IconExport /><span className="grow"><b>Export</b><small>PDF, Final Draft or Fountain</small></span></button>
       <button className="row" onClick={() => openSheet('production')} data-act="production"><IconLock /><span className="grow"><b>Revisions and locks</b><small>Colours, * marks, locked numbers and pages</small></span></button>
       <button className="row" onClick={() => openSheet('look')}><IconLook /><span className="grow"><b>Look</b><small>Paper, focus fade, typewriter</small></span></button>
+
+      <div className="lbl" style={{ marginLeft: 12 }}>Tools</div>
+      <button className="row" onClick={() => openSheet('scratch')} data-act="scratch"><IconNote /><span className="grow"><b>Scratchpad</b><small>Ideas, typed or written by hand</small></span></button>
+      <button className="row" onClick={() => openSheet('read')} data-act="read"><IconVoice /><span className="grow"><b>Table read</b><small>Hear it in different voices</small></span></button>
+      <button className="row" onClick={() => openSheet('dictate')} data-act="dictate"><IconMic /><span className="grow"><b>Dictate</b><small>Speak lines into the script</small></span></button>
+      <button className="row" onClick={() => openSheet('timing')} data-act="timing"><IconClock /><span className="grow"><b>Timing</b><small>Running time and a stopwatch</small></span></button>
+      <button className="row" onClick={() => openSheet('radar')} data-act="radar"><IconRadar /><span className="grow"><b>Continuity</b><small>First appearances, days, callbacks</small></span></button>
+      <button className="row" onClick={() => { setDrawer(false); setView('series'); }} data-act="series"><IconSeries /><span className="grow"><b>Series</b><small>Episodes, bible, search</small></span></button>
+      <button className="row" onClick={toggleRef} data-act="ref-toggle"><IconDrawer /><span className="grow"><b>Reference drawer</b><small>Notes and bible beside the page</small></span></button>
 
       <div className="lbl" style={{ marginLeft: 12 }}>Scripts</div>
       <div data-testid="script-list">

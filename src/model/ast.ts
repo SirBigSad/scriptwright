@@ -68,9 +68,22 @@ export interface SceneMeta {
   /** The beat card this scene belongs to. */
   beatId?: string;
   takes?: SceneTake[];
+  /** The shot list, in order. */
+  shots?: Shot[];
+  /** How long the scene ran on the stopwatch, in seconds. */
+  timed?: number;
   rev: number;
   updatedAt: string;
 }
+
+/** One line of a scene's shot list, with an optional storyboard frame. */
+export interface Shot { id: string; framing: string; movement: string; lens: string; note: string; sketchId?: string }
+
+/** Ink pinned to a line of the script: a margin note drawn by hand. */
+export interface Pin { id: string; blockId: string; sketchId: string; rev: number; updatedAt: string }
+
+/** How a character sounds in a table read. */
+export interface Voice { voice?: string; pitch: number; rate: number }
 
 /** A card on the beat board. */
 export interface Beat {
@@ -126,6 +139,10 @@ export interface Script {
   /** The story template the beats came from, if any. */
   beatTemplate?: string;
   revisions: Revisions;
+  /** Hand-drawn margin notes, each pinned to a block. */
+  pins: Pin[];
+  /** Table-read voices by character name (upper case). "" is the narrator. */
+  voices: Record<string, Voice>;
   fdx?: FdxDocKeep;
   rev: number;
   createdAt: string;
@@ -197,6 +214,6 @@ export function newScript(title = 'Untitled', blocks?: Block[]): Script {
   return {
     v: 2, id: uid(), title, titlePage: emptyTitlePage(title),
     blocks: blocks && blocks.length ? blocks : [makeBlock('scene', '')],
-    scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), rev: 1, createdAt: t, updatedAt: t,
+    scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, rev: 1, createdAt: t, updatedAt: t,
   };
 }

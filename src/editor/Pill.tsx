@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { BlockType } from '../model/ast';
 import { sceneOf, suggest } from '../model/rules';
 import { addNote, dual, editor, openSheet, redo, setElement, undo } from '../ui/actions';
-import { IconDual, IconNote, IconRedo, IconTakes, IconUndo } from '../ui/icons';
+import { IconDual, IconInk, IconNote, IconRedo, IconTakes, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
 import { platform } from '../platform';
 
@@ -55,6 +55,7 @@ export function Pill() {
         <button title="Redo (Ctrl+Y)" aria-label="Redo" disabled={!canRedo} onPointerDown={keep} onClick={redo} data-act="redo"><IconRedo /></button>
         <button title="Add a note" aria-label="Add a note" onPointerDown={keep} onClick={addNote} data-act="note"><IconNote /></button>
         <button title="Takes: other versions of this line or scene" aria-label="Takes" onClick={() => openSheet('takes', scenes[sceneOf(scenes, caret.i)]?.id ?? null)} data-act="takes"><IconTakes /></button>
+        <button title="Ink: a hand-drawn note on this line" aria-label="Ink" onClick={() => { if (cur) openSheet('ink', `pin|${cur.id}`); }} data-act="ink"><IconInk /></button>
       </div>
     </div>
   );

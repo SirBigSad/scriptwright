@@ -1,7 +1,7 @@
 // Repairs any script read from storage, a backup or an older version, so old saves always open.
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
-import type { Beat, Block, BlockType, Revisions, Script, SceneMeta, SceneTake, TitlePage } from './ast';
+import type { Beat, Block, BlockType, Pin, Revisions, Script, SceneMeta, SceneTake, Shot, TitlePage, Voice } from './ast';
 
 type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -95,6 +95,15 @@ export function tidyScript(raw: unknown): Script {
         }
         if (takes.length) sm.takes = takes;
       }
+      if (Array.isArray(m.shots)) {
+        const shots: Shot[] = m.shots.filter(isObj).map((x) => {
+          const sh: Shot = { id: str(x.id) || uid(), framing: str(x.framing), movement: str(x.movement), lens: str(x.lens), note: str(x.note) };
+          if (str(x.sketchId)) sh.sketchId = str(x.sketchId);
+          return sh;
+        });
+        if (shots.length) sm.shots = shots;
+      }
+      if (typeof m.timed === 'number' && m.timed > 0) sm.timed = Math.round(m.timed);
       scenes[id] = sm;
     }
   }
@@ -120,9 +129,21 @@ export function tidyScript(raw: unknown): Script {
     if (active && revisions.sets.some((x) => x.id === active)) revisions.active = active;
     if (str(p.revisions.startedAt)) revisions.startedAt = str(p.revisions.startedAt);
   }
+  const blockIds = new Set(blocks.map((b) => b.id));
+  const pins: Pin[] = [];
+  for (const raw of (Array.isArray(p.pins) ? p.pins : []).filter(isObj)) {
+    if (blockIds.has(str(raw.blockId)) && str(raw.sketchId)) pins.push({ id: str(raw.id) || uid(), blockId: str(raw.blockId), sketchId: str(raw.sketchId), rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
+  }
+  const voices: Record<string, Voice> = {};
+  if (isObj(p.voices)) for (const [name, v] of Object.entries(p.voices)) {
+    if (!isObj(v)) continue;
+    const num = (x: unknown, d: number) => (typeof x === 'number' && x >= 0.5 && x <= 2 ? x : d);
+    voices[name] = { pitch: num(v.pitch, 1), rate: num(v.rate, 1) };
+    if (str(v.voice)) voices[name].voice = str(v.voice);
+  }
   const s: Script = {
     v: 2, id: str(p.id) || uid(), title, titlePage: tp, blocks, scenes,
-    paper: p.paper === 'a4' ? 'a4' : 'letter', beats, revisions,
+    paper: p.paper === 'a4' ? 'a4' : 'letter', beats, revisions, pins, voices,
     rev: typeof p.rev === 'number' && p.rev > 0 ? Math.floor(p.rev) : 1,
     createdAt: str(p.createdAt) || t, updatedAt: str(p.updatedAt) || t,
   };

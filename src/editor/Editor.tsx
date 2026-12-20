@@ -1,10 +1,12 @@
 // The writing view: mounts the editor core on the page and draws what sits beside the text
 // (scene numbers, automatic (CONT'D), page breaks, the dual dialogue columns).
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Block, BlockType } from '../model/ast';
 import type { PageLayout } from '../pagination/paginate';
 import type { SceneRow } from '../model/rules';
-import { editor } from '../ui/actions';
+import { toSvg } from '../spen/ink';
+import { editor, openSheet } from '../ui/actions';
+import { loadSketches } from '../ui/tools';
 import { useApp } from '../ui/state';
 
 const PLACEHOLDER: Partial<Record<BlockType, string>> = {
@@ -38,7 +40,7 @@ function layoutDual(root: HTMLElement): void {
   }
 }
 
-function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout: PageLayout, scenes: SceneRow[], colors: Map<string, string>): void {
+function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout: PageLayout, scenes: SceneRow[], colors: Map<string, string>, pins: Map<string, string>): void {
   const numbers = new Map(scenes.map((s) => [s.id, s.n]));
   const els = root.children;
   const n = Math.min(els.length, blocks.length);
@@ -76,6 +78,12 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     if (!b.revisionSetId || el.getAttribute('data-id') !== b.id) continue;
     html += `<div class="revmark" style="top:${root.offsetTop + el.offsetTop}px;color:${colors.get(b.revisionSetId) ?? 'inherit'}">*</div>`;
   }
+  // Margin ink: a small picture of the hand-drawn note beside its line. Tap it to open the drawing.
+  for (let i = 0; i < n && pins.size; i++) {
+    const svg = pins.get(blocks[i].id), el = els[i] as HTMLElement;
+    if (svg === undefined || el.getAttribute('data-id') !== blocks[i].id) continue;
+    html += `<button class="pinmark" data-pin="${blocks[i].id}" aria-label="Open the margin note" style="top:${root.offsetTop + el.offsetTop}px">${svg}</button>`;
+  }
   if (marks.innerHTML !== html) marks.innerHTML = html;
 }
 
@@ -88,6 +96,24 @@ export function Editor({ hidden }: { hidden: boolean }) {
   const scenes = useApp((s) => s.scenes);
   const caret = useApp((s) => s.caret);
   const revisions = useApp((s) => s.script?.revisions);
+  const pins = useApp((s) => s.script?.pins);
+  const sketches = useApp((s) => s.sketches);
+  const reading = useApp((s) => s.reading);
+  const pinIds = (pins ?? []).map((p) => p.sketchId).join(',');
+  useEffect(() => { void loadSketches(pinIds.split(',')); }, [pinIds]);
+  // Block id → its margin note as a small picture ("" until the drawing has been read from the device).
+  const pinPics = useMemo(() => new Map((pins ?? []).map((p) => {
+    const sk = sketches[p.sketchId];
+    return [p.blockId, sk ? toSvg(sk, 'currentColor') : ''];
+  })), [pins, sketches]);
+  // The table read: mark the line being read and keep it in view.
+  useEffect(() => {
+    const root = rootRef.current!;
+    for (const el of root.querySelectorAll('.b.reading')) el.classList.remove('reading');
+    if (!reading) return;
+    const el = root.querySelector<HTMLElement>(`.b[data-id="${reading}"]`);
+    if (el) { el.classList.add('reading'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  }, [reading, layout]);
   const fade = useApp((s) => s.settings.focusFade);
   const typewriter = useApp((s) => s.settings.typewriter);
 
@@ -125,12 +151,12 @@ export function Editor({ hidden }: { hidden: boolean }) {
   // Marks beside the text, after the page has been laid out.
   useEffect(() => {
     if (hidden || !layout) return;
-    const run = () => decorate(rootRef.current!, marksRef.current!, editor.peek(), layout, scenes, new Map((revisions?.sets ?? []).map((r) => [r.id, r.color])));
+    const run = () => decorate(rootRef.current!, marksRef.current!, editor.peek(), layout, scenes, new Map((revisions?.sets ?? []).map((r) => [r.id, r.color])), pinPics);
     run();
     const ro = new ResizeObserver(run);
     ro.observe(rootRef.current!.parentElement!);
     return () => ro.disconnect();
-  }, [layout, scenes, hidden, revisions]);
+  }, [layout, scenes, hidden, revisions, pinPics]);
 
   // The line being written, for focus fade.
   useEffect(() => {
@@ -142,7 +168,7 @@ export function Editor({ hidden }: { hidden: boolean }) {
   return (
     <div ref={scrollRef} className={`scroll${fade ? ' fade' : ''}`} style={hidden ? { display: 'none' } : undefined} data-testid="write-view">
       <div className="paper">
-        <div ref={marksRef} className="marks" aria-hidden="true" />
+        <div ref={marksRef} className="marks" onClick={(e) => { const id = (e.target as HTMLElement).closest<HTMLElement>('[data-pin]')?.dataset.pin; if (id) openSheet('ink', `pin|${id}`); }} />
         <div ref={rootRef} className="script" role="textbox" aria-multiline="true" aria-label="Script" data-testid="script" />
       </div>
     </div>

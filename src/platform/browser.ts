@@ -1,4 +1,5 @@
 // A plain browser: what `pnpm dev` and the tests use, and the fallback everywhere else.
+import { webSpeech } from './speech';
 import type { PickedFile, Platform } from './types';
 
 export function pickWithInput(): Promise<PickedFile | null> {
@@ -31,6 +32,7 @@ function download(name: string, blob: Blob): 'saved' {
 }
 
 export const browser: Platform = {
+  ...webSpeech,
   kind: 'browser',
   openFile: pickWithInput,
   async saveFile(name, mime, text) { return download(name, new Blob([text], { type: mime })); },
