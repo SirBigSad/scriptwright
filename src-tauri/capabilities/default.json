@@ -1,0 +1,20 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "What the web app may ask the Windows shell to do: show the Open and Save boxes, and read or write the files picked there. Nothing else on the disk is reachable: the fs permissions below carry no folders of their own, so the only paths allowed are the ones the dialog plugin adds when the writer picks a file.",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "dialog:allow-message",
+    "dialog:allow-ask",
+    "dialog:allow-confirm",
+    "fs:allow-read-file",
+    "fs:allow-read-text-file",
+    "fs:allow-write-file",
+    "fs:allow-write-text-file",
+    "fs:allow-exists",
+    "fs:allow-stat"
+  ]
+}

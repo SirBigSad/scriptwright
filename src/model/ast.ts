@@ -1,0 +1,143 @@
+// The script as typed blocks. This is the one source of truth: the page on screen, the PDF and every
+// file format are made from it, and never the other way round.
+
+export type BlockType =
+  | 'scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot'
+  | 'note' | 'section' | 'synopsis' | 'pageBreak';
+
+export const BLOCK_TYPES: readonly BlockType[] = [
+  'scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot', 'note', 'section', 'synopsis', 'pageBreak',
+];
+
+/** A kept earlier wording of one line. */
+export interface Take { id: string; text: string; at: string }
+
+/** What a Final Draft file said about a paragraph that Scriptwright has no field for. */
+export interface FdxKeep {
+  /** Extra attributes of the Paragraph, written back unchanged. */
+  attrs?: Record<string, string>;
+  /** The paragraph exactly as it stood in the file… */
+  raw?: string;
+  /** …valid only while the block still matches this key (type, text, number, dual side). */
+  rawKey?: string;
+}
+
+export interface Block {
+  /** Never reused, never changed. */
+  id: string;
+  type: BlockType;
+  /** Plain text. Emphasis is written the Fountain way: *italic*, **bold**, _underline_. */
+  text: string;
+  /** Both speeches of a dual dialogue carry the same group id; side says which column. */
+  dualGroup?: string;
+  dualSide?: 'L' | 'R';
+  /** A locked scene number, e.g. "12A". Only on scene headings. */
+  sceneNumber?: string;
+  omitted?: boolean;
+  revisionSetId?: string;
+  color?: string;
+  takes?: Take[];
+  fdx?: FdxKeep;
+  /** Counts up on every edit of this block (for sync). */
+  rev: number;
+  /** UTC time of the last edit. */
+  updatedAt: string;
+  /** The device that made the last edit. */
+  deviceId: string;
+}
+
+export interface SceneMeta {
+  synopsis?: string;
+  color?: string;
+  title?: string;
+  rev: number;
+  updatedAt: string;
+}
+
+export interface TitlePage {
+  title: string; credit: string; author: string; source: string; draft: string; contact: string;
+}
+
+export type Paper = 'letter' | 'a4';
+
+/** Parts of a Final Draft file kept so the file can be written back whole. */
+export interface FdxDocKeep {
+  /** Attributes of the <FinalDraft> element. */
+  rootAttrs: Record<string, string>;
+  /** Top-level elements other than Content and TitlePage, as they stood, in order. */
+  before: string[];
+  after: string[];
+  /** The title page as it stood, with the key it is valid for. */
+  titleRaw?: string;
+  titleKey?: string;
+}
+
+export interface Script {
+  v: 2;
+  id: string;
+  title: string;
+  titlePage: TitlePage;
+  blocks: Block[];
+  /** Per scene, keyed by the id of its heading block. */
+  scenes: Record<string, SceneMeta>;
+  paper: Paper;
+  /** Locked page starts: the id of the first block of each page (null where a page began inside a block). */
+  lockedPages?: (string | null)[];
+  fdx?: FdxDocKeep;
+  rev: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ---------- ids, clock and device ----------
+
+let device = 'local';
+let clock: () => string = () => new Date().toISOString();
+
+/** Which device edits are signed with. Set once at start from the settings. */
+export function setDevice(id: string): void { device = id; }
+export function deviceId(): string { return device; }
+/** Tests give a fixed clock. */
+export function setClock(f: (() => string) | null): void { clock = f ?? (() => new Date().toISOString()); }
+export function now(): string { return clock(); }
+
+export function uid(): string {
+  const c = globalThis.crypto;
+  if (c && typeof c.randomUUID === 'function') return c.randomUUID();
+  // Old WebViews: build a version 4 id from random bytes.
+  const b = new Uint8Array(16);
+  if (c && typeof c.getRandomValues === 'function') c.getRandomValues(b);
+  else for (let i = 0; i < 16; i++) b[i] = Math.floor(Math.random() * 256);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0'));
+  return `${h.slice(0, 4).join('')}-${h.slice(4, 6).join('')}-${h.slice(6, 8).join('')}-${h.slice(8, 10).join('')}-${h.slice(10).join('')}`;
+}
+
+export function makeBlock(type: BlockType, text = '', extra: Partial<Block> = {}): Block {
+  return { id: uid(), type, text, rev: 1, updatedAt: now(), deviceId: device, ...extra };
+}
+
+/**
+ * A new block object in place of an old one. Blocks are never changed in place (undo keeps the old
+ * objects), so every edit goes through here: it keeps what the caller does not set, counts the
+ * revision up and signs the edit.
+ */
+export function editBlock(old: Block, change: Partial<Block>): Block {
+  const b: Block = { ...old, ...change, id: old.id, rev: old.rev + 1, updatedAt: now(), deviceId: device };
+  for (const k of Object.keys(b) as (keyof Block)[]) if (b[k] === undefined) delete b[k];
+  return b;
+}
+
+export function emptyTitlePage(title = 'Untitled'): TitlePage {
+  return { title, credit: 'Written by', author: '', source: '', draft: '', contact: '' };
+}
+
+export function newScript(title = 'Untitled', blocks?: Block[]): Script {
+  const t = now();
+  return {
+    v: 2, id: uid(), title, titlePage: emptyTitlePage(title),
+    blocks: blocks && blocks.length ? blocks : [makeBlock('scene', '')],
+    scenes: {}, paper: 'letter', rev: 1, createdAt: t, updatedAt: t,
+  };
+}

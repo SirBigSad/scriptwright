@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The old app's colours: dark ink behind the icon, paper behind the page. -->
+    <color name="ic_launcher_background">#1E1B18</color>
+    <color name="paper">#FAF7F0</color>
+    <color name="terra">#B5654A</color>
+</resources>

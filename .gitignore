@@ -1,4 +1,7 @@
-tests/shots*/
 node_modules/
+dist/
 *.log
-tests/sample.pdf
+tests/shots*/
+src-tauri/target/
+src-tauri/gen/
+.DS_Store

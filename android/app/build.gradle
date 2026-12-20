@@ -1,27 +1,77 @@
-plugins { id 'com.android.application' }
+apply plugin: 'com.android.application'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace 'com.sirbigsad.scriptwright'
-    compileSdk 34
+    namespace = "com.sirbigsad.scriptwright"
+    compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId 'com.sirbigsad.scriptwright'
-        minSdk 26
-        targetSdk 34
-        versionCode((System.getenv('VERSION_CODE') ?: System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer)
-        versionName "1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+        applicationId "com.sirbigsad.scriptwright"
+        minSdkVersion rootProject.ext.minSdkVersion
+        // The number Android compares when updating. It must only ever go up, and must stay above
+        // the old app's (1000 + commits). The workflow sets VERSION_CODE = 20000 + commits.
+        versionCode((System.getenv('VERSION_CODE') ?: '20000') as Integer)
+        versionName "2.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
     }
+    // Signing. With ANDROID_KEYSTORE_PATH set (from GitHub Secrets) that key is used.
+    // Otherwise the key committed as android/release.p12 on purpose: the same one the old app
+    // was signed with, so every build installs over the last. Never replace that file.
     signingConfigs {
         release {
-            storeFile file('../release.p12')
-            storeType 'pkcs12'
-            storePassword 'smalltown'
-            keyAlias 'orbit'
-            keyPassword 'smalltown'
+            def ksPath = System.getenv('ANDROID_KEYSTORE_PATH')
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD')
+            } else {
+                storeFile rootProject.file('release.p12')
+                storeType 'pkcs12'
+                storePassword 'smalltown'
+                keyAlias 'orbit'
+                keyPassword 'smalltown'
+            }
         }
     }
     buildTypes {
-        release { minifyEnabled false; signingConfig signingConfigs.release }
+        release {
+            signingConfig signingConfigs.release
+            // Not shrunk: the old app was not either, and shrinking can break plugins without a phone to test on.
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
     }
-    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
-    lint { checkReleaseBuilds false; abortOnError false }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
 }

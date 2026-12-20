@@ -1,0 +1,107 @@
+# Builds Scriptwright into an Android app (APK).
+# Every push to main checks the code, builds the APK and posts it under "Releases".
+name: Build app
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Check the scripts, page counting and Fountain
+        shell: bash
+        run: |
+          set -o pipefail
+          { for f in src/*.js; do node --check "$f"; done; node tests/core.js; } 2>&1 | tee check.log
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Put the Android project together
+        run: |
+          set -e
+          P=android/app/src/main
+          J=$P/java/com/sirbigsad/scriptwright
+          mkdir -p $J $P/assets $P/res
+          cp -r src/. $P/assets/
+          sed -i "s/__BUILD__/${GITHUB_RUN_NUMBER}/" $P/assets/app.js
+          # The version Android compares when updating: it only ever goes up. Never rewrite main's history.
+          echo "VERSION_CODE=$((1000 + $(git rev-list --count HEAD)))" >> $GITHUB_ENV
+          cp android/java/*.java $J/
+          cp android/AndroidManifest.xml $P/
+          cp -r android/res/. $P/res/
+      - name: Build the APK
+        shell: bash
+        working-directory: android
+        run: gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee ../build.log
+      - name: Name the APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk Scriptwright.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Scriptwright-apk
+          path: Scriptwright.apk
+      - name: Write the release description
+        if: github.ref == 'refs/heads/main'
+        run: |
+          { node src/news.js || echo "## Scriptwright build ${GITHUB_RUN_NUMBER}"; echo; echo "Phone: tap Scriptwright.apk to download it, then open it to install. Updates install over the old version."; } > release-notes.md
+          cat release-notes.md
+      - name: Post it under Releases
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Scriptwright build ${{ github.run_number }}
+          body_path: release-notes.md
+          files: Scriptwright.apk
+      # If the build breaks, keep the end of its log on a side branch so the cause can be read without signing in.
+      - name: Save the build log if it failed
+        if: failure()
+        run: |
+          { echo "Run ${GITHUB_RUN_NUMBER}"; echo "--- checks ---"; tail -c 30000 check.log 2>/dev/null || echo "(the checks did not run)"; echo "--- APK build ---"; tail -c 30000 build.log 2>/dev/null || echo "(the APK step did not run)"; } > /tmp/last-build.log
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout --orphan build-log
+          git rm -rf --cached . > /dev/null
+          cp /tmp/last-build.log last-build.log
+          git add -f last-build.log
+          git commit -m "Build log for run ${GITHUB_RUN_NUMBER}"
+          git push -f origin build-log
+  # The browser test (tests/ui.js) beside the build: typing, Enter and Tab, the ribbon, saving, every sheet, pictures.
+  # A failure here shows as a warning and never stops the APK. Pictures are kept with the run (Scriptwright-screens).
+  screens:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install the browser
+        run: |
+          npm install --no-save --no-package-lock playwright
+          npx playwright install --with-deps chromium
+      - name: Drive the app at two phone sizes
+        shell: bash
+        run: |
+          ok=0
+          node tests/ui.js || ok=1
+          W=360 H=640 SHOTS_DIR=tests/shots-small node tests/ui.js || ok=1
+          W=915 H=412 SHOTS_DIR=tests/shots-wide node tests/ui.js || ok=1
+          if [ $ok -ne 0 ]; then echo "::warning::The browser test found a problem. The APK was still built."; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Scriptwright-screens
+          path: tests/shots*
+          retention-days: 14
