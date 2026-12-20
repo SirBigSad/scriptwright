@@ -28,6 +28,7 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-fs": "^2.8.0",
+    "capacitor-secure-storage-plugin": "0.15.0",
     "idb": "^8.0.4",
     "pdf-lib": "^1.17.1",
     "react": "^19.3.1",

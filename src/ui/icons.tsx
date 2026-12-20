@@ -29,3 +29,4 @@ export const IconMic = () => <I><rect x="9" y="3" width="6" height="11" rx="3" /
 export const IconClock = () => <I><circle cx="12" cy="13" r="8" /><path d="M12 9v4l3 2M10 2h4" /></I>;
 export const IconRadar = () => <I><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="4" /><path d="M12 12 18 6" /></I>;
 export const IconSeries = () => <I><rect x="3" y="5" width="6" height="14" rx="1.5" /><rect x="10" y="5" width="6" height="14" rx="1.5" /><path d="M19 6v12" /></I>;
+export const IconSync = () => <I><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8" /><path d="M20 4v4h-4" /><path d="M20 12a8 8 0 0 1-13.7 5.6L4 16" /><path d="M4 20v-4h4" /></I>;

@@ -7,7 +7,8 @@ edition = "2021"
 rust-version = "1.77.2"
 
 # The Windows shell: one window that shows the same web app as the phone,
-# plus the system's Open and Save boxes. No network server, no extra commands.
+# plus the system's Open and Save boxes and one place for a secret (the sync token, in the
+# Windows Credential Manager). No network server.
 
 [lib]
 name = "scriptwright_lib"
@@ -20,6 +21,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+keyring = { version = "3", features = ["windows-native"] }
 
 [profile.release]
 codegen-units = 1

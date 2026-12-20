@@ -1,11 +1,12 @@
-# Scriptwright 2 — project rules
+# Scriptwright — project rules
 
-The rebuild of Scriptwright as one shared app for Android (APK, Galaxy S26 Ultra, S Pen) and Windows (.exe). Owner: SirBigSad. The plan and its decisions are in `PLAN.md`; where things stand is in `HANDOFF.md`. Read both before starting a phase.
+Scriptwright as one shared app for Android (APK, Galaxy S26 Ultra, S Pen) and Windows (.exe). Owner: SirBigSad. The plan and its decisions are in `PLAN.md`; where things stand is in `HANDOFF.md`. Read both before starting a phase.
 
 ## How the owner works
 
 - They use a phone, not a computer. Explain things in plain words. No jargon without a one-line explanation.
-- `main` still holds the OLD app (plain JavaScript, stages 1 to 6) and releases it on every push. The rebuild lives on the branch `claude/loving-hypatia-ah0lzj` and is merged to `main` only when it does everything the old app does (end of Phase 4). The old code is in `legacy/` for reference; do not edit it.
+- Pushing to `main` is the release: GitHub Actions builds `Scriptwright.apk` and the Windows installer and posts both under Releases. Work on a branch does not reach the phone until it is merged to `main`. Ask before merging.
+- The first Scriptwright (plain JavaScript, stages 1 to 6) is gone from the tree; it is in the git history before the rebuild. What the new app needs to know about its files is in `src/sync/legacy.ts`.
 - After a push, say plainly what was and was not tested. Nothing has been tried on a real phone, S Pen or Windows PC.
 - They like depth. When asked for ideas, give a list they can pick from, then build everything they pick.
 
@@ -13,7 +14,7 @@ The rebuild of Scriptwright as one shared app for Android (APK, Galaxy S26 Ultra
 
 - React + TypeScript + Vite + Tailwind in `src/`, packaged by Capacitor 9 (`android/`) and Tauri v2 (`src-tauri/`).
 - Courier Prime 12 pt, 10 letters and 6 lines to the inch; US Letter (54 lines) by default, A4 (58) kept. Margins 1.5" left, 1" right, top and bottom.
-- Local-first IndexedDB `scriptwright_v1`. No accounts, ads or tracking. Internet only for GitHub sync (Phase 4), only when asked.
+- Local-first IndexedDB `scriptwright_v1`. No accounts, ads or tracking. Internet only for GitHub sync, only when the owner presses Sync (or a sync was left waiting).
 
 ## Checks
 
@@ -40,7 +41,7 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 - `src/features/` also: `timing.ts`, `continuity.ts`, `tableread.ts`, `dictation.ts`, `shows.ts` (all pure), `ToolSheets.tsx` (ink, shots, table read, dictate, timing, continuity, scratchpad), `Series.tsx`, `RefDrawer.tsx`.
 - `src/spen/` — `ink.ts` (strokes, pressure, palm rejection, eraser, outlines; pure), `InkCanvas.tsx`.
 - `src/ui/tools.ts` — the actions for all of the above; it builds on `actions.ts` (never the other way round).
-- `src/sync/` — empty until Phase 4.
+- `src/sync/` — `merge.ts` (the three-way merge, pure), `engine.ts` (one press of Sync), `github.ts` (the git data API, one commit a sync), `backup.ts` (the backup file, AES-GCM), `legacy.ts` (the first Scriptwright's scripts and backups). `src/ui/syncing.ts` holds the actions, `src/ui/SyncSheets.tsx` the screens. `tests/fakehub.mjs` is the stand-in GitHub for the unit tests and the browser test.
 - `.github/workflows/build.yml` — check, Android, Windows, one release (main and `v*` tags only). It keeps the old file's name so a build can be started by hand on the branch.
 
 ## Rules that must hold
@@ -49,13 +50,18 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 2. **Never lose writing.** Saves keep the three versions before the newest. A new field gets its default in `tidyScript`, so old saves keep opening.
 3. **Final Draft is lossless.** Any change to `fdx.ts` needs a passing round-trip test: no lost elements, dual dialogue, locked scene numbers, notes or revision marks, and untouched paragraphs written back exactly.
 4. **Page counting is pure and the same everywhere.** A scene heading never ends a page; a dual pair is measured as one and never split.
-5. **Sync never overwrites silently** (Phase 4): the losing version is kept as a take and in `conflicts/{iso}_{sceneId}`.
+5. **Sync never overwrites silently.** The losing version is kept as a scene take (`from: 'conflict'`) and in the `conflicts` store (`{iso}_{id}`, shown as Kept copies). A delete never beats an edit. Any change to `merge.ts` needs its rule tested in both directions.
 6. **No fake buttons.** Every control does real work. Something not built yet is not shown, or says plainly that it is coming.
-7. **No secrets in the repo.** The one exception is `android/release.p12`, the owner's shared key, committed on purpose so updates install over the old app. Never replace it. Tokens live on the device only.
+7. **No secrets in the repo.** The one exception is `android/release.p12`, the owner's shared key, committed on purpose so updates install over the old app. Never replace it. The sync token lives only in `platform().secret` (Android Keystore, Windows Credential Manager): never in settings, IndexedDB, a backup, the sync repo or a log.
 8. **Keep the help true** (`Help` in `src/ui/Sheets.tsx`). Wording: plain, short, concrete. Never "click".
 9. **Original only.** No Final Draft names in the look, no copied assets, templates or sample text.
 
 ## Gotchas
+
+- Sync compares with the library as it stood after the last sync (`syncState`, with the git ids of the files then). Changing the repo, or a repo with no `manifest.json`, forgets it: then nothing is treated as deleted.
+- After anything changes stored data from outside the editor (sync, backup, put back), call `refreshFromStore()`; it reloads the open script only if it changed.
+- A deleted script leaves a note in the `deletedScripts` setting so the delete can sync; series, notes and sketches use `deleted: true` rows.
+- New ids for things brought in from the first Scriptwright are made from the old ids (`legacy-<id>`), so bringing in twice never doubles.
 
 - A change made away from the page (cards, sheets) goes through `apply()` in `actions.ts` → `editor.setAll`: one step of undo, and every view follows. Scene records (`script.scenes`, keyed by the heading block's id), beats and revisions go through `updateScript`.
 - A scene's heading block id is the scene's name everywhere (cards, beats, takes): switching or merging a take keeps that block and replaces the rest.

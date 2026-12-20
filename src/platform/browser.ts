@@ -6,7 +6,7 @@ export function pickWithInput(): Promise<PickedFile | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.fdx,.fountain,.spmd,.txt,.xml,text/plain,text/xml,application/xml';
+    input.accept = '.fdx,.fountain,.spmd,.txt,.xml,.json,.scriptwright,text/plain,text/xml,application/xml,application/json';
     input.style.display = 'none';
     input.setAttribute('data-file-input', '');
     input.onchange = async () => {
@@ -46,4 +46,18 @@ export const browser: Platform = {
     m.content = background;
   },
   onBack() {},
+  // A plain browser has no safe place of its own: this is for development and the tests only.
+  async secret(name) { try { return localStorage.getItem(`sw2.secret.${name}`); } catch { return null; } },
+  async setSecret(name, value) { try { if (value === null) localStorage.removeItem(`sw2.secret.${name}`); else localStorage.setItem(`sw2.secret.${name}`, value); } catch { /* storage is off */ } },
+  // The first Scriptwright, run in a desktop browser, kept its files in localStorage under "scriptwright.".
+  async legacyFiles() {
+    const out: Record<string, string> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k?.startsWith('scriptwright.')) out[k.slice(13)] = localStorage.getItem(k) ?? '';
+      }
+    } catch { /* storage is off */ }
+    return out;
+  },
 };

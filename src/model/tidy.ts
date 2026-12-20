@@ -147,6 +147,7 @@ export function tidyScript(raw: unknown): Script {
     rev: typeof p.rev === 'number' && p.rev > 0 ? Math.floor(p.rev) : 1,
     createdAt: str(p.createdAt) || t, updatedAt: str(p.updatedAt) || t,
   };
+  if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
   if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? x : null));
   if (isObj(p.fdx) && isObj(p.fdx.rootAttrs)) {

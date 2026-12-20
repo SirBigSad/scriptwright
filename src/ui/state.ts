@@ -15,7 +15,8 @@ export type RefTab = 'bible' | 'beats' | 'takes' | 'scratch';
 export type SeriesTab = 'episodes' | 'bible' | 'ledger' | 'search';
 export type BoardTab = 'cards' | 'beats' | 'outline' | 'map';
 export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene' | 'beat' | 'templates' | 'takes' | 'merge' | 'production'
-  | 'ink' | 'shots' | 'read' | 'dictate' | 'timing' | 'radar' | 'scratch';
+  | 'ink' | 'shots' | 'read' | 'dictate' | 'timing' | 'radar' | 'scratch'
+  | 'sync' | 'kept' | 'unlock';
 
 export interface Settings {
   theme: Theme;
@@ -24,8 +25,16 @@ export interface Settings {
   view: View;
   deviceId: string;
   lastScript: string | null;
+  /** What this device is called in sync labels ("Phone", "PC"). */
+  deviceName: string;
+  /** The private GitHub repo to sync with, as owner/name. The token is not here: it is in the device's secure storage. */
+  syncRepo: string;
+  /** When the last sync finished. */
+  lastSync: string | null;
+  /** The first Scriptwright's scripts have been looked for (it is done once by itself). */
+  legacyDone: boolean;
 }
-export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null };
+export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false };
 
 export interface AppState {
   ready: boolean;
@@ -57,6 +66,14 @@ export interface AppState {
   readState: 'off' | 'on' | 'paused';
   /** The stopwatch: the scene being timed and when it was started (ms), or the seconds held while stopped. */
   watch: { sceneId: string; startedAt: number | null; held: number } | null;
+  /** Sync: whether a token is stored, what it is doing, and the last thing it had to say. */
+  hasToken: boolean;
+  syncing: boolean;
+  syncNote: string | null;
+  /** How many kept copies (versions that lost a merge) there are. */
+  keptCount: number;
+  /** A locked backup waiting for its password. */
+  lockedFile: string | null;
   drawer: boolean;
   toast: string | null;
   saveState: 'saved' | 'dirty' | 'failed';
@@ -67,7 +84,7 @@ export interface AppState {
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
   caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
-  reading: null, readState: 'off', watch: null, drawer: false, toast: null, saveState: 'saved', canUndo: false, canRedo: false,
+  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, drawer: false, toast: null, saveState: 'saved', canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

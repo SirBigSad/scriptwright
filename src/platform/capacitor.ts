@@ -8,6 +8,7 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import { SecureStoragePlugin } from 'capacitor-secure-storage-plugin';
 import type { PickedFile, Platform, VoiceInfo } from './types';
 
 // The phone's voices, as the text-to-speech plugin lists them. It wants a voice by its place in this list.
@@ -115,4 +116,34 @@ export const capacitor: Platform = {
     void StatusBar.setBackgroundColor({ color: background }).catch(() => {});
   },
   onBack(f) { void App.addListener('backButton', () => { if (!f()) void App.minimizeApp(); }); },
+  // Encrypted with a key held in the Android Keystore; it never leaves the phone and is not in backups.
+  async secret(name) { try { return (await SecureStoragePlugin.get({ key: name })).value || null; } catch { return null; } }, // the plugin throws when there is none
+  async setSecret(name, value) {
+    if (value === null) { try { await SecureStoragePlugin.remove({ key: name }); } catch { /* there was none */ } }
+    else await SecureStoragePlugin.set({ key: name, value });
+  },
+  // The first Scriptwright kept each script as files/data/<name>.json in the app's own folder, with
+  // the save before it as <name>.bak. An update keeps that folder. They are only read here.
+  async legacyFiles() {
+    const out: Record<string, string> = {};
+    let names: string[];
+    try { names = (await Filesystem.readdir({ path: 'data', directory: Directory.Data })).files.map((f) => f.name); } catch { return out; }
+    const read = async (file: string): Promise<string | null> => {
+      try {
+        const r = await Filesystem.readFile({ path: `data/${file}`, directory: Directory.Data, encoding: Encoding.UTF8 });
+        const text = typeof r.data === 'string' ? r.data : await r.data.text();
+        JSON.parse(text);
+        return text;
+      } catch { return null; }
+    };
+    for (const file of names) {
+      if (!file.endsWith('.json')) continue;
+      const name = file.slice(0, -5);
+      if (!/^(p-|show-)/.test(name)) continue;
+      // A file cut short by a crash: the save before it is beside it.
+      const text = (await read(file)) ?? (names.includes(`${name}.bak`) ? await read(`${name}.bak`) : null);
+      if (text !== null) out[name] = text;
+    }
+    return out;
+  },
 };

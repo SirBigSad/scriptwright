@@ -6,6 +6,9 @@ import type { Script } from '../model/ast';
 import { tidyScript } from '../model/tidy';
 import type { ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
+import type { SyncState } from '../sync/engine';
+import { stable } from '../sync/merge';
+import type { Kept, Library } from '../sync/merge';
 
 export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number }
 interface VersionRow { key: string; id: string; rev: number; savedAt: string; script: Script }
@@ -20,9 +23,9 @@ interface Schema extends DBSchema {
   snapshots: { key: string; value: { id: string } };
   scratch: { key: string; value: ScratchNote };
   sketches: { key: string; value: Sketch };
-  syncState: { key: string; value: { id: string } };
-  conflicts: { key: string; value: { id: string } };
-  outbox: { key: string; value: { id: string } };
+  syncState: { key: string; value: { id: string; state: SyncState } };
+  conflicts: { key: string; value: Kept };
+  outbox: { key: string; value: { id: string; at: string } };
 }
 
 export const DB_NAME = 'scriptwright_v1';
@@ -94,6 +97,70 @@ export async function deleteScript(id: string): Promise<void> {
   await tx.objectStore('meta').delete(id);
   for (const k of await tx.objectStore('versions').index('byScript').getAllKeys(id)) await tx.objectStore('versions').delete(k);
   await tx.done;
+}
+
+// ---------- sync ----------
+const GONE = 'deletedScripts';
+/** Scripts deleted on purpose (id → when), so a sync deletes them on the other device too instead of bringing them back. */
+export async function markDeleted(id: string, at: string): Promise<void> {
+  await putSetting(GONE, { ...(await getSetting<Record<string, string>>(GONE, {})), [id]: at });
+}
+
+export async function unmarkDeleted(id: string): Promise<void> {
+  const gone = { ...(await getSetting<Record<string, string>>(GONE, {})) };
+  delete gone[id];
+  await putSetting(GONE, gone);
+}
+export async function putKept(k: Kept): Promise<void> { await (await db()).put('conflicts', k); }
+
+/** Everything on this device, as the sync and the backup see it (gravestones included). */
+export async function readLibrary(): Promise<Library> {
+  const d = await db();
+  const [scripts, shows, scratch, sketches] = await Promise.all([d.getAll('scripts'), d.getAll('shows'), d.getAll('scratch'), d.getAll('sketches')]);
+  return { scripts: scripts.map(tidyScript), shows, scratch, sketches, deleted: await getSetting<Record<string, string>>(GONE, {}) };
+}
+
+/**
+ * Makes a merged library this device's own: writes what differs from `before`, removes scripts the
+ * merge removed, and stores the kept copies. A script that changes goes through saveScript, so the
+ * version it replaces stays among the last three.
+ */
+export async function applyLibrary(merged: Library, kept: readonly Kept[], before: Library): Promise<void> {
+  const d = await db();
+  for (const k of kept) await d.put('conflicts', k);
+  const old = new Map(before.scripts.map((s) => [s.id, s]));
+  for (const s of merged.scripts) {
+    const was = old.get(s.id);
+    if (!was || stable(was) !== stable(s)) await saveScript(s);
+    old.delete(s.id);
+  }
+  for (const id of old.keys()) await deleteScript(id);
+  const rows = async <T extends { id: string }>(store: 'shows' | 'scratch' | 'sketches', now: readonly T[], then: readonly T[]) => {
+    const had = new Map(then.map((r) => [r.id, r]));
+    for (const r of now) if (!had.has(r.id) || stable(had.get(r.id)) !== stable(r)) await d.put(store, r as never);
+  };
+  await rows('shows', merged.shows, before.shows);
+  await rows('scratch', merged.scratch, before.scratch);
+  await rows('sketches', merged.sketches, before.sketches);
+  await putSetting(GONE, merged.deleted);
+}
+
+/** Versions that lost a merge, the newest first. */
+export async function listKept(): Promise<Kept[]> {
+  return (await (await db()).getAll('conflicts')).sort((a, b) => (a.id < b.id ? 1 : -1));
+}
+export async function deleteKept(id: string): Promise<void> { await (await db()).delete('conflicts', id); }
+
+export async function getSyncState(): Promise<SyncState | null> { return (await (await db()).get('syncState', 'github'))?.state ?? null; }
+export async function putSyncState(state: SyncState | null): Promise<void> {
+  const d = await db();
+  if (state) await d.put('syncState', { id: 'github', state }); else await d.delete('syncState', 'github');
+}
+/** A sync that could not reach GitHub waits here until the app is next opened with a connection. */
+export async function syncWaiting(): Promise<boolean> { return !!(await (await db()).get('outbox', 'sync')); }
+export async function setSyncWaiting(at: string | null): Promise<void> {
+  const d = await db();
+  if (at) await d.put('outbox', { id: 'sync', at }); else await d.delete('outbox', 'sync');
 }
 
 export async function getSetting<T>(key: string, fallback: T): Promise<T> {

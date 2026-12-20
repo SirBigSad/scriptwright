@@ -144,6 +144,8 @@ export interface Script {
   /** Table-read voices by character name (upper case). "" is the narrator. */
   voices: Record<string, Voice>;
   fdx?: FdxDocKeep;
+  /** When the scenes were last put in another order (for sync). */
+  orderAt?: string;
   rev: number;
   createdAt: string;
   updatedAt: string;

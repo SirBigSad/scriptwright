@@ -2,9 +2,9 @@
 
 A calm, private screenwriting app for your phone and your PC.
 
-**This branch is the rebuild (Scriptwright 2).** The app you can install today is still the one on `main`; the rebuild replaces it when it can do everything the old one does. The plan is in `PLAN.md`, progress in `HANDOFF.md`.
+The same app on both, built from one code base. The plan it was built to is in `PLAN.md`, where things stand in `HANDOFF.md`.
 
-What the rebuild does so far (Phases 1 to 3 of 4):
+What it does:
 
 - Write in proper screenplay format in Courier Prime, with Enter and Tab moving between elements, and names, places and times offered as you type.
 - A pill in the thumb zone to switch elements, dual dialogue side by side, undo and redo.
@@ -18,14 +18,25 @@ What the rebuild does so far (Phases 1 to 3 of 4):
 - Table read in a voice per character, dictation with spoken commands, running time and a stopwatch, a continuity check, shot lists.
 - Series: episodes on a status board, a shared bible, who and where across episodes, one search over all of them. A reference drawer keeps notes and the bible beside the page.
 - Soft Linen, Warm Sepia and True Black Ink; focus fade; typewriter mode.
-- Scripts are saved on the device as you write. No accounts, no ads, no tracking.
+- Sync between phone and PC through a private GitHub repo of your own. If both changed the same scene, the newer one is live and the other is kept as a take: nothing is overwritten without a copy, and a delete never beats an edit.
+- Backup: everything in one file, with a password if you want one.
+- Scripts written with the first Scriptwright are copied in the first time this one starts, and its backup files open too.
+- Scripts are saved on the device as you write. No accounts, no ads, no tracking. Nothing leaves the device unless you set up sync, and then only to your own repo.
 
-## Releases (once merged to `main`)
+## Releases
 
 Each release holds `Scriptwright.apk` for the phone and `Scriptwright-Setup.exe` for Windows.
 
-- **Phone:** tap `Scriptwright.apk`, then open it to install. It installs over the old version.
+- **Phone:** tap `Scriptwright.apk`, then open it to install. It installs over the old version and copies your old scripts in. To be safe, make a backup in the old app first (Export, Back up everything); the new app can open that file.
 - **PC:** run `Scriptwright-Setup.exe`. The first time, Windows shows "Windows protected your PC" because the installer is not paid-for signed: tap **More info**, then **Run anyway**.
+
+## Setting up sync
+
+1. On github.com make a new repository and choose **Private**.
+2. In your GitHub Settings, Developer settings, Fine-grained tokens, generate a token. Repository access: only that repo. Repository permissions: **Contents: Read and write**.
+3. In Scriptwright open the menu, **Sync and backup**, and enter the repo as `yourname/reponame` and the token. Do this once on each device, then press **Sync now**.
+
+The token is kept in the device's secure storage (Android Keystore, Windows Credential Manager). It is never written to a backup or to any repo.
 
 ## Signing
 

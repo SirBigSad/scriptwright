@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fakeHub } from './fakehub.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -43,7 +44,7 @@ const run = async () => {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => { errors.push(String(e)); if (process.env.DEBUG) console.log('PAGEERROR', e); });
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !(m.location()?.url ?? '').includes('api.github.com')) errors.push(m.text()); });
   const shot = (name) => page.screenshot({ path: `${DIR}/${name}.png` });
   const lines = () => page.$$eval('[data-testid=script] > .b', (els) => els.map((e) => `${e.dataset.t}${e.dataset.side ? ':' + e.dataset.side : ''}|${e.textContent}`));
   const status = () => page.textContent('[data-testid=status]');
@@ -632,6 +633,246 @@ const run = async () => {
   await tool('series');
   eq(await page.$$eval('.ep', (e) => e.length), 2, 'the series is still there after reopening');
   await page.click('[data-act=write]');
+
+
+  // ===== Phase 4: sync through a private repo, backup files, old scripts, kept copies =====
+  // GitHub is stood in for by tests/fakehub.mjs: the app's own requests are answered by it.
+  const hub = fakeHub();
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  const wire = (c) => c.route('https://api.github.com/**', (route) => {
+    const q = route.request();
+    if (hub.offline) return route.abort('internetdisconnected');
+    if (q.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    const r = hub.handle(q.method(), q.url(), q.postData() ? JSON.parse(q.postData()) : undefined, q.headers().authorization);
+    return route.fulfill({ status: r.status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(r.json) });
+  });
+  const on = (pg) => {
+    const menuOf = async () => { if (!wide) { await pg.click('[data-act=menu]'); await pg.waitForSelector('[data-testid=drawer]'); } };
+    return {
+      menu: menuOf,
+      sync: async () => { await menuOf(); await pg.click(`${scope} [data-act=sync]`); await pg.waitForSelector('[data-testid=sheet]'); await pg.waitForTimeout(320); },
+      close: async () => { await pg.click('[data-testid=sheet] [aria-label=Close]'); await pg.waitForSelector('[data-testid=sheet]', { state: 'detached' }); },
+      note: () => pg.textContent('[data-testid=sync-note]'),
+      syncNow: async () => { await pg.click('[data-act=sync-now]'); await pg.waitForSelector('[data-testid=syncing]', { state: 'detached' }); await pg.waitForSelector('[data-testid=sync-note]'); },
+      lines: () => pg.$$eval('[data-testid=script] > .b', (els) => els.map((e) => `${e.dataset.t}|${e.textContent}`)),
+      saved: () => pg.waitForFunction(() => /saved/.test(document.querySelector('[data-testid=status]').textContent)),
+      scripts: () => pg.$$eval('[data-testid=script-list] b', (els) => els.map((e) => e.textContent)),
+      open: async (title) => { await menuOf(); await pg.click(`${scope} [data-testid=script-list] button.row:has-text("${title}")`); await pg.waitForFunction((t) => document.querySelector('[data-testid=title]')?.textContent === t, title); },
+    };
+  };
+  await wire(ctx);
+  const A = on(page);
+
+  // ----- the phone: a script to sync -----
+  await A.menu();
+  await page.click(`${scope} [data-act=new]`);
+  await page.fill('[data-testid=new-title]', 'Harbour');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Harbour');
+  await page.click('[data-testid=script] > .b');
+  await page.keyboard.type('INT. HARBOUR - DAY');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('The boat waits.');
+  await A.saved();
+
+  // ----- setting up: a wrong token is said plainly, the right one syncs -----
+  await A.sync();
+  ok(await page.$('[data-testid=sync-setup]') !== null, 'Sync and backup opens on the set-up, with the steps to follow');
+  await shot('32-sync-setup');
+  await page.fill('[data-testid=sync-repo]', 'https://github.com/me/scripts');
+  await page.fill('[data-testid=sync-token]', 'not-the-token');
+  await page.fill('[data-testid=sync-device]', 'Phone');
+  await page.click('[data-act=sync-save]');
+  await A.syncNow();
+  ok((await A.note()).includes('did not accept the token'), 'a token GitHub refuses is said plainly');
+  eq(hub.head, null, 'nothing was written with the wrong token');
+  await page.click('[data-act=sync-edit]');
+  await page.fill('[data-testid=sync-token]', 'good-token');
+  await page.click('[data-act=sync-save]');
+  ok(!(await page.content()).includes('good-token'), 'the token is not shown again once stored');
+  eq(await page.evaluate(async () => { const r = indexedDB.open('scriptwright_v1'); const d = await new Promise((y) => { r.onsuccess = () => y(r.result); }); const all = await new Promise((y) => { const q = d.transaction('settings').objectStore('settings').getAll(); q.onsuccess = () => y(q.result); }); d.close(); return JSON.stringify(all).includes('good-token'); }), false, 'the token is not in the settings that sync and backups carry');
+  await A.syncNow();
+  ok(/^Synced\./.test(await A.note()), 'the first sync fills the empty repo');
+  const repoFiles = Object.keys(hub.files());
+  ok(repoFiles.includes('manifest.json') && repoFiles.filter((f) => f.startsWith('scripts/')).length >= 3, 'every script is in the repo as its own file');
+  eq(hub.history()[0], 'Scriptwright sync from Phone', 'the commit says which device it came from');
+  const commits = hub.history().length;
+  await A.syncNow();
+  ok((await A.note()).includes('already the same'), 'syncing again with nothing new says so');
+  eq(hub.history().length, commits, '…and commits nothing');
+  await shot('33-synced');
+  await A.close();
+
+  // ----- the PC: a second device. It also holds a script from the old Scriptwright. -----
+  const oldScript = { v: 1, id: 'abc', title: 'Night Bus', made: 1750000000000, saved: 1760000000000, tp: { title: 'NIGHT BUS', credit: 'Written by', author: '', source: '', draft: '', contact: '' },
+    blocks: [{ id: 'b1', t: 'scene', x: 'INT. BUS - NIGHT', n: '1' }, { id: 'b2', t: 'action', x: 'Rain on the glass.' }, { id: 'b3', t: 'character', x: 'MAYA' }, { id: 'b4', t: 'dialogue', x: 'Last stop.' }, { id: 'b5', t: 'character', x: 'JON', d: 1 }, { id: 'b6', t: 'dialogue', x: 'Not yet.' }],
+    chars: { MAYA: { role: 'Driver' } }, pins: [], scratch: [{ id: 'j1', x: 'What if the bus never stops?', at: 1755000000000 }], show: null, sm: {}, plots: [], beats: [{ id: 't1', t: 'Opening', d: 'We meet Maya.', c: 'terra' }] };
+  const ctx2 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  await ctx2.addInitScript((old) => { localStorage.setItem('scriptwright.p-abc', JSON.stringify(old)); localStorage.setItem('scriptwright.index', '[]'); }, oldScript);
+  await wire(ctx2);
+  const pc = await ctx2.newPage();
+  pc.on('pageerror', (e) => { errors.push(`PC: ${e}`); if (process.env.DEBUG) console.log('PAGEERROR', e); });
+  pc.on('console', (m) => { if (m.type() === 'error' && !(m.location()?.url ?? '').includes('api.github.com')) errors.push(`PC: ${m.text()}`); });
+  const B = on(pc);
+  await pc.goto(`http://localhost:${PORT}/`);
+  await pc.waitForSelector('[data-testid=script] > .b');
+  await pc.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Night Bus');
+  ok(true, 'a script the old Scriptwright left on the device is brought in and opened the first time');
+  eq(await pc.$$eval('[data-testid=script] > .b', (els) => els.map((e) => `${e.dataset.t}${e.dataset.side ? ':' + e.dataset.side : ''}|${e.textContent}`)),
+    ['scene|INT. BUS - NIGHT', 'action|Rain on the glass.', 'character:L|MAYA', 'dialogue:L|Last stop.', 'character:R|JON', 'dialogue:R|Not yet.'], 'its lines, elements and dual dialogue are all there');
+  await pc.screenshot({ path: `${DIR}/34-old-script-brought-in.png` });
+  await pc.reload();
+  await pc.waitForSelector('[data-testid=script] > .b');
+  eq((await B.scripts()).filter((t) => t === 'Night Bus').length, 1, 'opening the app again does not bring it in twice');
+  await B.sync();
+  await pc.click('[data-act=legacy]');
+  await pc.waitForFunction(() => /all here already/.test(document.querySelector('[data-testid=toast]')?.textContent ?? ''));
+  ok(true, 'bringing in by hand says the old scripts are already here');
+  await pc.fill('[data-testid=sync-repo]', 'me/scripts');
+  await pc.fill('[data-testid=sync-token]', 'good-token');
+  await pc.fill('[data-testid=sync-device]', 'PC');
+  await pc.click('[data-act=sync-save]');
+  await B.syncNow();
+  await B.close();
+  const pcScripts = await B.scripts();
+  ok(pcScripts.includes('Harbour') && pcScripts.includes('THE LAST BOAT') && pcScripts.includes('Night Bus'), "the second device gets the first one's scripts and keeps its own");
+  await A.sync(); await A.syncNow(); await A.close();
+  ok((await A.scripts()).includes('Night Bus'), 'and the first device gets the script that was only on the second');
+
+  // ----- one side writes: it arrives on the other -----
+  await B.open('Harbour');
+  eq(await B.lines(), ['scene|INT. HARBOUR - DAY', 'action|The boat waits.'], 'the synced script reads the same on the second device');
+  await pc.click('[data-testid=script] > .b:nth-child(2)');
+  await pc.keyboard.press('End');
+  await pc.keyboard.press('Enter');
+  await pc.keyboard.type('A gull lands on the rail.');
+  await B.saved();
+  await B.sync(); await B.syncNow(); await B.close();
+  await A.sync(); await A.syncNow(); await A.close();
+  eq(await A.lines(), ['scene|INT. HARBOUR - DAY', 'action|The boat waits.', 'action|A gull lands on the rail.'], 'a line written on one device shows in the open script on the other after a sync');
+
+  // ----- both write the same scene: the newer is live, the other is kept -----
+  await pc.click('[data-testid=script] > .b:nth-child(2)');
+  await pc.keyboard.press('End');
+  await pc.keyboard.type(' Its engine is cold.');
+  await B.saved();
+  await page.click('[data-testid=script] > .b:nth-child(2)');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Nobody is aboard.');
+  await A.saved();
+  await A.sync(); await A.syncNow(); await A.close();
+  await B.sync(); await B.syncNow();
+  ok((await B.note()).includes('Kept copies'), 'the sync says that both devices had changed the same place');
+  await pc.screenshot({ path: `${DIR}/35-sync-conflict.png` });
+  await pc.click('[data-act=kept]');
+  await pc.waitForSelector('[data-testid=kept-list] .kept');
+  const keptText = await pc.textContent('[data-testid=kept-list]');
+  ok(keptText.includes('Conflict backup — PC') && keptText.includes('Its engine is cold.'), 'the version that was not chosen is under Kept copies, named after its device');
+  await pc.waitForTimeout(320);
+  await pc.screenshot({ path: `${DIR}/36-kept-copies.png` });
+  await B.close();
+  eq((await B.lines())[1], 'action|The boat waits. Nobody is aboard.', 'the newer writing is the live scene');
+  await pc.click('[data-testid=script] > .b:nth-child(2)');
+  await pc.click('[data-act=takes]');
+  await pc.waitForSelector('[data-testid=sheet]');
+  ok((await pc.textContent('[data-testid=sheet]')).includes('Conflict backup — PC'), "the kept version is also among the scene's takes, to compare, switch or merge");
+  await B.close();
+  await A.sync(); await A.syncNow(); await A.close();
+  eq(await A.lines(), await B.lines(), 'after one more sync both devices read the same');
+  const harbour = Object.values(hub.files()).map((t) => { try { return JSON.parse(t); } catch { return null; } }).find((j) => j?.title === 'Harbour');
+  const conflictTakes = Object.values(harbour.scenes).flatMap((m) => m.takes ?? []).filter((t) => t.from === 'conflict');
+  ok(conflictTakes.length === 1 && conflictTakes[0].blocks.some((b) => b.text.includes('Its engine is cold.')), 'the kept version travels with the script as a take, once');
+
+  // ----- putting a kept copy back -----
+  await B.sync();
+  await pc.click('[data-act=kept]');
+  await pc.click('[data-act=kept-back]');
+  await pc.waitForSelector('[data-testid=kept-empty]');
+  await B.close();
+  const backLines = await B.lines();
+  ok(backLines.length === 6 && backLines[4] === 'action|The boat waits. Its engine is cold.', 'Put back adds the kept scene at the end of the script, and the live scene stays');
+
+  // ----- one device deletes a script, the other has not touched it: it goes, with a copy kept -----
+  pc.once('dialog', (d) => d.accept());
+  await B.menu();
+  await pc.click(`${scope} [aria-label="Delete Test Draft"]`);
+  await pc.waitForFunction(() => ![...document.querySelectorAll('[data-testid=script-list] b')].some((e) => e.textContent === 'Test Draft'));
+  if (!wide) { await pc.mouse.click(W - 6, H / 2); await pc.waitForSelector('[data-testid=drawer]', { state: 'detached' }); }
+  await B.sync(); await B.syncNow(); await B.close();
+  ok(!Object.values(hub.files()).some((t) => t.includes('"title":"Test Draft"')), 'a script deleted on one device leaves the repo');
+  await A.sync(); await A.syncNow();
+  await page.click('[data-act=kept]');
+  await page.waitForSelector('[data-testid=kept-list] .kept');
+  ok((await page.textContent('[data-testid=kept-list]')).includes('Deleted on PC: Test Draft'), 'on the other device it goes too, but a whole copy is kept in case it was a slip');
+  await page.click('[data-act=kept-back]');
+  await page.waitForSelector('[data-testid=kept-empty]');
+  await A.close();
+  ok((await A.scripts()).includes('Test Draft'), 'Bring the script back puts it in the list again');
+
+  // ----- no connection: said plainly, and it runs by itself when the app is next opened online -----
+  await page.click('[data-testid=script] > .b:nth-child(2)');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Fog.');
+  await A.saved();
+  hub.offline = true;
+  await A.sync(); await A.syncNow();
+  ok((await A.note()).includes('No connection'), 'with no connection the sync says so and nothing is lost');
+  await A.close();
+  hub.offline = false;
+  const waitingAt = hub.history().length;
+  await page.reload();
+  await page.waitForSelector('[data-testid=script] > .b');
+  for (let i = 0; i < 40 && hub.history().length === waitingAt; i++) await page.waitForTimeout(250);
+  ok(hub.history().length > waitingAt && Object.values(hub.files()).some((t) => t.includes('Nobody is aboard. Fog.')), 'the waiting sync runs by itself when the app is opened with a connection');
+  await page.waitForSelector('[data-testid=syncing]', { state: 'detached' });
+
+  // ----- a backup file with a password, opened on a device that has never synced -----
+  await A.sync();
+  await page.fill('[data-testid=backup-password]', 'open sesame');
+  const [bdl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=backup-save]')]);
+  const bfile = join(tmpdir(), `sw-${Date.now()}.scriptwright-backup.json`);
+  await bdl.saveAs(bfile);
+  ok(/^Scriptwright \d{4}-\d\d-\d\d\.scriptwright-backup\.json$/.test(bdl.suggestedFilename()), 'the backup is one dated file');
+  const btext = readFileSync(bfile, 'utf8');
+  ok(!btext.includes('boat') && !btext.includes('good-token') && JSON.parse(btext).kind === 'locked-backup', 'with a password nothing in it can be read, and the token is not in it');
+  await page.fill('[data-testid=backup-password]', '');
+  const [pdl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=backup-save]')]);
+  const pfile = join(tmpdir(), `sw-plain-${Date.now()}.json`);
+  await pdl.saveAs(pfile);
+  ok(readFileSync(pfile, 'utf8').includes('The boat waits.') && !readFileSync(pfile, 'utf8').includes('good-token'), 'without a password it is plain, and still has no token in it');
+  await A.close();
+  const ctx3 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide });
+  const third = await ctx3.newPage();
+  third.on('pageerror', (e) => errors.push(`third: ${e}`));
+  const C = on(third);
+  await third.goto(`http://localhost:${PORT}/`);
+  await third.waitForSelector('[data-testid=script] > .b');
+  await C.menu();
+  const [bch] = await Promise.all([third.waitForEvent('filechooser'), third.click(`${scope} [data-act=import]`)]);
+  await bch.setFiles(bfile);
+  await third.waitForSelector('[data-testid=unlock-password]');
+  await third.fill('[data-testid=unlock-password]', 'wrong');
+  await third.click('[data-act=unlock]');
+  await third.waitForSelector('[role=alert]');
+  ok((await third.textContent('[role=alert]')).includes('does not open it'), 'a wrong password is refused');
+  await third.screenshot({ path: `${DIR}/37-locked-backup.png` });
+  await third.fill('[data-testid=unlock-password]', 'open sesame');
+  await third.click('[data-act=unlock]');
+  await third.waitForFunction(() => /Backup opened/.test(document.querySelector('[data-testid=toast]')?.textContent ?? ''));
+  const thirdScripts = await C.scripts();
+  ok(thirdScripts.includes('Harbour') && thirdScripts.includes('Night Bus') && thirdScripts.includes('The Lamplighter'), 'the right password opens it and its scripts are added to what was there');
+  await C.open('Harbour');
+  eq((await C.lines())[1], 'action|The boat waits. Nobody is aboard. Fog.', 'a script from the backup reads as it was saved');
+  // An old Scriptwright backup opens the same way.
+  const oldBackup = join(tmpdir(), `sw-old-${Date.now()}.scriptwright`);
+  writeFileSync(oldBackup, JSON.stringify({ scriptwright: 1, made: 1, projects: [{ ...oldScript, id: 'zzz', title: 'Old Backup Script' }], shows: [], snaps: {} }));
+  await C.menu();
+  const [och] = await Promise.all([third.waitForEvent('filechooser'), third.click(`${scope} [data-act=import]`)]);
+  await och.setFiles(oldBackup);
+  await third.waitForFunction(() => /old app/.test(document.querySelector('[data-testid=toast]')?.textContent ?? ''));
+  ok((await C.scripts()).includes('Old Backup Script'), 'a backup made by the old Scriptwright opens too');
+  await ctx3.close();
+  await ctx2.close();
 
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

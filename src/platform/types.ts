@@ -40,4 +40,13 @@ export interface Platform extends Speech {
   bars(background: string, lightBackground: boolean): void;
   /** The phone's Back button. The handler answers true when it used the press. */
   onBack(f: () => boolean): void;
+  /**
+   * A secret kept on this device only (the GitHub sync token): the Android Keystore on the phone,
+   * the Windows Credential Manager on the PC. Null when there is none.
+   */
+  secret(name: string): Promise<string | null>;
+  /** Stores a secret, or forgets it when the value is null. */
+  setSecret(name: string, value: string | null): Promise<void>;
+  /** The files the first Scriptwright left on this device (name → text), read only. Empty when there are none. */
+  legacyFiles(): Promise<Record<string, string>>;
 }

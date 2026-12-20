@@ -72,6 +72,7 @@ export function App() {
   const view = useApp((s) => s.settings.view);
   const drawer = useApp((s) => s.drawer);
   const toast = useApp((s) => s.toast);
+  const syncing = useApp((s) => s.syncing);
   const refOpen = useApp((s) => s.refOpen);
   const readState = useApp((s) => s.readState);
   if (!ready) return null;
@@ -98,6 +99,7 @@ export function App() {
         </>
       )}
       <Sheets />
+      {syncing && <div className="busy" role="status" data-testid="syncing"><div><b>Syncing…</b><span>Reading the repo, merging, and sending what changed.</span></div></div>}
       {toast && <div className="toast" role="status" data-testid="toast">{toast}</div>}
     </div>
   );

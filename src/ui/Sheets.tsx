@@ -9,6 +9,7 @@ import { revisionCounts } from '../features/production';
 import { closeSheet, createScript, exportPdf, exportScript, setPaper, setSettings, setTitlePage } from './actions';
 import { IconClose } from './icons';
 import { useApp } from './state';
+import { SyncSheets } from './SyncSheets';
 import type { Theme } from './state';
 
 export function Sheet({ title, children }: { title: string; children: ReactNode }) {
@@ -157,9 +158,12 @@ function Help() {
           <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats or this scene's takes open beside the page.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
-          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx) and Fountain. Export writes both, and PDF. A Final Draft file keeps everything it came with.</td></tr>
+          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain and backups. Export writes Final Draft, Fountain and PDF. A Final Draft file keeps everything it came with.</td></tr>
+          <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other. If both changed the same scene, the newer one goes into the script and the other is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
+          <tr><td>Backup</td><td>Save a backup makes one file with everything, with a password if you want one. There is no way to reset a forgotten password. Open a backup adds what is in it to what is here. Backups from the old Scriptwright open too.</td></tr>
+          <tr><td>Old scripts</td><td>Scripts written with the first Scriptwright on this phone are copied in the first time this one starts. Bring in scripts from the old app, under Sync and backup, does it again by hand. Its snapshots and plotlines are not carried over; plotline colours become card colours.</td></tr>
         </tbody></table>
-        <p>Your scripts are saved on this device as you write. Nothing is sent anywhere.</p>
+        <p>Your scripts are saved on this device as you write. Nothing is sent anywhere unless you set up sync, and then only to your own private repo when you press Sync.</p>
         <p style={{ fontSize: 12 }}>Scriptwright 2 · build {__BUILD__}</p>
       </div>
     </Sheet>
@@ -173,5 +177,5 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
-  return <><PlanSheets /><ToolSheets /></>;
+  return <><PlanSheets /><ToolSheets /><SyncSheets /></>;
 }

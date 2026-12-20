@@ -2,7 +2,7 @@
 // A drawer on a phone, always there on a wide screen.
 import { goToBlock, openScript, openSheet, pickAndImport, removeScript, setDrawer, setView } from './actions';
 import { toggleRef } from './tools';
-import { IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
+import { IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
 import { useApp } from './state';
 
 const when = (iso: string): string => {
@@ -16,6 +16,7 @@ export function Panel() {
   const scenes = useApp((s) => s.scenes);
   const caret = useApp((s) => s.caret);
   const layout = useApp((s) => s.layout);
+  const kept = useApp((s) => s.keptCount);
   let here = -1;
   scenes.forEach((s, k) => { if (s.i <= caret.i) here = k; });
 
@@ -61,7 +62,8 @@ export function Panel() {
         ))}
       </div>
       <button className="row" onClick={() => openSheet('new')} data-act="new"><IconPlus /><span className="grow"><b>New script</b></span></button>
-      <button className="row" onClick={() => void pickAndImport()} data-act="import"><IconOpen /><span className="grow"><b>Open a file</b><small>Final Draft (.fdx) or Fountain</small></span></button>
+      <button className="row" onClick={() => void pickAndImport()} data-act="import"><IconOpen /><span className="grow"><b>Open a file</b><small>Final Draft (.fdx), Fountain or a backup</small></span></button>
+      <button className="row" onClick={() => openSheet('sync')} data-act="sync"><IconSync /><span className="grow"><b>Sync and backup</b><small>{kept ? `${kept} kept ${kept === 1 ? 'copy' : 'copies'} · ` : ''}Phone and PC, backup files</small></span></button>
       <button className="row" onClick={() => openSheet('help')}><IconHelp /><span className="grow"><b>Help</b></span></button>
     </>
   );

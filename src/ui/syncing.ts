@@ -1,0 +1,276 @@
+// The actions of Phase 4: sync with a private GitHub repo, the backup file, bringing in what the
+// first Scriptwright left on this device, and the kept copies. Builds on actions.ts.
+import { now, uid } from '../model/ast';
+import type { Beat, Pin, SceneMeta, Script } from '../model/ast';
+import type { BibleEntry, ScratchNote } from '../features/shows';
+import { platform } from '../platform';
+import type { Sketch } from '../spen/ink';
+import {
+  applyLibrary, deleteKept, getSyncState, listKept, loadScript, putKept, putScratch, putShow, putSketch, putSyncState, readLibrary,
+  saveScript, setSyncWaiting, syncWaiting, unmarkDeleted,
+} from '../store/db';
+import { isBackup, isLocked, makeBackup, readBackup } from '../sync/backup';
+import { syncOnce } from '../sync/engine';
+import { Hub, HubError, parseRepo } from '../sync/github';
+import { fromLegacyFiles } from '../sync/legacy';
+import { mergeLibrary } from '../sync/merge';
+import type { Kept, Library } from '../sync/merge';
+import { closeSheet, hooks, openScript, openSheet, refreshFromStore, saveNow, setSettings, toast } from './actions';
+import { app } from './state';
+
+const TOKEN = 'github-token';
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---------- GitHub sync ----------
+const PROBLEMS: Record<string, string> = {
+  offline: 'No connection. Your writing is safe here; the sync will run when you next open the app online, or press Sync again.',
+  token: 'GitHub did not accept the token. It may have expired: make a new one and paste it in.',
+  repo: 'The token cannot reach that repo. Check the repo name, and that the token is allowed to read and write its contents.',
+  public: 'That repo is public: anyone could read your scripts. Scriptwright only syncs with a private repo.',
+  moved: 'The other device kept syncing at the same moment. Nothing is lost; press Sync again in a minute.',
+  github: 'GitHub had a problem. Nothing is lost; try again in a little while.',
+};
+
+/** Stores where to sync. The token goes to the device's secure storage and nowhere else; an empty token keeps the one there. */
+export async function saveSyncSetup(repoText: string, token: string, deviceName: string): Promise<boolean> {
+  const name = parseRepo(repoText);
+  if (!name) { app.setState({ syncNote: 'Write the repo as name/repo, for example yourname/my-scripts.' }); return false; }
+  const repo = `${name.owner}/${name.repo}`;
+  // What was remembered of the last sync belongs to the old repo.
+  if (repo !== app.getState().settings.syncRepo) await putSyncState(null);
+  setSettings({ syncRepo: repo, deviceName: deviceName.trim().slice(0, 30) || app.getState().settings.deviceName });
+  if (token.trim()) {
+    try { await platform().setSecret(TOKEN, token.trim()); }
+    catch { app.setState({ syncNote: 'This device could not store the token safely, so it was not kept.' }); return false; }
+  }
+  app.setState({ hasToken: !!(await platform().secret(TOKEN)), syncNote: null });
+  return true;
+}
+
+/** Forgets the token and what was remembered of the last sync. Scripts stay, here and in the repo. */
+export async function forgetSync(): Promise<void> {
+  try { await platform().setSecret(TOKEN, null); } catch { /* there was none */ }
+  await putSyncState(null);
+  await setSyncWaiting(null);
+  setSettings({ syncRepo: '', lastSync: null });
+  app.setState({ hasToken: false, syncNote: 'Sync is off on this device. Your scripts are still here, and still in the repo.' });
+}
+
+export async function syncNow(quiet = false): Promise<void> {
+  const st = app.getState();
+  if (st.syncing) return;
+  const name = parseRepo(st.settings.syncRepo);
+  const token = await platform().secret(TOKEN);
+  if (!name || !token) { app.setState({ syncNote: 'Set the repo and the token first.' }); return; }
+  // Nothing may be written while the libraries are being merged: the screen is covered until it is done.
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  app.setState({ syncing: true, syncNote: null });
+  let note: string;
+  try {
+    await saveNow();
+    const r = await syncOnce({
+      hub: new Hub(name, token, (url, init) => fetch(url, init)), repo: st.settings.syncRepo, device: st.settings.deviceName, now,
+      local: readLibrary, apply: applyLibrary, state: getSyncState, setState: putSyncState,
+    });
+    await setSyncWaiting(null);
+    setSettings({ lastSync: now() });
+    note = !r.pulled && !r.pushed ? 'Everything was already the same on both sides.'
+      : `Synced. ${r.pulled ? `${plural(r.pulled, 'file')} came in` : 'Nothing new came in'}, ${r.pushed ? `${plural(r.pushed, 'file')} went out` : 'nothing needed to go out'}.`;
+    if (r.kept) note += ` Both devices had changed the same thing in ${plural(r.kept, 'place')}: the newer one is live and the other is under Kept copies.`;
+    platform().buzz('confirm');
+  } catch (e) {
+    const problem = e instanceof HubError ? e.problem : '';
+    if (problem === 'offline') await setSyncWaiting(now());
+    if (!problem) console.error(e);
+    note = PROBLEMS[problem] ?? 'The sync stopped on something unexpected. Nothing is lost; try again.';
+    platform().buzz('reject');
+  }
+  // Whatever happened, show what is stored now (a merge may already have been kept here).
+  await refreshFromStore().catch((e) => console.error(e));
+  app.setState({ syncing: false, syncNote: note, keptCount: (await listKept()).length });
+  if (quiet) toast(note.split('. ')[0] + '.');
+}
+
+// ---------- the backup file ----------
+const stamp = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+export async function saveBackup(password: string): Promise<void> {
+  try {
+    await saveNow();
+    const text = await makeBackup(await readLibrary(), app.getState().settings.deviceName, now(), password || undefined);
+    const r = await platform().saveFile(`Scriptwright ${stamp()}.scriptwright-backup.json`, 'application/json', text);
+    if (r !== 'cancelled') toast(password ? 'Backup saved, locked with your password.' : 'Backup saved.');
+  } catch (e) { console.error(e); toast('The backup could not be made.'); }
+}
+
+/** Merges a library from outside into this device's, by the same rules as a sync. */
+async function mergeIn(theirs: Library, from: string): Promise<{ added: number; kept: number }> {
+  await saveNow();
+  const before = await readLibrary();
+  const { library, kept } = mergeLibrary(null, before, theirs, { at: now(), mine: app.getState().settings.deviceName, theirs: from });
+  await applyLibrary(library, kept, before);
+  await refreshFromStore();
+  app.setState({ keptCount: (await listKept()).length });
+  return { added: library.scripts.length - before.scripts.length, kept: kept.length };
+}
+
+/** Opens a backup file's text. Answers 'wrong' for a wrong password, so the sheet can ask again. */
+export async function openBackup(text: string, password?: string): Promise<'done' | 'wrong' | 'bad'> {
+  let r;
+  try { r = await readBackup(text, password); }
+  catch (e) {
+    const why = e instanceof Error ? e.message : '';
+    if (why === 'locked') { app.setState({ lockedFile: text }); openSheet('unlock'); return 'done'; }
+    if (why === 'wrong') return 'wrong';
+    toast('That backup could not be read.');
+    return 'bad';
+  }
+  const n = await mergeIn(r.library, r.device);
+  app.setState({ lockedFile: null });
+  closeSheet();
+  toast(`Backup opened: ${n.added ? `${plural(n.added, 'script')} added` : 'no new scripts'}${n.kept ? `, ${plural(n.kept, 'kept copy', 'kept copies')} where it differed from what is here` : ''}.${r.old ? ' Snapshots from the old app are not carried over.' : ''}`);
+  platform().buzz('confirm');
+  return 'done';
+}
+hooks.backupFile = async (text) => {
+  if (!isBackup(text)) return false;
+  if (isLocked(text)) { app.setState({ lockedFile: text }); openSheet('unlock'); return true; }
+  await openBackup(text);
+  return true;
+};
+
+// ---------- what the first Scriptwright left here ----------
+/**
+ * Copies the first app's scripts, series and notes in. Only what is not here yet is added, so it
+ * can be run again without making doubles; the old files are never changed. Answers how many scripts came in.
+ */
+export async function importLegacy(byHand: boolean): Promise<number> {
+  let found: Library;
+  try { found = fromLegacyFiles(await platform().legacyFiles()); }
+  catch (e) { console.error(e); if (byHand) toast('The old scripts could not be read.'); return 0; }
+  await saveNow();
+  const before = await readLibrary();
+  const have = <T extends { id: string }>(rows: readonly T[]) => new Set(rows.map((r) => r.id));
+  const hs = have(before.scripts), hw = have(before.shows), hn = have(before.scratch);
+  // By itself it never brings back a script that was deleted here; by hand it does.
+  const scripts = found.scripts.filter((s) => !hs.has(s.id) && (byHand || !before.deleted[s.id]));
+  const merged: Library = {
+    scripts: [...before.scripts, ...scripts], shows: [...before.shows, ...found.shows.filter((s) => !hw.has(s.id))],
+    scratch: [...before.scratch, ...found.scratch.filter((n) => !hn.has(n.id))], sketches: before.sketches,
+    deleted: Object.fromEntries(Object.entries(before.deleted).filter(([id]) => !scripts.some((s) => s.id === id))),
+  };
+  if (scripts.length || merged.shows.length > before.shows.length || merged.scratch.length > before.scratch.length) {
+    await applyLibrary(merged, [], before);
+    await refreshFromStore();
+  }
+  if (!app.getState().settings.legacyDone) setSettings({ legacyDone: true });
+  if (scripts.length) {
+    const newest = [...scripts].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
+    if (!byHand) await openScript(newest.id);
+    toast(`${plural(scripts.length, 'script')} brought in from the old Scriptwright.`);
+  } else if (byHand) toast(found.scripts.length ? 'Your old scripts are all here already.' : 'There are no scripts from the old Scriptwright on this device.');
+  return scripts.length;
+}
+
+// ---------- kept copies ----------
+export const loadKept = (): Promise<Kept[]> => listKept();
+
+export async function dropKept(id: string): Promise<void> {
+  await deleteKept(id);
+  app.setState({ keptCount: (await listKept()).length });
+}
+
+/**
+ * Puts a kept copy back. A scene is added at the end of its script (the live scene stays as it
+ * is). Anything else takes the place of the live version, which becomes a kept copy in its turn,
+ * so putting back can itself be taken back.
+ */
+export async function restoreKept(k: Kept): Promise<void> {
+  await saveNow();
+  const at = now();
+  const swap = (value: unknown, text: string): Promise<void> => putKept({ ...k, id: `${at}_${k.thingId}_before`, at, device: app.getState().settings.deviceName, label: `Before putting back: ${k.label}`, text, value, blocks: undefined });
+  const bump = (s: Script, change: Partial<Script>): Script => ({ ...s, ...change, rev: s.rev + 1, updatedAt: at });
+  const script = k.scriptId && k.kind !== 'script' ? await loadScript(k.scriptId) : null;
+  let said = 'Put back.';
+  if (k.kind === 'script') {
+    const s = k.value as Script;
+    await saveScript(bump(s, {}));
+    await unmarkDeleted(s.id);
+    said = `“${s.title}” is back in your scripts.`;
+  } else if (k.kind === 'scene' || k.kind === 'opening') {
+    if (!script || !k.blocks?.length) { toast('The script this belonged to is no longer here.'); return; }
+    const copies = k.blocks.map((b) => { const c = { ...b, id: uid(), rev: 1, updatedAt: at }; delete c.dualGroup; delete c.dualSide; delete c.sceneNumber; return c; });
+    await saveScript(bump(script, { blocks: [...script.blocks, ...copies] }));
+    said = `Added at the end of “${script.title}”.`;
+  } else if (k.kind === 'beat' || k.kind === 'card' || k.kind === 'pin' || k.kind === 'details') {
+    if (!script) { toast('The script this belonged to is no longer here.'); return; }
+    if (k.kind === 'beat') {
+      const b = k.value as Beat, old = script.beats.find((x) => x.id === b.id);
+      const next = { ...b, rev: Math.max(b.rev, old?.rev ?? 0) + 1, updatedAt: at };
+      if (old) await swap(old, `${old.title} ${old.text}`.trim());
+      await saveScript(bump(script, { beats: old ? script.beats.map((x) => (x.id === b.id ? next : x)) : [...script.beats, next] }));
+    } else if (k.kind === 'card') {
+      const old = script.scenes[k.thingId];
+      if (!script.blocks.some((b) => b.id === k.thingId)) { toast('That scene is no longer in the script.'); return; }
+      if (old) { const bare: Partial<SceneMeta> = { ...old }; delete bare.takes; await swap(bare, old.synopsis ?? old.title ?? 'Scene card'); }
+      const meta: SceneMeta = { ...(k.value as Partial<SceneMeta>), rev: (old?.rev ?? 0) + 1, updatedAt: at };
+      if (old?.takes) meta.takes = old.takes;
+      await saveScript(bump(script, { scenes: { ...script.scenes, [k.thingId]: meta } }));
+    } else if (k.kind === 'pin') {
+      const p = k.value as Pin, old = script.pins.find((x) => x.id === p.id);
+      if (!script.blocks.some((b) => b.id === p.blockId)) { toast('The line that note was pinned to is no longer in the script.'); return; }
+      if (old) await swap(old, 'A drawn note');
+      const next = { ...p, rev: Math.max(p.rev, old?.rev ?? 0) + 1, updatedAt: at };
+      await saveScript(bump(script, { pins: old ? script.pins.map((x) => (x.id === p.id ? next : x)) : [...script.pins, next] }));
+    } else {
+      const v = k.value as Record<string, unknown>;
+      const change: Record<string, unknown> = {}, was: Record<string, unknown> = {};
+      for (const f of ['title', 'titlePage', 'paper', 'lockedPages', 'beatTemplate', 'revisions'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
+      if (!Object.keys(change).length) { toast('There is nothing in this one that can be put back.'); return; }
+      await swap(was, Object.keys(was).join(', '));
+      await saveScript(bump(script, change as Partial<Script>));
+    }
+  } else if (k.kind === 'entry' || k.kind === 'show') {
+    const show = (await readLibrary()).shows.find((s) => s.id === k.showId && !s.deleted);
+    if (!show) { toast('The series this belonged to is no longer here.'); return; }
+    if (k.kind === 'show') {
+      await swap(show.title, show.title);
+      await putShow({ ...show, title: String(k.value), rev: show.rev + 1, updatedAt: at });
+    } else {
+      const e = k.value as BibleEntry, old = show.bible.find((x) => x.id === e.id);
+      if (old) await swap(old, old.text);
+      const next = { ...e, rev: Math.max(e.rev, old?.rev ?? 0) + 1, updatedAt: at };
+      await putShow({ ...show, bible: old ? show.bible.map((x) => (x.id === e.id ? next : x)) : [...show.bible, next], rev: show.rev + 1, updatedAt: at });
+    }
+  } else {
+    const lib = await readLibrary();
+    if (k.kind === 'note') {
+      const n = k.value as ScratchNote, old = lib.scratch.find((x) => x.id === n.id);
+      if (old && !old.deleted) await swap(old, old.text || 'A drawn note');
+      const next: ScratchNote = { ...n, rev: Math.max(n.rev, old?.rev ?? 0) + 1, updatedAt: at };
+      delete next.deleted;
+      await putScratch(next);
+    } else {
+      const s = k.value as Sketch, old = lib.sketches.find((x) => x.id === s.id);
+      if (old && !old.deleted) await swap(old, 'A drawing');
+      const next: Sketch = { ...s, rev: Math.max(s.rev, old?.rev ?? 0) + 1, updatedAt: at };
+      delete next.deleted;
+      await putSketch(next);
+    }
+  }
+  await deleteKept(k.id);
+  await refreshFromStore();
+  app.setState({ keptCount: (await listKept()).length });
+  toast(said);
+  platform().buzz('confirm');
+}
+
+// ---------- starting up ----------
+hooks.bootSync = async () => {
+  const st = app.getState();
+  app.setState({ hasToken: !!(await platform().secret(TOKEN).catch(() => null)), keptCount: (await listKept()).length });
+  // Once, by itself: whatever the first Scriptwright left on this device is copied in.
+  if (!st.settings.legacyDone) await importLegacy(false);
+  // A sync that found no connection last time runs now, if there is one.
+  if (app.getState().hasToken && st.settings.syncRepo && navigator.onLine !== false && (await syncWaiting())) void syncNow(true);
+};

@@ -15,7 +15,7 @@ import * as structure from '../planning/structure';
 import { beatsFrom, isEmptyScript, scaffold, template } from '../planning/templates';
 import { platform } from '../platform';
 import type { PickedFile } from '../platform';
-import { deleteScript, getSetting, listScripts, loadScript, putSetting, saveScript } from '../store/db';
+import { deleteScript, getSetting, listScripts, loadScript, markDeleted, putSetting, saveScript } from '../store/db';
 import { sampleScript } from './sample';
 import { DEFAULT_SETTINGS, app } from './state';
 import type { BoardTab, Settings, Sheet, Theme, View } from './state';
@@ -76,6 +76,10 @@ export function saveNow(): Promise<void> {
   const st = app.getState();
   if (!st.script || st.saveState === 'saved') return saving;
   const next: Script = { ...st.script, blocks: editor.getBlocks().slice(), rev: st.script.rev + 1, updatedAt: now() };
+  // Sync follows the side that reordered scenes last: note when the order of the scenes both versions have changed.
+  const was = st.script.blocks.filter((b) => b.type === 'scene').map((b) => b.id), is = next.blocks.filter((b) => b.type === 'scene').map((b) => b.id);
+  const inWas = new Set(was), inIs = new Set(is);
+  if (was.filter((x) => inIs.has(x)).join() !== is.filter((x) => inWas.has(x)).join()) next.orderAt = next.updatedAt;
   app.setState({ script: next, saveState: 'saved' });
   saving = saving.then(() => saveScript(next)).then(
     async () => { app.setState({ list: await listScripts() }); },
@@ -130,6 +134,7 @@ export async function removeScript(id: string): Promise<void> {
     app.setState({ saveState: 'saved' });
   }
   await deleteScript(id);
+  await markDeleted(id, now());
   const list = await listScripts();
   app.setState({ list });
   if (st.script?.id === id) {
@@ -137,6 +142,29 @@ export async function removeScript(id: string): Promise<void> {
     else await createScript('Untitled');
   }
   toast('Script deleted.');
+}
+
+/**
+ * After a sync, a backup or a put-back changed what is stored: show what is stored now. The open
+ * script is put into the editor again only if it changed.
+ */
+export async function refreshFromStore(): Promise<void> {
+  const st = app.getState();
+  const list = await listScripts();
+  app.setState({ list });
+  const fresh = st.script ? await loadScript(st.script.id) : null;
+  if (fresh && st.script) {
+    if (fresh.rev !== st.script.rev || fresh.updatedAt !== st.script.updatedAt) {
+      window.clearTimeout(saveTimer);
+      setRevision(fresh.revisions.active);
+      app.setState({ script: fresh, blocks: fresh.blocks, loadToken: st.loadToken + 1, saveState: 'saved' });
+    }
+  } else {
+    window.clearTimeout(saveTimer);
+    app.setState({ saveState: 'saved' });
+    if (list[0]) await openScript(list[0].id); else await createScript('Untitled');
+  }
+  await hooks.bootTools();
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
@@ -168,6 +196,8 @@ export function scriptFromFile(file: PickedFile): Script {
 }
 
 export async function importFile(file: PickedFile): Promise<void> {
+  // A backup is not one script: it is merged into everything here (src/ui/syncing.ts).
+  if (await hooks.backupFile(file.text)) return;
   try {
     const s = scriptFromFile(file);
     await saveScript(s);
@@ -451,12 +481,13 @@ export function setPagesLocked(on: boolean): void {
 
 // ---------- starting up ----------
 /** Filled in by src/ui/tools.ts (the Phase 3 tools), which builds on this file. */
-export const hooks = { stopRead: () => {}, bootTools: async () => {} };
+export const hooks = { stopRead: () => {}, bootTools: async () => {}, bootSync: async () => {}, backupFile: async (_text: string): Promise<boolean> => false };
 
 export async function boot(): Promise<void> {
   const saved = await getSetting<Partial<Settings>>('settings', {});
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
   if (!settings.deviceId) settings.deviceId = uid();
+  if (!settings.deviceName) settings.deviceName = platform().kind === 'android' ? 'Phone' : platform().kind === 'windows' ? 'PC' : 'Browser';
   setDevice(settings.deviceId);
   app.setState({ settings });
   applyTheme(settings.theme);
@@ -491,4 +522,5 @@ export async function boot(): Promise<void> {
   await hooks.bootTools();
   const opened = await p.launchFile().catch(() => null);
   if (opened) await importFile(opened);
+  await hooks.bootSync();
 }

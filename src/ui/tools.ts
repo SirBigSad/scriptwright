@@ -318,5 +318,8 @@ export function showOfScript(): Show | undefined {
 hooks.stopRead = stopRead;
 hooks.bootTools = async () => {
   const [all, scratch] = await Promise.all([listShows(), listScratch()]);
-  app.setState({ shows: all, scratch, showId: all[0]?.id ?? null });
+  const st = app.getState();
+  // Drawings already on screen are read again too: a sync may have changed them.
+  const drawn = await getSketches(Object.keys(st.sketches));
+  app.setState({ shows: all, scratch, showId: all.some((s) => s.id === st.showId) ? st.showId : all[0]?.id ?? null, sketches: Object.fromEntries(drawn) });
 };
