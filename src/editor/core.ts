@@ -1,0 +1,536 @@
+// The writing page: one editable area with a <div> per block. The browser handles typing inside a
+// block; Enter, Tab, Backspace at an edge, paste, undo and element changes are handled here, and the
+// page is read back into blocks. The blocks are the truth; the page is only how they are shown.
+import { BLOCK_TYPES, editBlock, makeBlock, uid } from '../model/ast';
+import type { Block, BlockType } from '../model/ast';
+import { normalizeDual, toggleDual } from '../model/dual';
+import { EMPTY_ENTER, ENTER, cycle as cycleType, tab as tabRule } from '../model/rules';
+import { parseFountain } from '../formats/fountain';
+
+export type ChangeKind = 'type' | 'enter' | 'join' | 'set' | 'dual' | 'replace' | 'insert' | 'paste' | 'structure' | 'undo' | 'load';
+export interface Caret { i: number; o: number }
+interface State { blocks: Block[]; caret: Caret }
+
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const isSpeechType = (t: BlockType) => t === 'character' || t === 'paren' || t === 'dialogue';
+
+function html(b: Block): string {
+  const dual = b.dualGroup && b.dualSide ? ` data-dg="${b.dualGroup}" data-side="${b.dualSide}"` : '';
+  return `<div class="b" data-t="${b.type}" data-id="${b.id}"${dual}>${b.text ? esc(b.text) : '<br>'}</div>`;
+}
+
+export class EditorCore {
+  private root!: HTMLElement;
+  private blocks: Block[] = [];
+  private undoList: State[] = [];
+  private redoList: State[] = [];
+  private cur: State | null = null;
+  private lastPush = 0;
+  private lastKind: ChangeKind | '' = '';
+  private caretPos: Caret = { i: 0, o: 0 };
+  private afterEnter = false;
+  private syncTimer = 0;
+  private offs: (() => void)[] = [];
+
+  /** Called after every change to the script, and when the caret moves. */
+  onChange: (kind: ChangeKind) => void = () => {};
+  onCaret: (c: Caret) => void = () => {};
+  /** Set by the screen: keeps the caret in sight above the bars. */
+  revealer: (jump?: boolean) => void = () => {};
+
+  // ---------- reading the page back ----------
+  private textOf(el: Node): string {
+    let s = '';
+    const walk = (n: Node) => {
+      for (let c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) s += c.nodeValue;
+        else if (c.nodeName === 'BR') { if (c.nextSibling) s += '\n'; }
+        else if (c.nodeType === 1) { if (c.nodeName === 'DIV' && s && !s.endsWith('\n')) s += '\n'; walk(c); }
+      }
+    };
+    walk(el);
+    return s.replace(/\u00a0/g, ' ').replace(/\u200b/g, '');
+  }
+
+  /** Reads every block from the page, repairing anything the browser added. True when the script changed. */
+  private sync(): boolean {
+    if (!this.root) return false;
+    const byId = new Map(this.blocks.map((b) => [b.id, b]));
+    const seen = new Set<string>();
+    const out: Block[] = [];
+    let changed = false;
+    const sel = this.getCaret();
+    for (let n of Array.from(this.root.childNodes)) {
+      if (n.nodeType === 3) {
+        // Text typed straight into the page, outside any block: wrap it into an action block.
+        if (!n.nodeValue!.trim()) { this.root.removeChild(n); continue; }
+        const d = document.createElement('div');
+        d.className = 'b'; d.setAttribute('data-t', 'action'); d.setAttribute('data-id', uid());
+        this.root.insertBefore(d, n); d.appendChild(n); n = d; changed = true;
+      }
+      if (n.nodeType !== 1 || n.nodeName === 'BR') { this.root.removeChild(n); continue; }
+      const el = n as HTMLElement;
+      if (!el.classList.contains('b')) el.className = 'b';
+      let id = el.getAttribute('data-id');
+      if (!id || seen.has(id)) {
+        id = uid(); el.setAttribute('data-id', id);
+        // A copy the browser made carries the first one's marks: they are not its own.
+        for (const a of Array.from(el.attributes)) if (a.name.startsWith('data-') && !['data-id', 'data-t', 'data-dg', 'data-side'].includes(a.name)) el.removeAttribute(a.name);
+        el.removeAttribute('style');
+      }
+      seen.add(id);
+      let t = el.getAttribute('data-t') as BlockType;
+      if (!BLOCK_TYPES.includes(t)) { t = 'action'; el.setAttribute('data-t', t); }
+      let flat = true;
+      for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeType !== 3 && !(c.nodeName === 'BR' && !c.nextSibling)) { flat = false; break; }
+      const x = this.textOf(el);
+      if (!flat) {
+        // The browser sometimes wraps text in <span>, <font> or <b>: flatten it, keeping the caret.
+        const here = sel && sel.el === el;
+        el.textContent = x;
+        if (!x) el.innerHTML = '<br>';
+        if (here) this.setCaretIn(el, Math.min(sel.o, x.length));
+      } else if (!el.firstChild) el.innerHTML = '<br>';
+      const dg = isSpeechType(t) ? el.getAttribute('data-dg') || undefined : undefined;
+      const side = dg ? ((el.getAttribute('data-side') as 'L' | 'R' | null) ?? undefined) : undefined;
+      const old = byId.get(id);
+      if (old && old.type === t && old.text === x && old.dualGroup === dg && old.dualSide === side) out.push(old);
+      else {
+        out.push(old ? editBlock(old, { type: t, text: x, dualGroup: dg, dualSide: side }) : makeBlock(t, x, dg && side ? { dualGroup: dg, dualSide: side } : {}));
+        changed = true;
+      }
+    }
+    if (out.length !== this.blocks.length) changed = true;
+    if (!out.length) {
+      const b = makeBlock('action', '');
+      this.root.innerHTML = html(b);
+      out.push(b);
+      changed = true;
+    }
+    this.blocks = out;
+    if (changed) this.fixDual();
+    return changed;
+  }
+
+  /** Drops dual marks that no longer make a pair, on the blocks and on the page. */
+  private fixDual(): void {
+    const fixed = normalizeDual(this.blocks);
+    if (fixed === this.blocks) return;
+    fixed.forEach((b, i) => {
+      if (b === this.blocks[i]) return;
+      const el = this.root.children[i] as HTMLElement | undefined;
+      if (el) { el.removeAttribute('data-dg'); el.removeAttribute('data-side'); el.style.cssText = ''; }
+    });
+    this.blocks = fixed;
+  }
+
+  // ---------- the caret ----------
+  private blockEl(node: Node | null): HTMLElement | null {
+    while (node && node !== this.root) {
+      if (node.nodeType === 1 && node.parentNode === this.root) return node as HTMLElement;
+      node = node.parentNode;
+    }
+    return null;
+  }
+  private indexOf(el: Element): number { return Array.prototype.indexOf.call(this.root.children, el); }
+
+  private getCaret(): { el: HTMLElement; i: number; o: number; collapsed: boolean } | null {
+    const s = window.getSelection();
+    if (!s || !s.rangeCount || !this.root) return null;
+    const r = s.getRangeAt(0);
+    let el = this.blockEl(r.startContainer);
+    if (!el) {
+      if (r.startContainer !== this.root) return null;
+      el = this.root.children[Math.min(r.startOffset, this.root.children.length - 1)] as HTMLElement;
+      if (!el) return null;
+      return { el, i: this.indexOf(el), o: 0, collapsed: r.collapsed };
+    }
+    const pre = document.createRange();
+    pre.selectNodeContents(el);
+    pre.setEnd(r.startContainer, r.startOffset);
+    return { el, i: this.indexOf(el), o: pre.toString().length, collapsed: r.collapsed };
+  }
+  private setCaretIn(el: Element, o: number): void {
+    const s = window.getSelection();
+    if (!s) return;
+    const r = document.createRange();
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let left = o;
+    let node: Node | null;
+    while ((node = w.nextNode())) {
+      const len = node.nodeValue!.length;
+      if (left <= len) { r.setStart(node, left); r.collapse(true); s.removeAllRanges(); s.addRange(r); return; }
+      left -= len;
+    }
+    r.selectNodeContents(el); r.collapse(false);
+    s.removeAllRanges(); s.addRange(r);
+  }
+  private setCaret(i: number, o: number): void {
+    const el = this.root.children[i];
+    if (!el) return;
+    this.setCaretIn(el, o);
+    this.caretPos = { i, o };
+  }
+
+  // ---------- undo ----------
+  private state(): State { return { blocks: this.blocks.slice(), caret: { ...this.caretPos } }; }
+  /** Marks a change: the state before it goes on the undo list, joined with the last one while typing continues. */
+  private changed(kind: ChangeKind): void {
+    const now = Date.now();
+    if (this.cur && (kind !== 'type' || this.lastKind !== 'type' || now - this.lastPush > 1200)) {
+      this.undoList.push(this.cur);
+      if (this.undoList.length > 300) this.undoList.shift();
+      this.lastPush = now;
+    }
+    this.lastKind = kind;
+    this.redoList = [];
+    this.cur = this.state();
+    this.onChange(kind);
+  }
+  private restore(st: State): void {
+    this.blocks = st.blocks.slice();
+    this.render();
+    const i = Math.min(st.caret.i, this.blocks.length - 1);
+    this.setCaret(i, Math.min(st.caret.o, this.blocks[i].text.length));
+    this.cur = this.state();
+    this.lastKind = '';
+    this.onChange('undo');
+    this.onCaret(this.caretPos);
+    this.revealer();
+  }
+  undo(): boolean { this.flush(); const st = this.undoList.pop(); if (!st) return false; this.redoList.push(this.state()); this.restore(st); return true; }
+  redo(): boolean { this.flush(); const st = this.redoList.pop(); if (!st) return false; this.undoList.push(this.state()); this.restore(st); return true; }
+  canUndo(): boolean { return this.undoList.length > 0; }
+  canRedo(): boolean { return this.redoList.length > 0; }
+
+  // ---------- drawing ----------
+  private render(): void { this.root.innerHTML = this.blocks.map(html).join(''); }
+  private make(i: number): Element { const t = document.createElement('div'); t.innerHTML = html(this.blocks[i]); return t.firstElementChild!; }
+  private replaceEl(i: number): void { this.root.replaceChild(this.make(i), this.root.children[i]); }
+  private insertEl(i: number): void { this.root.insertBefore(this.make(i), this.root.children[i] ?? null); }
+
+  /** Reads the page now if a read is waiting. */
+  flush(): void {
+    window.clearTimeout(this.syncTimer); this.syncTimer = 0;
+    if (this.sync()) this.changed('type');
+  }
+
+  // ---------- editing ----------
+  private at(): { i: number; o: number } {
+    this.flush();
+    const c = this.getCaret();
+    if (c) this.caretPos = { i: c.i, o: c.o };
+    this.caretPos.i = Math.max(0, Math.min(this.caretPos.i, this.blocks.length - 1));
+    return { ...this.caretPos };
+  }
+  private done(kind: ChangeKind, reveal = false): void {
+    this.changed(kind);
+    this.onCaret(this.caretPos);
+    if (reveal) this.revealer();
+  }
+
+  private enter(): void {
+    const c = this.at();
+    const i = c.i, b = this.blocks[i], x = b.text, o = Math.min(c.o, x.length);
+    if (!x.trim() && EMPTY_ENTER[b.type]) { this.setTypeAt(i, EMPTY_ENTER[b.type]!); return; }
+    const dual = b.dualGroup && b.dualSide ? { dualGroup: b.dualGroup, dualSide: b.dualSide } : {};
+    if (o === 0 && x) {
+      // Enter at the start: an empty block of the same kind above.
+      this.blocks.splice(i, 0, makeBlock(b.type, '', b.type === 'character' ? {} : dual));
+      this.insertEl(i);
+      this.setCaret(i + 1, 0);
+      this.fixDual();
+      this.done('enter');
+      return;
+    }
+    let left = x.slice(0, o).replace(/[ \u00a0]+$/, ''), right = x.slice(o).replace(/^[ \u00a0]+/, '');
+    // Enter just before a parenthetical's closing bracket ends the parenthetical, bracket and all.
+    if (b.type === 'paren' && /^\)?\s*$/.test(right)) { left = x.replace(/\s+$/, ''); right = ''; }
+    const nt = right ? b.type : ENTER[b.type];
+    if (!right && !isSpeechType(nt) && b.dualSide === 'L') {
+      // The left speech of a dual is finished: go on in the right one.
+      const g = b.dualGroup;
+      const k = this.blocks.findIndex((q) => q.dualGroup === g && q.dualSide === 'R');
+      if (k >= 0) { this.setCaret(k, this.blocks[k].text.length); this.onCaret(this.caretPos); this.revealer(); return; }
+    }
+    if (left !== x) { this.blocks[i] = editBlock(b, { text: left }); this.replaceEl(i); }
+    this.blocks.splice(i + 1, 0, makeBlock(nt, right, isSpeechType(nt) ? dual : {}));
+    this.insertEl(i + 1);
+    this.setCaret(i + 1, 0);
+    this.done('enter', true);
+  }
+
+  private join(i: number): boolean {
+    // Joins block i+1 onto block i.
+    if (i < 0 || i >= this.blocks.length - 1) return false;
+    const a = this.blocks[i], b = this.blocks[i + 1], o = a.text.length;
+    this.blocks.splice(i, 2, editBlock(a, { text: a.text + b.text }));
+    this.root.removeChild(this.root.children[i + 1]);
+    this.replaceEl(i);
+    this.setCaret(i, o);
+    this.fixDual();
+    this.done('join');
+    return true;
+  }
+
+  private setTypeAt(i: number, t: BlockType): void {
+    const b = this.blocks[i];
+    if (!b || b.type === t) { this.onCaret(this.caretPos); return; }
+    let x = b.text;
+    if (t === 'paren') { const tx = x.trim(); if (tx && !tx.startsWith('(')) x = `(${tx})`; }
+    else if (b.type === 'paren') x = x.replace(/^\s*\(\s*/, '').replace(/\s*\)\s*$/, '');
+    const keepDual = isSpeechType(t) && b.type !== 'character' && t !== 'character';
+    this.blocks[i] = editBlock(b, {
+      type: t, text: x,
+      dualGroup: keepDual ? b.dualGroup : undefined, dualSide: keepDual ? b.dualSide : undefined,
+      sceneNumber: t === 'scene' ? b.sceneNumber : undefined,
+    });
+    const hadFocus = document.activeElement === this.root;
+    this.replaceEl(i);
+    const o = x !== b.text ? (t === 'paren' && x ? x.length - 1 : x.length) : Math.min(this.caretPos.o, x.length);
+    if (hadFocus) this.setCaret(i, o); else this.caretPos = { i, o };
+    this.fixDual();
+    this.done('set');
+  }
+  setType(t: BlockType): void { const c = this.at(); this.setTypeAt(c.i, t); }
+  cycle(dir: number): void { const c = this.at(); this.setTypeAt(c.i, cycleType(this.blocks[c.i].type, dir)); }
+
+  tab(back: boolean): void {
+    const c = this.at(), b = this.blocks[c.i];
+    const r = tabRule(b.type, !b.text.trim(), back);
+    if ('set' in r) { this.setTypeAt(c.i, r.set); return; }
+    const dual = b.dualGroup && b.dualSide ? { dualGroup: b.dualGroup, dualSide: b.dualSide } : {};
+    this.blocks.splice(c.i + 1, 0, makeBlock(r.add, r.add === 'paren' ? '()' : '', dual));
+    this.insertEl(c.i + 1);
+    this.setCaret(c.i + 1, r.add === 'paren' ? 1 : 0);
+    this.done('enter');
+  }
+
+  /** Dual dialogue on or off for the speech the caret is in. Answers null when the caret is not in a speech. */
+  toggleDual(): boolean | null {
+    const c = this.at();
+    const r = toggleDual(this.blocks, c.i);
+    if (!r) return null;
+    this.blocks = r.blocks;
+    this.render();
+    if (r.caret !== undefined) this.setCaret(r.caret, 0);
+    else this.setCaret(c.i, Math.min(c.o, this.blocks[c.i].text.length));
+    this.done('dual', true);
+    return r.on;
+  }
+
+  /** Replaces the text of the block the caret is in (a picked suggestion). */
+  replace(text: string): void {
+    const c = this.at();
+    this.blocks[c.i] = editBlock(this.blocks[c.i], { text });
+    this.replaceEl(c.i);
+    this.setCaret(c.i, text.length);
+    this.done('replace');
+  }
+
+  /** Replaces the whole script as one step of undo. The caret stays with its block when it still exists. */
+  setAll(list: Block[], kind: ChangeKind = 'structure'): void {
+    this.flush();
+    const keepId = this.blocks[this.caretPos.i]?.id;
+    this.blocks = normalizeDual(list.length ? list.slice() : [makeBlock('scene', '')]);
+    this.render();
+    const i = Math.max(0, this.blocks.findIndex((b) => b.id === keepId));
+    this.caretPos = { i, o: Math.min(this.caretPos.o, this.blocks[i].text.length) };
+    if (document.activeElement === this.root) this.setCaret(i, this.caretPos.o);
+    this.done(kind);
+  }
+
+  /** Puts blocks after the caret's block (or in its place when it is empty). */
+  insert(list: Block[]): void {
+    if (!list.length) return;
+    const c = this.at();
+    let i = c.i;
+    if (!this.blocks[i].text.trim()) { this.blocks.splice(i, 1); i--; }
+    this.blocks.splice(i + 1, 0, ...list);
+    this.blocks = normalizeDual(this.blocks);
+    this.render();
+    const last = i + list.length;
+    this.setCaret(last, this.blocks[last].text.length);
+    this.done('insert', true);
+  }
+
+  private paste(text: string): void {
+    text = text.replace(/\r\n?/g, '\n');
+    if (!/\n/.test(text.trim())) { document.execCommand('insertText', false, text.replace(/\n/g, ' ')); return; }
+    const got = parseFountain(text).blocks;
+    if (!got.length) return;
+    const c = this.at();
+    const b = this.blocks[c.i], o = Math.min(c.o, b.text.length);
+    const left = b.text.slice(0, o), right = b.text.slice(o);
+    const list: Block[] = [];
+    if (left) list.push(editBlock(b, { text: left }));
+    list.push(...got);
+    if (right) list.push(makeBlock(b.type, right));
+    this.blocks.splice(c.i, 1, ...list);
+    this.blocks = normalizeDual(this.blocks);
+    this.render();
+    const end = c.i + list.length - (right ? 2 : 1);
+    this.setCaret(end, this.blocks[end].text.length);
+    this.done('paste', true);
+  }
+
+  // ---------- events ----------
+  private onBeforeInput = (e: InputEvent): void => {
+    const tp = e.inputType;
+    if (tp === 'historyUndo') { e.preventDefault(); this.undo(); return; }
+    if (tp === 'historyRedo') { e.preventDefault(); this.redo(); return; }
+    if (tp === 'insertParagraph' || tp === 'insertLineBreak') {
+      if (e.cancelable) { e.preventDefault(); this.enter(); }
+      else this.afterEnter = true; // the browser splits the block itself: put right in onInput
+      return;
+    }
+    if (/^format/.test(tp)) { e.preventDefault(); return; }
+    if ((tp === 'deleteContentBackward' || tp === 'deleteContentForward') && e.cancelable) {
+      let c = this.getCaret();
+      if (!c || !c.collapsed) return;
+      this.flush();
+      c = this.getCaret();
+      if (!c) return;
+      if (tp === 'deleteContentBackward' && c.o === 0 && c.i > 0) { e.preventDefault(); this.join(c.i - 1); }
+      else if (tp === 'deleteContentForward' && c.o >= this.blocks[c.i].text.length && c.i < this.blocks.length - 1) { e.preventDefault(); this.join(c.i); }
+    }
+  };
+
+  private onInput = (): void => {
+    const n = this.blocks.length;
+    if (this.sync()) {
+      if (this.afterEnter || this.blocks.length === n + 1) {
+        // The browser made a new block on its own (an Enter it would not let us handle): give it the next kind.
+        this.afterEnter = false;
+        const c = this.getCaret();
+        if (c && c.i > 0 && this.blocks.length === n + 1) {
+          const prev = this.blocks[c.i - 1], me = this.blocks[c.i];
+          if (me.type === prev.type && !me.text) {
+            const t = ENTER[prev.type];
+            this.blocks[c.i] = editBlock(me, { type: t, dualGroup: isSpeechType(t) ? me.dualGroup : undefined, dualSide: isSpeechType(t) ? me.dualSide : undefined });
+            c.el.setAttribute('data-t', t);
+            if (!isSpeechType(t)) { c.el.removeAttribute('data-dg'); c.el.removeAttribute('data-side'); }
+            this.fixDual();
+          }
+        }
+        this.changed('enter');
+      } else {
+        this.autoKind();
+        this.changed('type');
+      }
+    }
+    const cc = this.getCaret();
+    if (cc) this.caretPos = { i: cc.i, o: cc.o };
+    this.onCaret(this.caretPos);
+  };
+
+  /** Typing "INT. " at the start of an action block makes it a scene heading. */
+  private autoKind(): void {
+    const c = this.getCaret();
+    if (!c) return;
+    const b = this.blocks[c.i];
+    if (b && b.type === 'action' && b.text.length <= 12 && /^(INT|EXT|EST|I\/E|INT\.?\/EXT)\.\s$/i.test(b.text)) {
+      this.blocks[c.i] = editBlock(b, { type: 'scene' });
+      c.el.setAttribute('data-t', 'scene');
+    }
+  }
+
+  private onKey = (e: KeyboardEvent): void => {
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (e.key === 'Tab') { e.preventDefault(); this.tab(e.shiftKey); return; }
+    if (mod && !e.shiftKey && k === 'z') { e.preventDefault(); this.undo(); return; }
+    if (mod && ((e.shiftKey && k === 'z') || k === 'y')) { e.preventDefault(); this.redo(); return; }
+    if (mod && e.shiftKey && k === 'd') { e.preventDefault(); this.toggleDual(); return; }
+    if (mod && !e.shiftKey && !e.altKey && /^[1-7]$/.test(e.key)) {
+      e.preventDefault();
+      this.setType((['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'] as const)[+e.key - 1]);
+    }
+  };
+
+  private onSelection = (): void => {
+    if (!this.root || document.activeElement !== this.root) return;
+    const c = this.getCaret();
+    if (!c) return;
+    if (c.i !== this.caretPos.i || c.o !== this.caretPos.o) {
+      this.caretPos = { i: c.i, o: c.o };
+      if (this.cur) this.cur.caret = { ...this.caretPos };
+      this.onCaret(this.caretPos);
+    }
+  };
+
+  // ---------- public ----------
+  mount(el: HTMLElement): void {
+    this.root = el;
+    el.setAttribute('contenteditable', 'true');
+    el.setAttribute('spellcheck', 'true');
+    el.setAttribute('autocapitalize', 'sentences');
+    el.setAttribute('translate', 'no');
+    try { document.execCommand('defaultParagraphSeparator', false, 'div'); } catch { /* older engines */ }
+    const on = <K extends keyof HTMLElementEventMap>(type: K, f: (e: HTMLElementEventMap[K]) => void) => {
+      el.addEventListener(type, f);
+      this.offs.push(() => el.removeEventListener(type, f));
+    };
+    on('beforeinput', this.onBeforeInput);
+    on('input', this.onInput);
+    on('keydown', this.onKey);
+    on('paste', (e) => { const t = e.clipboardData?.getData('text/plain'); e.preventDefault(); if (t) this.paste(t); });
+    on('drop', (e) => e.preventDefault());
+    on('copy', (e) => {
+      const s = window.getSelection();
+      if (!s || s.isCollapsed || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', s.toString());
+    });
+    document.addEventListener('selectionchange', this.onSelection);
+    this.offs.push(() => document.removeEventListener('selectionchange', this.onSelection));
+  }
+  unmount(): void { window.clearTimeout(this.syncTimer); for (const f of this.offs) f(); this.offs = []; }
+
+  load(blocks: Block[]): void {
+    this.blocks = blocks.slice();
+    this.undoList = []; this.redoList = []; this.lastKind = '';
+    this.render();
+    this.caretPos = { i: 0, o: 0 };
+    this.cur = this.state();
+    this.onChange('load');
+    this.onCaret(this.caretPos);
+  }
+
+  /** The script as it is now (reads any typing first). */
+  getBlocks(): Block[] { this.flush(); return this.blocks; }
+  peek(): Block[] { return this.blocks; }
+  caret(): Caret { return { ...this.caretPos }; }
+  current(): Block | undefined { return this.blocks[Math.min(this.caretPos.i, this.blocks.length - 1)]; }
+  el(i: number): HTMLElement | null { return (this.root?.children[i] as HTMLElement) ?? null; }
+  rootEl(): HTMLElement { return this.root; }
+  hasFocus(): boolean { return document.activeElement === this.root; }
+
+  /** Puts the caret in block i (at its end unless o is given) and brings it into view. */
+  go(i: number, o?: number): void {
+    this.flush();
+    i = Math.max(0, Math.min(i, this.blocks.length - 1));
+    this.root.focus({ preventScroll: true });
+    this.setCaret(i, o ?? this.blocks[i].text.length);
+    this.onCaret(this.caretPos);
+    this.revealer(true);
+  }
+  focus(): void {
+    this.root.focus({ preventScroll: true });
+    const i = Math.min(this.caretPos.i, this.blocks.length - 1);
+    this.setCaret(i, Math.min(this.caretPos.o, this.blocks[i].text.length));
+    this.onCaret(this.caretPos);
+  }
+
+  /** The caret's place on screen. */
+  caretRect(): DOMRect | null {
+    const s = window.getSelection();
+    if (s && s.rangeCount && this.root && this.root.contains(s.anchorNode)) {
+      const rects = s.getRangeAt(0).getClientRects();
+      if (rects.length) return rects[rects.length - 1];
+      const el = this.blockEl(s.anchorNode);
+      if (el) return el.getBoundingClientRect();
+    }
+    return this.el(this.caretPos.i)?.getBoundingClientRect() ?? null;
+  }
+}

@@ -1,0 +1,21 @@
+// The app's own small line icons.
+import type { ReactNode } from 'react';
+
+const I = ({ children }: { children: ReactNode }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+);
+export const IconMenu = () => <I><path d="M4 7h16M4 12h16M4 17h10" /></I>;
+export const IconUndo = () => <I><path d="M9 7 4 12l5 5" /><path d="M4 12h10a6 6 0 0 1 0 12h-1" transform="translate(0 -5)" /></I>;
+export const IconRedo = () => <I><path d="m15 7 5 5-5 5" /><path d="M20 12H10a6 6 0 0 0 0 12h1" transform="translate(0 -5)" /></I>;
+export const IconPages = () => <I><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /></I>;
+export const IconPen = () => <I><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" /></I>;
+export const IconNote = () => <I><path d="M5 4h14v11l-5 5H5z" /><path d="M14 20v-5h5" /></I>;
+export const IconDual = () => <I><path d="M4 6h6M4 10h6M4 14h4M14 6h6M14 10h6M14 14h4" /></I>;
+export const IconClose = () => <I><path d="M6 6l12 12M18 6 6 18" /></I>;
+export const IconPlus = () => <I><path d="M12 5v14M5 12h14" /></I>;
+export const IconOpen = () => <I><path d="M4 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" /></I>;
+export const IconExport = () => <I><path d="M12 15V4M8 8l4-4 4 4" /><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" /></I>;
+export const IconLook = () => <I><circle cx="12" cy="12" r="4" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" /></I>;
+export const IconTitle = () => <I><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 9h6M10 13h4" /></I>;
+export const IconHelp = () => <I><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7" /><path d="M12 17h.01" /></I>;
+export const IconTrash = () => <I><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" /></I>;

@@ -1,0 +1,265 @@
+// Everything a button can do. Screens call these; these talk to the editor, the storage and the device.
+import { flushSync } from 'react-dom';
+import { EditorCore } from '../editor/core';
+import type { ChangeKind } from '../editor/core';
+import { isFdx, parseFdx, writeFdx } from '../formats/fdx';
+import { parseFountain, writeFountain } from '../formats/fountain';
+import { emptyTitlePage, makeBlock, newScript, now, setDevice, uid } from '../model/ast';
+import type { BlockType, Paper, Script, TitlePage } from '../model/ast';
+import { scenes as findScenes } from '../model/rules';
+import { paginate } from '../pagination/paginate';
+import { platform } from '../platform';
+import type { PickedFile } from '../platform';
+import { deleteScript, getSetting, listScripts, loadScript, putSetting, saveScript } from '../store/db';
+import { sampleScript } from './sample';
+import { DEFAULT_SETTINGS, app } from './state';
+import type { Settings, Sheet, Theme, View } from './state';
+
+export const editor = new EditorCore();
+
+const THEME_BG: Record<Theme, string> = { linen: '#FAF7F0', sepia: '#F4ECD8', black: '#000000' };
+
+// ---------- small things ----------
+let toastTimer = 0;
+export function toast(text: string): void {
+  app.setState({ toast: text });
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => app.setState({ toast: null }), 2600);
+}
+export const openSheet = (sheet: Sheet) => app.setState({ sheet, drawer: false });
+export const closeSheet = () => app.setState({ sheet: null });
+export const setDrawer = (drawer: boolean) => app.setState({ drawer });
+
+function applyTheme(theme: Theme): void {
+  const el = document.documentElement;
+  el.classList.remove('theme-linen', 'theme-sepia', 'theme-black');
+  el.classList.add(`theme-${theme}`);
+  platform().bars(THEME_BG[theme], theme !== 'black');
+}
+
+export function setSettings(change: Partial<Settings>): void {
+  const settings = { ...app.getState().settings, ...change };
+  app.setState({ settings });
+  if (change.theme) applyTheme(settings.theme);
+  void putSetting('settings', settings);
+}
+
+// ---------- the layout, worked out again after changes ----------
+let layoutTimer = 0;
+function relayout(): void {
+  const { script } = app.getState();
+  const blocks = editor.peek();
+  app.setState({
+    blocks,
+    layout: paginate(blocks, { paper: script?.paper, lock: script?.lockedPages }),
+    scenes: findScenes(blocks),
+    canUndo: editor.canUndo(), canRedo: editor.canRedo(),
+  });
+}
+function relayoutSoon(ms = 180): void {
+  window.clearTimeout(layoutTimer);
+  layoutTimer = window.setTimeout(relayout, ms);
+}
+
+// ---------- saving ----------
+let saveTimer = 0;
+let saving: Promise<void> = Promise.resolve();
+
+/** Writes the open script to storage now. Never throws: a failed save shows and is tried again on the next change. */
+export function saveNow(): Promise<void> {
+  window.clearTimeout(saveTimer);
+  const st = app.getState();
+  if (!st.script || st.saveState === 'saved') return saving;
+  const next: Script = { ...st.script, blocks: editor.getBlocks().slice(), rev: st.script.rev + 1, updatedAt: now() };
+  app.setState({ script: next, saveState: 'saved' });
+  saving = saving.then(() => saveScript(next)).then(
+    async () => { app.setState({ list: await listScripts() }); },
+    (e) => { console.error(e); app.setState({ saveState: 'failed' }); toast('Could not save. Your writing is still here; it will try again.'); },
+  );
+  return saving;
+}
+function dirty(): void {
+  app.setState({ saveState: 'dirty' });
+  window.clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => void saveNow(), 700);
+}
+
+editor.onChange = (kind: ChangeKind) => {
+  if (kind === 'load') { relayout(); return; }
+  dirty();
+  // What is being written shows at once; the pages are counted again when typing pauses.
+  app.setState({ blocks: editor.peek(), canUndo: editor.canUndo(), canRedo: editor.canRedo() });
+  if (kind === 'type') relayoutSoon();
+  else { window.clearTimeout(layoutTimer); relayout(); }
+};
+editor.onCaret = (caret) => {
+  const st = app.getState();
+  if (st.caret.i !== caret.i || st.caret.o !== caret.o) app.setState({ caret });
+};
+
+// ---------- scripts ----------
+async function show(script: Script): Promise<void> {
+  await saveNow();
+  app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, caret: { i: 0, o: 0 } });
+  setSettings({ lastScript: script.id });
+}
+
+export async function openScript(id: string): Promise<void> {
+  const s = await loadScript(id);
+  if (!s) { toast('That script could not be opened.'); return; }
+  await show(s);
+}
+
+export async function createScript(title: string): Promise<void> {
+  const s = newScript(title.trim() || 'Untitled');
+  await saveScript(s);
+  await show(s);
+  app.setState({ list: await listScripts() });
+}
+
+export async function removeScript(id: string): Promise<void> {
+  const st = app.getState();
+  if (st.script?.id === id) {
+    window.clearTimeout(saveTimer);
+    app.setState({ saveState: 'saved' });
+  }
+  await deleteScript(id);
+  const list = await listScripts();
+  app.setState({ list });
+  if (st.script?.id === id) {
+    if (list[0]) await openScript(list[0].id);
+    else await createScript('Untitled');
+  }
+  toast('Script deleted.');
+}
+
+/** A change to the script that is not in its blocks: the title page, the paper size. */
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper'>>): void {
+  const st = app.getState();
+  if (!st.script) return;
+  app.setState({ script: { ...st.script, ...change } });
+  dirty();
+  relayout();
+}
+export function setTitlePage(tp: TitlePage): void {
+  updateScript({ titlePage: tp, title: tp.title.trim() || 'Untitled' });
+}
+export const setPaper = (paper: Paper) => updateScript({ paper });
+
+// ---------- files in and out ----------
+const stem = (name: string) => name.replace(/\.[^.]+$/, '').trim();
+
+/** Turns a file's text into a script. Throws with a plain message when it cannot be read. */
+export function scriptFromFile(file: PickedFile): Script {
+  const fallback = stem(file.name) || 'Imported script';
+  if (isFdx(file.text) || /\.fdx$/i.test(file.name)) return parseFdx(file.text, fallback);
+  const doc = parseFountain(file.text);
+  if (!doc.blocks.length) throw new Error('There is no script in that file.');
+  const title = (doc.titlePage.title ?? '').split('\n')[0].replace(/[*_]/g, '').trim() || fallback;
+  const s = newScript(title, doc.blocks);
+  s.titlePage = { ...emptyTitlePage(title), credit: '', ...doc.titlePage, title };
+  return s;
+}
+
+export async function importFile(file: PickedFile): Promise<void> {
+  try {
+    const s = scriptFromFile(file);
+    await saveScript(s);
+    await show(s);
+    app.setState({ list: await listScripts() });
+    toast(`Opened “${s.title}”.`);
+    platform().buzz('confirm');
+  } catch (e) {
+    toast(e instanceof Error ? e.message : 'That file could not be read.');
+    platform().buzz('reject');
+  }
+}
+
+export async function pickAndImport(): Promise<void> {
+  let file: PickedFile | null;
+  try { file = await platform().openFile(); } catch { toast('That file could not be read.'); return; }
+  if (file) await importFile(file);
+}
+
+const safeName = (title: string) => title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Script';
+
+export async function exportScript(kind: 'fdx' | 'fountain'): Promise<void> {
+  await saveNow();
+  const s = app.getState().script;
+  if (!s) return;
+  const current = { ...s, blocks: editor.getBlocks() };
+  try {
+    const r = kind === 'fdx'
+      ? await platform().saveFile(`${safeName(s.title)}.fdx`, 'application/xml', writeFdx(current))
+      : await platform().saveFile(`${safeName(s.title)}.fountain`, 'text/plain', writeFountain(current));
+    if (r === 'saved') toast(kind === 'fdx' ? 'Final Draft file saved.' : 'Fountain file saved.');
+    if (r !== 'cancelled') closeSheet();
+  } catch (e) {
+    console.error(e);
+    toast('The file could not be saved.');
+  }
+}
+
+// ---------- the page ----------
+export function setView(view: View): void {
+  if (view === 'pages') { editor.flush(); relayout(); }
+  flushSync(() => setSettings({ view }));
+  if (view === 'write') editor.focus();
+}
+
+/** From the page view or a list: go and write at this block. */
+export function goToBlock(id: string): void {
+  const i = editor.peek().findIndex((b) => b.id === id);
+  if (i < 0) return;
+  // The writing page must be showing before the caret can go into it.
+  flushSync(() => { if (app.getState().settings.view !== 'write') setSettings({ view: 'write' }); app.setState({ drawer: false }); });
+  editor.go(i);
+}
+
+export function setElement(t: BlockType): void { editor.setType(t); platform().buzz('tick'); }
+export function dual(): void {
+  const r = editor.toggleDual();
+  if (r === null) toast('Put the caret in a speech first.');
+  else { toast(r ? 'Dual dialogue on.' : 'Dual dialogue off.'); platform().buzz('click'); }
+}
+export function addNote(): void { editor.insert([makeBlock('note', '')]); platform().buzz('tick'); }
+export function undo(): void { if (editor.undo()) platform().buzz('tick'); relayout(); }
+export function redo(): void { if (editor.redo()) platform().buzz('tick'); relayout(); }
+
+// ---------- starting up ----------
+export async function boot(): Promise<void> {
+  const saved = await getSetting<Partial<Settings>>('settings', {});
+  const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
+  if (!settings.deviceId) settings.deviceId = uid();
+  setDevice(settings.deviceId);
+  app.setState({ settings });
+  applyTheme(settings.theme);
+  void putSetting('settings', settings);
+
+  let list = await listScripts();
+  let script = settings.lastScript ? await loadScript(settings.lastScript) : null;
+  if (!script && list[0]) script = await loadScript(list[0].id);
+  if (!script) {
+    script = sampleScript();
+    await saveScript(script);
+    list = await listScripts();
+  }
+  app.setState({ list, script, blocks: script.blocks, loadToken: 1, ready: true });
+
+  // Never lose writing: save when the app goes to the background or closes.
+  const leave = () => void saveNow();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
+  window.addEventListener('pagehide', leave);
+
+  const p = platform();
+  p.onOpenFile((f) => void importFile(f));
+  p.onBack(() => {
+    const st = app.getState();
+    if (st.sheet) { closeSheet(); return true; }
+    if (st.drawer) { setDrawer(false); return true; }
+    if (st.settings.view === 'pages') { setView('write'); return true; }
+    return false;
+  });
+  const opened = await p.launchFile().catch(() => null);
+  if (opened) await importFile(opened);
+}

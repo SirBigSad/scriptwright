@@ -1,8 +1,8 @@
-# Scriptwright 2 — the plan (Phase 0, DRAFT, waiting for the owner's yes)
+# Scriptwright 2 — the plan (approved by the owner, 20 Dec 2026)
 
 This is the plan for rebuilding Scriptwright from scratch as one shared app for the phone
 (Android APK) and the PC (Windows .exe), following the owner's "Cross-Platform Master Prompt".
-Nothing is built yet. No code changes until this plan is approved.
+Phase 1 is built; see `HANDOFF.md` for where things stand and for the few places the build differs from this plan.
 
 ## 0. In plain words
 

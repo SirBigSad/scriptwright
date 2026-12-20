@@ -35,6 +35,8 @@ export interface Cell { kind: 'character' | 'paren' | 'dialogue'; text: string; 
 export interface Row {
   kind: Printed | 'blank' | 'more' | 'dual';
   text: string;
+  /** A centred line (written > LIKE THIS <). */
+  center?: boolean;
   /** The block this line belongs to; null for blank lines and (MORE). */
   blockId: string | null;
   /** A dual row: the line in the left column and in the right (either may be missing). */
@@ -96,8 +98,11 @@ export function wrap(text: string, w: number): string[] {
 }
 
 /** The printed text of a block: upper case where the page wants it, brackets round a parenthetical. */
+const CENTERED = /^>\s*([\s\S]*?)\s*<$/;
+
 export function printed(b: Block, cont = false): string {
-  let x = b.text.replace(/\[\[[\s\S]*?\]\]/g, '').replace(/\*{1,3}([^*\n]+?)\*{1,3}/g, '$1').replace(/(^|\s)_([^_\n]+?)_(?=\s|[.,;:!?]|$)/g, '$1$2').replace(/\s+$/, '');
+  let x = b.type === 'action' ? b.text.replace(CENTERED, '$1') : b.text;
+  x = x.replace(/\[\[[\s\S]*?\]\]/g, '').replace(/\*{1,3}([^*\n]+?)\*{1,3}/g, '$1').replace(/(^|\s)_([^_\n]+?)_(?=\s|[.,;:!?]|$)/g, '$1$2').replace(/\s+$/, '');
   if (b.type === 'character') { x = x.replace(/\^\s*$/, '').trimEnd().toUpperCase(); if (cont) x += " (CONT'D)"; }
   else if (UPPER[b.type]) x = x.toUpperCase();
   if (b.type === 'paren') {
@@ -116,7 +121,7 @@ function bestSplit(lines: string[], min: number, max: number): number {
   return max;
 }
 
-interface Part { id: string; type: Printed; lines: string[]; cue?: string }
+interface Part { id: string; type: Printed; lines: string[]; cue?: string; center?: boolean }
 type Unit =
   | { kind: Printed; parts: Part[] }
   | { kind: 'talk'; parts: Part[] }
@@ -170,7 +175,9 @@ function buildUnits(blocks: readonly Block[], cont: Set<string>): Unit[] {
         units.push({ kind: 'dual', parts: [...parts, ...right], cols: [col(parts), col(right)] });
       } else units.push({ kind: 'talk', parts });
     } else {
-      units.push({ kind: b.type as Printed, parts: [{ id: b.id, type: b.type as Printed, lines: linesOf(b) }] });
+      const part: Part = { id: b.id, type: b.type as Printed, lines: linesOf(b) };
+      if (b.type === 'action' && CENTERED.test(b.text)) part.center = true;
+      units.push({ kind: b.type as Printed, parts: [part] });
       i++;
     }
   }
@@ -213,7 +220,7 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>): Core
     }
     for (const p of u.parts) {
       start.set(p.id, pages.length);
-      for (const s of p.lines) put(p.type, s, p.id);
+      for (const s of p.lines) { put(p.type, s, p.id); if (p.center) pg.rows[pg.rows.length - 1].center = true; }
     }
   }
 

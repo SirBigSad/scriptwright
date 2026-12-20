@@ -1,0 +1,49 @@
+// What the screens show. The script's blocks live in the editor while it is open; this store keeps
+// the last blocks the editor reported, the page layout worked out from them, and the settings.
+import { create } from 'zustand';
+import type { Block, Script } from '../model/ast';
+import type { SceneRow } from '../model/rules';
+import type { PageLayout } from '../pagination/paginate';
+import type { ScriptMeta } from '../store/db';
+import type { Caret } from '../editor/core';
+
+export type Theme = 'linen' | 'sepia' | 'black';
+export type View = 'write' | 'pages';
+export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new';
+
+export interface Settings {
+  theme: Theme;
+  focusFade: boolean;
+  typewriter: boolean;
+  view: View;
+  deviceId: string;
+  lastScript: string | null;
+}
+export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null };
+
+export interface AppState {
+  ready: boolean;
+  settings: Settings;
+  /** The open script. Its `blocks` are as of the last save or load; `blocks` below is live. */
+  script: Script | null;
+  /** Counts up each time a script is put into the editor, so the editor knows to load. */
+  loadToken: number;
+  blocks: Block[];
+  layout: PageLayout | null;
+  scenes: SceneRow[];
+  caret: Caret;
+  list: ScriptMeta[];
+  sheet: Sheet;
+  drawer: boolean;
+  toast: string | null;
+  saveState: 'saved' | 'dirty' | 'failed';
+  canUndo: boolean;
+  canRedo: boolean;
+}
+
+export const useApp = create<AppState>(() => ({
+  ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
+  caret: { i: 0, o: 0 }, list: [], sheet: null, drawer: false, toast: null, saveState: 'saved', canUndo: false, canRedo: false,
+}));
+
+export const app = useApp;
