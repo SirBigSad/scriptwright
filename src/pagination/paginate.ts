@@ -2,6 +2,7 @@
 // Pure and deterministic. The page view, the PDF and every page number read this one result.
 //
 // Courier Prime 12 pt: 10 letters to the inch, 6 lines to the inch.
+import { toRuns } from '../formats/emphasis';
 import type { Block, BlockType, Paper } from '../model/ast';
 import { PRINTED, UPPER, contd as findContd, letters } from '../model/rules';
 
@@ -102,7 +103,9 @@ const CENTERED = /^>\s*([\s\S]*?)\s*<$/;
 
 export function printed(b: Block, cont = false): string {
   let x = b.type === 'action' ? b.text.replace(CENTERED, '$1') : b.text;
-  x = x.replace(/\[\[[\s\S]*?\]\]/g, '').replace(/\*{1,3}([^*\n]+?)\*{1,3}/g, '$1').replace(/(^|\s)_([^_\n]+?)_(?=\s|[.,;:!?]|$)/g, '$1$2').replace(/\s+$/, '');
+  x = x.replace(/\[\[[\s\S]*?\]\]/g, '');
+  // The same reading of *emphasis* as everywhere else, so a stray asterisk never eats words.
+  x = toRuns(x).map((r) => r.text).join('').replace(/\s+$/, '');
   if (b.type === 'character') { x = x.replace(/\^\s*$/, '').trimEnd().toUpperCase(); if (cont) x += " (CONT'D)"; }
   else if (UPPER[b.type]) x = x.toUpperCase();
   if (b.type === 'paren') {
@@ -139,11 +142,11 @@ function linesOf(b: Block): string[] {
 
 const isSpeech = (t: BlockType) => t === 'paren' || t === 'dialogue';
 
-function buildUnits(blocks: readonly Block[], cont: Set<string>): Unit[] {
+function buildUnits(blocks: readonly Block[], cont: Set<string>, insideOmitted = false): Unit[] {
   const units: Unit[] = [];
   let i = 0;
   // An omitted scene keeps its number and prints the one word OMITTED; nothing in it is printed.
-  let omitted = false;
+  let omitted = insideOmitted;
   while (i < blocks.length) {
     const b = blocks[i];
     if (b.type === 'scene') {
@@ -200,7 +203,7 @@ function need(u: Unit): number {
 interface Core { pages: { rows: Row[] }[]; start: Map<string, number>; split: Map<string, number> }
 
 /** One run of pages with no locks. */
-function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>): Core {
+function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, insideOmitted = false): Core {
   const pages: { rows: Row[] }[] = [{ rows: [] }];
   let pg = pages[0];
   const start = new Map<string, number>();
@@ -210,7 +213,7 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>): Core
   const gap = (t: Printed) => (pg.rows.length ? SPACE[t] : 0);
   const put = (kind: Row['kind'], text: string, blockId: string | null) => { pg.rows.push({ kind, text, blockId }); };
   const space = (n: number) => { for (let k = 0; k < n; k++) put('blank', '', null); };
-  const units = buildUnits(blocks, cont);
+  const units = buildUnits(blocks, cont, insideOmitted);
 
   function placeWhole(u: Unit): void {
     if (u.kind === 'break') return;
@@ -242,6 +245,14 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>): Core
     const g = gap(first.type);
     const place = (x: Unit) => { prevAt = pg.rows.length; placeWhole(x); prevUnit = x; };
     const done = () => { prevAt = -1; prevUnit = null; };
+    // Over the page. A heading left as the last thing on this page comes along: it never ends a page.
+    const turn = () => {
+      const last = prevUnit as Unit | null;
+      const head = last && (last.kind === 'scene' || last.kind === 'shot') && prevAt > 0 ? last : null;
+      if (head) pg.rows.length = prevAt;
+      newPage();
+      if (head) place(head);
+    };
 
     if (u.kind === 'scene' || u.kind === 'shot') {
       // A heading never ends a page: it keeps at least two lines of what follows.
@@ -253,56 +264,73 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>): Core
       continue;
     }
     if (g + total <= room()) { place(u); continue; }
-    if (!pg.rows.length) { place(u); continue; } // taller than a page: let it run
+    if (!pg.rows.length && u.kind !== 'action' && u.kind !== 'talk') { place(u); continue; } // taller than a page and cannot be split: let it run
 
     if (u.kind === 'action') {
-      const L = first.lines;
-      const avail = room() - g;
-      if (L.length >= 4 && avail >= 2) {
-        const k = bestSplit(L, 2, Math.min(avail, L.length - 2));
-        if (k >= 2 && L.length - k >= 2) {
-          space(g);
-          start.set(first.id, pages.length);
-          for (const s of L.slice(0, k)) put('action', s, first.id);
-          newPage();
-          split.set(first.id, pages.length);
-          for (const s of L.slice(k)) put('action', s, first.id);
-          done();
-          continue;
+      // Split as often as it takes: at least two lines stay and two go over, at a sentence end where there is one.
+      let L = first.lines, began = false;
+      for (let guard = 0; guard < 10_000; guard++) {
+        const gg = began ? 0 : gap(first.type);
+        if (gg + L.length <= room()) { if (began) for (const s of L) put('action', s, first.id); else place(u); break; }
+        const avail = room() - gg;
+        let k = -1;
+        if (L.length >= 4 && avail >= 2) { k = bestSplit(L, 2, Math.min(avail, L.length - 2)); if (k < 2 || L.length - k < 2) k = -1; }
+        if (k < 0) {
+          if (pg.rows.length) { turn(); continue; }
+          k = Math.max(1, Math.min(avail, L.length - 1)); // a fresh page and still no good place: cut where the page ends
         }
+        if (!began) { space(gg); start.set(first.id, pages.length); }
+        for (const s of L.slice(0, k)) put('action', s, first.id);
+        newPage();
+        if (!began) split.set(first.id, pages.length);
+        began = true; L = L.slice(k);
       }
-      newPage(); place(u);
+      if (began) done();
       continue;
     }
 
     if (u.kind === 'talk') {
       // Break inside the speech: the cue and at least two lines stay, (MORE) under them, at least two
-      // lines go over the page under NAME (CONT'D). Only between lines of dialogue.
-      const avail = room() - g - 1; // one line for (MORE)
-      const flat: { p: Part; s: string; li: number }[] = [];
-      for (const p of u.parts) p.lines.forEach((s, li) => flat.push({ p, s, li }));
-      let best = -1;
-      if (avail >= 3) {
-        for (let cut = Math.min(avail, flat.length - 2); cut >= 3; cut--) {
-          const before = flat[cut - 1], after = flat[cut];
-          if (before.p.type !== 'dialogue') continue;
-          if (!(after.p.type === 'paren' && after.li === 0) && after.p.type !== 'dialogue') continue;
-          if (best < 0) best = cut;
-          if (ENDS_SENTENCE.test(before.s)) { best = cut; break; }
+      // lines go over the page under NAME (CONT'D). Only between lines of dialogue. As often as it takes.
+      let rest: { p: Part; s: string; li: number }[] = [];
+      for (const p of u.parts) p.lines.forEach((s, li) => rest.push({ p, s, li }));
+      const cue = first.cue!.replace(/\s*\(CONT'D\)\s*$/i, '') + " (CONT'D)";
+      let began = false;
+      for (let guard = 0; guard < 10_000; guard++) {
+        const gg = began ? 0 : gap(first.type);
+        if (!began && gg + total <= room()) { place(u); break; }
+        if (began && rest.length <= room()) {
+          for (const f of rest) { if (!start.has(f.p.id)) start.set(f.p.id, pages.length); else if (!split.has(f.p.id) && f.li > 0) split.set(f.p.id, pages.length); put(f.p.type, f.s, f.p.id); }
+          break;
         }
+        const avail = room() - gg - 1; // one line for (MORE)
+        const min = began ? 2 : 3;     // the cue counts on the first page; later pages have it already
+        let best = -1;
+        if (avail >= min) {
+          for (let cut = Math.min(avail, rest.length - 2); cut >= min; cut--) {
+            const before = rest[cut - 1], after = rest[cut];
+            if (before.p.type !== 'dialogue') continue;
+            if (!(after.p.type === 'paren' && after.li === 0) && after.p.type !== 'dialogue') continue;
+            if (best < 0) best = cut;
+            if (ENDS_SENTENCE.test(before.s)) { best = cut; break; }
+          }
+        }
+        if (best < 0) {
+          if (!began && pg.rows.length) { turn(); continue; }
+          best = Math.max(1, Math.min(avail, rest.length - 1)); // a full page of it and no good place: cut where the page ends
+        }
+        if (!began) space(gg);
+        for (const f of rest.slice(0, best)) {
+          if (!start.has(f.p.id)) start.set(f.p.id, pages.length);
+          else if (began && !split.has(f.p.id) && f.li > 0) split.set(f.p.id, pages.length);
+          put(f.p.type, f.s, f.p.id);
+        }
+        put('more', '(MORE)', null);
+        newPage();
+        put('character', cue, first.id);
+        began = true; rest = rest.slice(best);
       }
-      if (best < 0) { newPage(); place(u); continue; }
-      space(g);
-      for (const f of flat.slice(0, best)) { if (!start.has(f.p.id)) start.set(f.p.id, pages.length); put(f.p.type, f.s, f.p.id); }
-      put('more', '(MORE)', null);
-      newPage();
-      put('character', first.cue!.replace(/\s*\(CONT'D\)\s*$/i, '') + " (CONT'D)", first.id);
-      for (const f of flat.slice(best)) {
-        if (!start.has(f.p.id)) start.set(f.p.id, pages.length);
-        else if (!split.has(f.p.id) && f.li > 0) split.set(f.p.id, pages.length);
-        put(f.p.type, f.s, f.p.id);
-      }
-      done();
+      if (began) done();
       continue;
     }
 
@@ -322,7 +350,7 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>): Core
       }
     }
     // Dual dialogue and anything else: over the page whole.
-    newPage(); place(u);
+    turn(); place(u);
   }
   return { pages, start, split };
 }
@@ -350,7 +378,10 @@ export function paginate(blocks: readonly Block[], opts: PaginateOptions = {}): 
   } else runs.push({ from: 0, to: blocks.length, label: 1 });
 
   for (const run of runs) {
-    const core = layoutRun(run.from === 0 && run.to === blocks.length ? blocks : blocks.slice(run.from, run.to), H, cont);
+    // A locked page that starts inside an omitted scene is still inside it.
+    let inside = false;
+    for (let i = run.from - 1; i >= 0; i--) if (blocks[i].type === 'scene') { inside = !!blocks[i].omitted; break; }
+    const core = layoutRun(run.from === 0 && run.to === blocks.length ? blocks : blocks.slice(run.from, run.to), H, cont, inside);
     // A run that ends on a forced page break leaves an empty page behind; the next locked page is that break.
     if (run.to < blocks.length) while (core.pages.length > 1 && !core.pages[core.pages.length - 1].rows.length) core.pages.pop();
     const base = out.pages.length;

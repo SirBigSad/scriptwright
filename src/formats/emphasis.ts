@@ -3,7 +3,9 @@
 
 export interface Run { text: string; bold?: boolean; italic?: boolean; underline?: boolean }
 
-const TOKEN = /(\*\*\*|\*\*|\*|_)(?=\S)([^*_\n]*?\S)\1/;
+// A mark only opens emphasis when a word follows it at once, and only closes it straight after a
+// word: "2 * 3 * 4" and "f***" are left as they were typed.
+const TOKEN = /(\*\*\*|\*\*|\*|_)(?=[^\s*_])([^*_\n]*?[^\s*_])\1(?!\*)/;
 
 /** Splits marked-up text into styled runs. Text with no marks is one plain run. */
 export function toRuns(text: string, base: Omit<Run, 'text'> = {}): Run[] {

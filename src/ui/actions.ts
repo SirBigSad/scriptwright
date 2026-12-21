@@ -74,7 +74,8 @@ let saving: Promise<void> = Promise.resolve();
 export function saveNow(): Promise<void> {
   window.clearTimeout(saveTimer);
   const st = app.getState();
-  if (!st.script || st.saveState === 'saved') return saving;
+  // While a sync is merging, the stored script is the truth: nothing from the editor is written over it.
+  if (!st.script || st.saveState === 'saved' || st.syncing) return saving;
   const next: Script = { ...st.script, blocks: editor.getBlocks().slice(), rev: st.script.rev + 1, updatedAt: now() };
   // Sync follows the side that reordered scenes last: note when the order of the scenes both versions have changed.
   const was = st.script.blocks.filter((b) => b.type === 'scene').map((b) => b.id), is = next.blocks.filter((b) => b.type === 'scene').map((b) => b.id);
@@ -148,13 +149,13 @@ export async function removeScript(id: string): Promise<void> {
  * After a sync, a backup or a put-back changed what is stored: show what is stored now. The open
  * script is put into the editor again only if it changed.
  */
-export async function refreshFromStore(): Promise<void> {
+export async function refreshFromStore(always = false): Promise<void> {
   const st = app.getState();
   const list = await listScripts();
   app.setState({ list });
   const fresh = st.script ? await loadScript(st.script.id) : null;
   if (fresh && st.script) {
-    if (fresh.rev !== st.script.rev || fresh.updatedAt !== st.script.updatedAt) {
+    if (always ? st.saveState !== 'saved' || JSON.stringify(fresh) !== JSON.stringify({ ...st.script, blocks: editor.peek() }) : fresh.rev !== st.script.rev || fresh.updatedAt !== st.script.updatedAt) {
       window.clearTimeout(saveTimer);
       setRevision(fresh.revisions.active);
       app.setState({ script: fresh, blocks: fresh.blocks, loadToken: st.loadToken + 1, saveState: 'saved' });

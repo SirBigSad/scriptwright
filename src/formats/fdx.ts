@@ -299,7 +299,9 @@ export function writeFdx(script: Script): string {
   const keep = script.fdx;
   const rootAttrs = keep?.rootAttrs && Object.keys(keep.rootAttrs).length ? keep.rootAttrs : { DocumentType: 'Script', Template: 'No', Version: '5' };
   let out = `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>\n<FinalDraft${attrText(Object.entries(rootAttrs))}>\n`;
-  for (const s of keep?.before ?? []) if (s !== TITLE_MARK) out += `  ${s}\n`;
+  const title = () => (keep?.titleRaw && keep.titleKey === titleKey(script.titlePage) ? keep.titleRaw : titleXml(script.titlePage));
+  // The title page goes back where the file had it, before the script or after.
+  for (const s of keep?.before ?? []) out += `  ${s === TITLE_MARK ? title() : s}\n`;
   out += '  <Content>\n';
   for (const g of groups(script.blocks)) {
     if (g.kind === 'note') {
@@ -319,7 +321,6 @@ export function writeFdx(script: Script): string {
     }
   }
   out += '  </Content>\n';
-  const title = () => (keep?.titleRaw && keep.titleKey === titleKey(script.titlePage) ? keep.titleRaw : titleXml(script.titlePage));
   const after = keep?.after ?? [];
   for (const s of after) out += `  ${s === TITLE_MARK ? title() : s}\n`;
   if (!after.includes(TITLE_MARK) && !(keep?.before ?? []).includes(TITLE_MARK)) out += `  ${title()}\n`;

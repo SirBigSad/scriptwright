@@ -65,14 +65,22 @@ export async function syncOnce(d: SyncDeps): Promise<SyncResult> {
   for (let tries = 1; ; tries++) {
     const snap = await d.hub.snapshot();
     const remembered = await d.state();
-    // What was remembered only counts for this repo, and only while the repo still holds our files.
-    const state = remembered && remembered.repo === d.repo && snap.files[MANIFEST] ? remembered : null;
+    // What was remembered only counts for this repo, while it still holds our files and still has
+    // the commit of the last sync. Otherwise (a repo emptied, or deleted and made again) nothing
+    // may be read as "deleted over there": everything on both sides is kept.
+    const known = !!remembered && remembered.repo === d.repo && !!snap.files[MANIFEST]
+      && (remembered.head === snap.head || (!!remembered.head && await d.hub.has(remembered.head)));
+    const state = known ? remembered : null;
     const baseFiles = state ? toFiles(state.base) : {};
     const remoteFiles: Record<string, string> = {};
     for (const [path, sha] of Object.entries(snap.files)) {
       if (!ours(path)) continue;
       if (state && state.shas[path] === sha && baseFiles[path] !== undefined) remoteFiles[path] = baseFiles[path];
-      else { remoteFiles[path] = await d.hub.read(sha); pulled++; }
+      else {
+        remoteFiles[path] = await d.hub.read(sha); pulled++;
+        // A file that cannot be read is never taken to mean "deleted": the sync stops instead.
+        try { JSON.parse(remoteFiles[path]); } catch { throw new HubError('damaged'); }
+      }
     }
     const remote = snap.files[MANIFEST] ? fromFiles(remoteFiles) : emptyLibrary();
     const before = await d.local();

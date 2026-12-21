@@ -176,3 +176,49 @@ describe('page counting', () => {
     expect(locked.pages.every((p) => p.rows.length > 0)).toBe(true);
   });
 });
+
+describe('found by review', () => {
+  const blk = (id: string, type: Block['type'], text: string, extra: Partial<Block> = {}): Block => ({ id, type, text, rev: 1, updatedAt: '', deviceId: 'd', ...extra });
+  const wide = (n: number) => Array.from({ length: n }, () => 'x'.repeat(59)).join(' ');
+  const lastKind = (p: Page) => p.rows.filter((r) => r.kind !== 'blank').pop()?.kind;
+  it('a paragraph or a speech longer than two pages is split as often as it takes', () => {
+    const a = paginate([blk('f', 'action', wide(10)), blk('a', 'action', wide(150))]);
+    expect(a.pages.every((p) => p.rows.length <= 54)).toBe(true);
+    expect(a.pages.flatMap((p) => p.rows).filter((r) => r.blockId === 'a').length).toBe(150);
+    const t = paginate([blk('f', 'action', wide(10)), blk('c', 'character', 'BOB'), blk('d', 'dialogue', Array(150).fill('y'.repeat(34)).join(' '))]);
+    expect(t.pages.every((p) => p.rows.length <= 54)).toBe(true);
+    expect(t.pages.flatMap((p) => p.rows).filter((r) => r.blockId === 'd').length).toBe(150);
+    expect(t.pages.slice(0, -1).every((p) => lastKind(p) === 'more')).toBe(true);
+    expect(t.pages.slice(1).every((p) => p.rows[0].text === "BOB (CONT'D)")).toBe(true);
+    // Even one that starts the script.
+    expect(paginate([blk('a', 'action', wide(150))]).pages.map((p) => p.rows.length)).toEqual([54, 54, 42]);
+  });
+  it('a heading never ends a page, whatever follows it', () => {
+    for (let fill = 40; fill <= 53; fill++) {
+      for (const lines of [1, 2, 3, 4, 5]) {
+        const L = paginate([blk('f', 'action', wide(fill)), blk('h', 'scene', 'INT. ROOM - DAY'), blk('a', 'action', wide(lines))]);
+        expect(L.pages.map(lastKind)).not.toContain('scene');
+      }
+      const T = paginate([blk('f', 'action', wide(fill)), blk('h', 'scene', 'INT. ROOM - DAY'), blk('c', 'character', 'BOB'), blk('d', 'dialogue', Array(3).fill('y'.repeat(34)).join(' '))]);
+      expect(T.pages.map(lastKind)).not.toContain('scene');
+      expect(T.pages.every((p) => p.rows.length <= 54)).toBe(true);
+    }
+  });
+  it('an omitted scene stays hidden when a locked page starts inside it', () => {
+    const blocks = [blk('h1', 'scene', 'INT. A'), blk('a1', 'action', wide(40)), blk('h2', 'scene', 'INT. B'), ...Array.from({ length: 10 }, (_, i) => blk(`b${i}`, 'action', `${wide(2)} SECRET${i}`)), blk('h3', 'scene', 'INT. C'), blk('a3', 'action', 'end')];
+    const lock = pageStarts(paginate(blocks));
+    expect(lock.length).toBeGreaterThan(1);
+    const L = paginate(blocks.map((b) => (b.id === 'h2' ? { ...b, omitted: true } : b)), { lock });
+    const text = L.pages.flatMap((p) => p.rows.map((r) => r.text)).join('|');
+    expect(text).not.toContain('SECRET');
+    expect(text).toContain('OMITTED');
+    expect(text).toContain('INT. C');
+  });
+  it('asterisks and underscores that are not emphasis print as typed', () => {
+    const p = (t: string) => paginate([blk('a', 'action', t)]).pages[0].rows.map((r) => r.text).join(' ');
+    expect(p('What the f*** is this s***?')).toBe('What the f*** is this s***?');
+    expect(p('2 * 3 * 4')).toBe('2 * 3 * 4');
+    expect(p('my_file_name')).toBe('my_file_name');
+    expect(p('He *really* means **it**, _now_.')).toBe('He really means it, now.');
+  });
+});

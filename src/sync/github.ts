@@ -5,7 +5,7 @@ export interface RepoName { owner: string; repo: string }
 export type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ status: number; ok: boolean; json(): Promise<unknown> }>;
 
 /** Why a sync could not go on, in a form the screen can explain. */
-export type HubProblem = 'offline' | 'token' | 'repo' | 'public' | 'moved' | 'github';
+export type HubProblem = 'offline' | 'token' | 'repo' | 'public' | 'moved' | 'github' | 'damaged';
 export class HubError extends Error {
   constructor(public problem: HubProblem, public status = 0) { super(problem); }
 }
@@ -98,6 +98,13 @@ export class Hub {
     const files: Record<string, string> = {};
     for (const e of Array.isArray(listing.tree) ? listing.tree : []) if (isObj(e) && e.type === 'blob') files[s(e.path)] = s(e.sha);
     return { head, tree, files, device: (s(commit.message).match(/^Scriptwright sync from (.+)$/m) ?? [])[1] ?? '' };
+  }
+
+  /** Whether the repo holds this commit. A repo deleted and made again under the same name does not. */
+  async has(commit: string): Promise<boolean> {
+    const r = await this.call('GET', `/git/commits/${commit}`);
+    if (r.status === 403) throw new HubError('repo', 403);
+    return r.status < 400;
   }
 
   async read(sha: string): Promise<string> {

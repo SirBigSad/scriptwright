@@ -29,6 +29,8 @@ const PROBLEMS: Record<string, string> = {
   public: 'That repo is public: anyone could read your scripts. Scriptwright only syncs with a private repo.',
   moved: 'The other device kept syncing at the same moment. Nothing is lost; press Sync again in a minute.',
   github: 'GitHub had a problem. Nothing is lost; try again in a little while.',
+  damaged: 'A file in the repo could not be read, so the sync stopped rather than guess. Nothing here was changed by it.',
+  unsaved: 'This script could not be saved just now, so the sync did not start. Nothing is lost; try again in a moment.',
 };
 
 /** Stores where to sync. The token goes to the device's secure storage and nowhere else; an empty token keeps the one there. */
@@ -62,12 +64,17 @@ export async function syncNow(quiet = false): Promise<void> {
   const name = parseRepo(st.settings.syncRepo);
   const token = await platform().secret(TOKEN);
   if (!name || !token) { app.setState({ syncNote: 'Set the repo and the token first.' }); return; }
-  // Nothing may be written while the libraries are being merged: the screen is covered until it is done.
+  // Nothing may be written while the libraries are being merged: what is on screen is saved first,
+  // then the screen is covered, keys and pastes are stopped, and saving waits until it is done.
   (document.activeElement as HTMLElement | null)?.blur?.();
+  await saveNow();
+  if (app.getState().saveState !== 'saved') { app.setState({ syncNote: PROBLEMS.unsaved }); return; }
   app.setState({ syncing: true, syncNote: null });
+  const stop = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+  const STOPPED = ['keydown', 'beforeinput', 'paste', 'cut', 'drop'];
+  for (const t of STOPPED) window.addEventListener(t, stop, true);
   let note: string;
   try {
-    await saveNow();
     const r = await syncOnce({
       hub: new Hub(name, token, (url, init) => fetch(url, init)), repo: st.settings.syncRepo, device: st.settings.deviceName, now,
       local: readLibrary, apply: applyLibrary, state: getSyncState, setState: putSyncState,
@@ -86,7 +93,8 @@ export async function syncNow(quiet = false): Promise<void> {
     platform().buzz('reject');
   }
   // Whatever happened, show what is stored now (a merge may already have been kept here).
-  await refreshFromStore().catch((e) => console.error(e));
+  await refreshFromStore(true).catch((e) => console.error(e));
+  for (const t of STOPPED) window.removeEventListener(t, stop, true);
   app.setState({ syncing: false, syncNote: note, keptCount: (await listKept()).length });
   if (quiet) toast(note.split('. ')[0] + '.');
 }

@@ -158,8 +158,11 @@ const unitStamp = (u: Unit): Stamp => {
   for (const b of u.blocks) if (b.updatedAt > top.updatedAt) top = b;
   return { at: top.updatedAt, rev: u.blocks.reduce((n, b) => n + b.rev, 0), dev: top.deviceId };
 };
-/** What a reader would see: two scenes that read the same need no kept copy. */
-const reads = (blocks: readonly Block[]): string => blocks.map((b) => `${b.type}|${b.text}|${b.sceneNumber ?? ''}|${b.omitted ? 1 : 0}|${b.dualSide ?? ''}`).join('\n');
+/**
+ * Everything the writer put into these lines (words, kept wordings, colours, marks), without the
+ * ids and edit stamps: two versions that give the same need no kept copy.
+ */
+const reads = (blocks: readonly Block[]): string => stable(blocks.map((b) => ({ ...b, id: '', rev: 0, updatedAt: '', deviceId: '', dualGroup: b.dualGroup ? 'x' : undefined, takes: b.takes?.map((t) => t.text) })));
 const plainText = (blocks: readonly Block[]): string => blocks.map((b) => b.text).join('\n');
 /** A copy that can live beside the originals: the heading keeps its id (it names the scene), the rest get new ones. */
 const copyBlocks = (blocks: readonly Block[]): Block[] => blocks.map((b, i) => (i === 0 && b.type === 'scene' ? { ...b } : { ...b, id: uid() }));
@@ -179,7 +182,7 @@ const content = (s: Script): string => stable({ ...s, rev: 0, updatedAt: '', ord
 export function mergeScript(base: Script | null, mine: Script, theirs: Script, ctx: MergeContext): { script: Script; kept: Kept[] } {
   const kept: Kept[] = [];
   const who = (side: 'a' | 'b') => (side === 'a' ? ctx.mine : ctx.theirs);
-  const keep = (k: Omit<Kept, 'id' | 'at' | 'scriptId'>) => kept.push({ id: `${ctx.at}_${k.thingId || k.kind}${kept.length ? `_${kept.length}` : ''}`, at: ctx.at, scriptId: mine.id, ...k });
+  const keep = (k: Omit<Kept, 'id' | 'at' | 'scriptId'>) => kept.push({ id: `${ctx.at}_${mine.id}_${k.thingId || k.kind}${kept.length ? `_${kept.length}` : ''}`, at: ctx.at, scriptId: mine.id, ...k });
   const mineNewer = wins(stampOf(mine), stampOf(theirs), () => content(mine), () => content(theirs));
 
   // Scenes.
@@ -201,18 +204,32 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
   // The opening always comes first, and no block may be there twice (a line moved on one side
   // and edited in its old scene on the other): the second one gets an id of its own.
   merged.sort((x, y) => (x.id === '' ? -1 : y.id === '' ? 1 : 0));
+  // A heading's id names its scene (card, takes), so where a heading and another line share an id
+  // (a heading turned into action on one side, the scene edited on the other) the heading keeps it.
+  const headings = new Set(merged.map((u) => u.id));
   const seen = new Set<string>();
   const blocks: Block[] = [];
-  for (const u of merged) for (const b of u.blocks) {
-    blocks.push(seen.has(b.id) ? { ...b, id: uid() } : b);
-    seen.add(b.id);
-  }
+  for (const u of merged) u.blocks.forEach((b, k) => {
+    const isHead = k === 0 && b.id === u.id;
+    blocks.push(seen.has(b.id) || (!isHead && headings.has(b.id)) ? { ...b, id: uid() } : b);
+    if (isHead || !headings.has(b.id)) seen.add(b.id);
+  });
 
   // Scene cards.
   const sceneIds = new Set(blocks.filter((b) => b.type === 'scene').map((b) => b.id));
   const scenes: Record<string, SceneMeta> = {};
   for (const id of new Set([...Object.keys(mine.scenes), ...Object.keys(theirs.scenes), ...conflictTakes.keys()])) {
-    if (!sceneIds.has(id)) continue;
+    if (!sceneIds.has(id)) {
+      // The scene is gone (deleted on one side, untouched on the other). A card or a take the other
+      // side made for it since the last sync is still kept.
+      const z = base?.scenes[id];
+      for (const [m, side] of [[mine.scenes[id], 'a'], [theirs.scenes[id], 'b']] as const) {
+        if (!m || (z && same(m, z))) continue;
+        for (const t of m.takes ?? []) if (!z?.takes?.some((x) => x.id === t.id)) keep({ kind: 'scene', thingId: id, device: who(side), label: `${t.label} — take of a deleted scene`, text: short(plainText(t.blocks)), blocks: t.blocks });
+        if (Object.keys(bare(m)).length && !(z && same(bare(m), bare(z)))) keep({ kind: 'card', thingId: id, device: who(side), label: `Card of a deleted scene — ${who(side)} ${hhmm(ctx.at)}`, text: short(m.synopsis ?? m.title ?? stable(bare(m))), value: bare(m) });
+      }
+      continue;
+    }
     const a = mine.scenes[id], b = theirs.scenes[id], z = base?.scenes[id];
     let m: SceneMeta | undefined;
     if (a && b) {
@@ -310,7 +327,7 @@ function mergeShow(base: Show | undefined, mine: Show, theirs: Show, ctx: MergeC
   const episodes = mergeList<Episode>({ base: base?.episodes, a: mine.episodes, b: theirs.episodes, id: (e) => e.scriptId, aWins: () => mineNewer, aOrder: mineNewer });
   const bible = mergeList<BibleEntry>({
     base: base?.bible, a: mine.bible, b: theirs.bible, id: (e) => e.id, aWins: newerRow, aOrder: mineNewer,
-    lose: (loser, _w, side) => kept.push({ id: `${ctx.at}_${loser.id}`, at: ctx.at, kind: 'entry', showId: mine.id, thingId: loser.id, device: who(side), label: `Bible: ${loser.name} — ${who(side)} ${hhmm(ctx.at)}`, text: short(loser.text), value: loser }),
+    lose: (loser, _w, side) => kept.push({ id: `${ctx.at}_${mine.id}_${loser.id}`, at: ctx.at, kind: 'entry', showId: mine.id, thingId: loser.id, device: who(side), label: `Bible: ${loser.name} — ${who(side)} ${hhmm(ctx.at)}`, text: short(loser.text), value: loser }),
   });
   const out: Show = { ...(mineNewer ? mine : theirs), title, episodes, bible, createdAt: mine.createdAt < theirs.createdAt ? mine.createdAt : theirs.createdAt };
   const body = (s: Show) => stable({ ...s, rev: 0, updatedAt: '' });
@@ -341,7 +358,7 @@ export function mergeLibrary(base: Library | null, mine: Library, theirs: Librar
     const gone = (side === 'a' ? theirs : mine).deleted[s.id] ?? ctx.at;
     deleted[s.id] = gone;
     // Deleted on the other device: it leaves this one too, but a copy is kept in case that was a slip.
-    if (side === 'a') kept.push({ id: `${ctx.at}_${s.id}`, at: ctx.at, kind: 'script', scriptId: s.id, thingId: s.id, device: ctx.mine, label: `Deleted on ${ctx.theirs}: ${s.title}`, text: short(plainText(s.blocks.slice(0, 6))), value: s });
+    if (side === 'a') kept.push({ id: `${ctx.at}_${s.id}_script`, at: ctx.at, kind: 'script', scriptId: s.id, thingId: s.id, device: ctx.mine, label: `Deleted on ${ctx.theirs}: ${s.title}`, text: short(plainText(s.blocks.slice(0, 6))), value: s });
   };
   const seen = new Set<string>();
   for (const a of mine.scripts) {
@@ -358,8 +375,8 @@ export function mergeLibrary(base: Library | null, mine: Library, theirs: Librar
 
   const shows = mergeRows<Show>(base?.shows, mine.shows, theirs.shows, () => {}, (z, a, b) => mergeShow(z, a, b, ctx, kept));
   const scratch = mergeRows<ScratchNote>(base?.scratch, mine.scratch, theirs.scratch, (loser, side) =>
-    kept.push({ id: `${ctx.at}_${loser.id}`, at: ctx.at, kind: 'note', thingId: loser.id, device: who(side), label: `Scratchpad note — ${who(side)} ${hhmm(ctx.at)}`, text: short(loser.text) || 'A drawn note', value: loser }));
+    kept.push({ id: `${ctx.at}_note_${loser.id}`, at: ctx.at, kind: 'note', thingId: loser.id, device: who(side), label: `Scratchpad note — ${who(side)} ${hhmm(ctx.at)}`, text: short(loser.text) || 'A drawn note', value: loser }));
   const sketches = mergeRows<Sketch>(base?.sketches, mine.sketches, theirs.sketches, (loser, side) =>
-    kept.push({ id: `${ctx.at}_${loser.id}`, at: ctx.at, kind: 'sketch', thingId: loser.id, device: who(side), label: `Drawing — ${who(side)} ${hhmm(ctx.at)}`, text: 'A drawing', value: loser }));
+    kept.push({ id: `${ctx.at}_sketch_${loser.id}`, at: ctx.at, kind: 'sketch', thingId: loser.id, device: who(side), label: `Drawing — ${who(side)} ${hhmm(ctx.at)}`, text: 'A drawing', value: loser }));
   return { library: { scripts, shows, scratch, sketches, deleted }, kept };
 }

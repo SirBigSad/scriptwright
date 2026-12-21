@@ -164,4 +164,31 @@ describe('Final Draft round trip', () => {
     expect(again.revisions.sets.map((r) => r.name)).toEqual(s.revisions.sets.map((r) => r.name));
     expect(again.revisions.sets[1]).toEqual({ id: '2', name: 'Pink', color: '#F2A7C3' });
   });
+  it('a title page that stands before the script is written back, there', () => {
+    const src = `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<FinalDraft DocumentType="Script" Template="No" Version="5">
+  <TitlePage>
+    <Content>
+      <Paragraph Alignment="Center"><Text>THE TITLE</Text></Paragraph>
+      <Paragraph Alignment="Center"><Text>Ann Author</Text></Paragraph>
+    </Content>
+  </TitlePage>
+  <Content>
+    <Paragraph Type="Action"><Text>Hello.</Text></Paragraph>
+  </Content>
+</FinalDraft>
+`;
+    const out = writeFdx(parseFdx(src));
+    expect(out).toContain('Ann Author');
+    expect(out.match(/<TitlePage>/g)).toHaveLength(1);
+    expect(out.indexOf('<TitlePage>')).toBeLessThan(out.indexOf('<Paragraph Type="Action">'));
+  });
+  it('asterisks that are not emphasis go out as plain text', () => {
+    for (const t of ['What the f*** is this s***?', '2 * 3 * 4', 'a ** b ** c']) {
+      const s = newScript('T', [makeBlock('action', t)]);
+      const out = writeFdx(s);
+      expect(out).toContain(`<Text>${t}</Text>`);
+      expect(parseFdx(out).blocks[0].text).toBe(t);
+    }
+  });
 });

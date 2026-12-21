@@ -178,6 +178,32 @@ describe('GitHub sync', () => {
     expect(d2.lib.scripts).toHaveLength(1);
     expect(Object.keys(fresh.files())).toContain('scripts/a.json');
   });
+  it('a repo deleted and made again under the same name does not delete what is here', async () => {
+    const old = fakeHub();
+    const phone = device('Phone', old);
+    phone.lib.scripts = [script('a', 'One', 'x'), script('b', 'Two', 'y')];
+    await phone.sync();
+    // The repo is made again and another device, new to it, syncs first.
+    const again = fakeHub();
+    const pc = device('PC', again);
+    pc.lib.scripts = [script('c', 'Three', 'z')];
+    await pc.sync();
+    const back = device('Phone', again);
+    back.lib = phone.lib; back.state = phone.state;
+    await back.sync();
+    expect(back.lib.scripts.map((s) => s.id).sort()).toEqual(['a', 'b', 'c']);
+    expect(back.kept).toEqual([]);
+    expect(Object.keys(again.files())).toContain('scripts/a.json');
+  });
+  it('a file in the repo that cannot be read stops the sync instead of counting as deleted', async () => {
+    const hub = fakeHub();
+    const phone = device('Phone', hub), pc = device('PC', hub);
+    phone.lib.scripts = [script('a', 'One', 'x')];
+    await phone.sync(); await pc.sync();
+    hub.put({ 'scripts/a.json': '{"id":"a","blocks":[' });
+    await expect(pc.sync()).rejects.toMatchObject({ problem: 'damaged' });
+    expect(pc.lib.scripts).toHaveLength(1);
+  });
   it('leaves files that are not its own alone', async () => {
     const hub = fakeHub();
     hub.put({ 'README.md': 'my scripts' });

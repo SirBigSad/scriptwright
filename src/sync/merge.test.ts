@@ -87,7 +87,7 @@ describe('a script: both changed the same scene', () => {
     expect(takes[0].blocks[0].id).toBe('s1');
     expect(r.kept).toHaveLength(1);
     expect(r.kept[0]).toMatchObject({ kind: 'scene', thingId: 's1', scriptId: 'S', device: 'Phone' });
-    expect(r.kept[0].id).toBe(`${NOW}_s1`);
+    expect(r.kept[0].id).toBe(`${NOW}_S_s1`);
     expect(r.kept[0].blocks!.map((b) => b.text)).toContain('mine, older');
   });
   it('the same from the other device: the same one is live, the same one is kept', () => {
@@ -127,6 +127,44 @@ describe('a script: both changed the same scene', () => {
     const r = mergeScript(b0, a, b, ctx);
     expect(texts(r.script)[0]).toBe('COLD OPEN:');
     expect(r.kept[0]).toMatchObject({ kind: 'opening', text: 'OPEN ON:' });
+  });
+});
+
+describe('a script: found by review', () => {
+  it('a kept wording on a line counts: two devices keeping takes in the same scene lose neither', () => {
+    const take = (b: Block, text: string, at: string, dev: string): Block => ({ ...b, takes: [{ id: `t-${dev}`, text, at }], rev: b.rev + 1, updatedAt: at, deviceId: dev });
+    const mine = { ...base, blocks: base.blocks.map((b) => (b.id === 's1a' ? take(b, 'phone alt', T1, 'phone') : b)), rev: 2, updatedAt: T1 };
+    const theirs = { ...base, blocks: base.blocks.map((b) => (b.id === 's1b' ? take(b, 'pc alt', T2, 'pc') : b)), rev: 2, updatedAt: T2 };
+    const r = mergeScript(base, mine, theirs, ctx);
+    const all = JSON.stringify(r.script);
+    expect(all).toContain('pc alt');
+    expect(all).toContain('phone alt');
+    expect(r.kept).toHaveLength(1);
+  });
+  it('kept copies of two scripts never share an id', () => {
+    const open = (id: string): Script => ({ ...base, id, blocks: [blk('t', 'action', 'start')] });
+    const a = open('A'), b = open('B');
+    const lib = (x: Script[]) => ({ ...emptyLibrary(), scripts: x });
+    const r = mergeLibrary(lib([a, b]), lib([edit(a, { t: 'a mine' }, T1, 'phone'), edit(b, { t: 'b mine' }, T1, 'phone')]), lib([edit(a, { t: 'a theirs' }, T2, 'pc'), edit(b, { t: 'b theirs' }, T2, 'pc')]), ctx);
+    expect(r.kept).toHaveLength(2);
+    expect(new Set(r.kept.map((k) => k.id)).size).toBe(2);
+  });
+  it('a heading turned into action on one side while the other edits the scene keeps the card and its takes', () => {
+    const b0: Script = { ...base, scenes: { s2: { synopsis: 'The card.', takes: [{ id: 'tk', label: 'Take A', blocks: [blk('s2', 'scene', 'old')], createdAt: T0, from: 'writer' }], rev: 1, updatedAt: T0 } } };
+    const mine = { ...b0, blocks: b0.blocks.map((b) => (b.id === 's2' ? { ...b, type: 'action' as const, rev: 2, updatedAt: T1, deviceId: 'phone' } : b)), rev: 2, updatedAt: T1 };
+    const r = mergeScript(b0, mine, edit(b0, { s2a: 'edited on the pc' }, T2, 'pc'), ctx);
+    expect(r.script.blocks.filter((b) => b.id === 's2').map((b) => b.type)).toEqual(['scene']);
+    expect(r.script.scenes.s2.synopsis).toBe('The card.');
+    expect(r.script.scenes.s2.takes).toHaveLength(1);
+    const ids = r.script.blocks.map((b) => b.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+  it('a scene deleted on one side keeps a take or card the other side made for it meanwhile', () => {
+    const mine = { ...base, scenes: { s2: { synopsis: 'Written since.', takes: [{ id: 'tk', label: 'Take A', blocks: [blk('s2', 'scene', 'INT. S2 - DAY'), blk('x', 'action', 'another go')], createdAt: T1, from: 'writer' as const }], rev: 1, updatedAt: T1 } }, rev: 2, updatedAt: T1 };
+    const r = mergeScript(base, mine, without(base, 's2', T2), ctx);
+    expect(order(r.script)).toEqual(['s1', 's3']);
+    expect(r.kept.map((k) => k.kind).sort()).toEqual(['card', 'scene']);
+    expect(r.kept.find((k) => k.kind === 'scene')!.blocks!.map((b) => b.text)).toContain('another go');
   });
 });
 
