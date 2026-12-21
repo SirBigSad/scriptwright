@@ -19,7 +19,7 @@ function script(spec: string[], at = T0, rev = 1): Script {
     blocks.push(blk(id, 'scene', `INT. ${id.toUpperCase()} - DAY`));
     for (const w of (rest ?? '').trim().split(/\s+/).filter(Boolean)) blocks.push(blk(`${id}${w}`, 'action', `${id} ${w}`));
   }
-  return { v: 2, id: 'S', title: 'Test', titlePage: { title: 'Test', credit: '', author: '', source: '', draft: '', contact: '' }, blocks, scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, rev, createdAt: T0, updatedAt: at };
+  return { v: 2, id: 'S', title: 'Test', titlePage: { title: 'Test', credit: '', author: '', source: '', draft: '', contact: '' }, blocks, scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, bookmarks: [], rev, createdAt: T0, updatedAt: at };
 }
 /** A later version: some lines reworded, on a device at a time. */
 function edit(s: Script, words: Record<string, string>, at: string, dev: string, more: Partial<Script> = {}): Script {

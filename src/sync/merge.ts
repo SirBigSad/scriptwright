@@ -12,7 +12,7 @@
 //                                     has go after the scene they followed there
 // With no copy from a last sync (a first sync, a backup file) nothing is ever treated as deleted.
 import { uid } from '../model/ast';
-import type { Beat, Block, Pin, Plot, SceneMeta, SceneTake, Script } from '../model/ast';
+import type { Beat, Block, Pin, Plot, SceneMeta, SceneTake, Script, Bookmark } from '../model/ast';
 import type { BibleEntry, Episode, ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
 
@@ -294,10 +294,15 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
     lose: (loser, _w, side) => keep({ kind: 'pin', thingId: loser.id, device: who(side), label: `Margin ink — ${who(side)} ${hhmm(ctx.at)}`, text: 'A drawn note', value: loser }),
   }).filter((p) => blockIds.has(p.blockId));
 
+  const bookmarks = mergeList<Bookmark>({
+    base: base?.bookmarks, a: mine.bookmarks ?? [], b: theirs.bookmarks ?? [], id: (x) => x.id, aWins: newerRow, aOrder: mineNewer,
+    lose: () => {}, // a bookmark is a place, not writing: the newer name simply stands
+  }).filter((p) => blockIds.has(p.blockId));
+
   // The rest: title, title page, paper, locks, revisions, voices.
   const lost: Record<string, unknown> = {};
   let loserSide: 'a' | 'b' = 'b';
-  const out: Script = { ...(mineNewer ? mine : theirs), blocks, scenes, beats, pins, plots };
+  const out: Script = { ...(mineNewer ? mine : theirs), blocks, scenes, beats, pins, plots, bookmarks };
   for (const k of SCALARS) {
     const v = pick3<unknown>(base?.[k], mine[k], theirs[k], !!base, mineNewer, (loser, side) => { lost[k] = loser ?? null; loserSide = side; });
     const o = out as unknown as Record<string, unknown>;

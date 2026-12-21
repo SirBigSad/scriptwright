@@ -9,6 +9,7 @@ import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import { SecureStoragePlugin } from 'capacitor-secure-storage-plugin';
+import { picked } from './types';
 import type { PickedFile, Platform, VoiceInfo } from './types';
 
 // The phone's voices, as the text-to-speech plugin lists them. It wants a voice by its place in this list.
@@ -16,29 +17,29 @@ let ttsVoices: Promise<{ voiceURI: string; name: string; lang: string }[]> | nul
 const phoneVoices = () => (ttsVoices ??= TextToSpeech.getSupportedVoices().then((r) => r.voices, () => []));
 let speaking: (() => void) | null = null;
 
-function fromBase64(b64: string): string {
+function fromBase64(b64: string): Uint8Array {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder('utf-8').decode(bytes);
+  return bytes;
 }
 
 /** Reads a file the system handed over (a path or a content:// address). */
-async function readAny(path: string): Promise<string> {
+async function readAny(path: string): Promise<Uint8Array> {
   try {
     const r = await fetch(Capacitor.convertFileSrc(path));
-    if (r.ok) return await r.text();
+    if (r.ok) return new Uint8Array(await r.arrayBuffer());
   } catch { /* fall through to the file plugin */ }
   const r = await Filesystem.readFile({ path });
-  return typeof r.data === 'string' ? fromBase64(r.data) : await r.data.text();
+  return typeof r.data === 'string' ? fromBase64(r.data) : new Uint8Array(await r.data.arrayBuffer());
 }
 
 async function fromUrl(url: string | undefined): Promise<PickedFile | null> {
   if (!url || !/^(content|file):/.test(url)) return null;
   try {
-    const text = await readAny(url);
+    const bytes = await readAny(url);
     const tail = decodeURIComponent(url.split('/').pop() ?? '');
-    return { name: /\.[a-z]{2,10}$/i.test(tail) ? tail : '', text };
+    return picked(/\.[a-z]{2,10}$/i.test(tail) ? tail : '', bytes);
   } catch { return null; }
 }
 
@@ -82,12 +83,12 @@ export const capacitor: Platform = {
   },
   kind: 'android',
   async openFile() {
-    let picked;
-    try { picked = await FilePicker.pickFiles({ limit: 1 }); } catch { return null; } // backed out
-    const f = picked.files[0];
+    let got;
+    try { got = await FilePicker.pickFiles({ limit: 1 }); } catch { return null; } // backed out
+    const f = got.files[0];
     if (!f) return null;
-    if (f.path) return { name: f.name, text: await readAny(f.path) };
-    if (f.data) return { name: f.name, text: fromBase64(f.data) };
+    if (f.path) return picked(f.name, await readAny(f.path));
+    if (f.data) return picked(f.name, fromBase64(f.data));
     return null;
   },
   async saveFile(name, _mime, text) {

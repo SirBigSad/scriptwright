@@ -410,3 +410,12 @@ button:disabled { opacity: .35; cursor: default; }
 .news li { margin: 8px 0; }
 .broken { max-width: 420px; margin: 18vh auto 0; padding: 24px; text-align: center; }
 .broken h2 { font-size: 20px; }
+
+/* ---------- compare, breakdown, check, notes ---------- */
+.change .mono { margin: 4px 0; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.change .mono > * { display: inline; color: inherit; }
+.change ins, .change del { text-decoration: none; border-radius: 3px; padding: 0 1px; }
+.change ins { background: color-mix(in srgb, var(--sage) 38%, transparent); }
+.change del { background: color-mix(in srgb, var(--terracotta) 30%, transparent); text-decoration: line-through; }
+.chips.small .chip { min-height: 32px; padding: 0 10px; font-size: 12px; }
+.link-line { display: block; width: 100%; min-height: 36px; padding: 2px 0; border: 0; background: none; text-align: left; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }

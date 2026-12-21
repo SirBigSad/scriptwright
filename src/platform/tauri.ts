@@ -2,8 +2,9 @@
 // the writer has picked it in a dialog.
 import { invoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
-import { readTextFile, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
+import { readFile, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { browser } from './browser';
+import { picked } from './types';
 import type { Platform } from './types';
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
@@ -14,10 +15,10 @@ export const tauri: Platform = {
   async openFile() {
     const path = await open({
       multiple: false, directory: false,
-      filters: [{ name: 'Scripts', extensions: ['fdx', 'fountain', 'spmd', 'txt', 'json', 'scriptwright'] }, { name: 'All files', extensions: ['*'] }],
+      filters: [{ name: 'Scripts', extensions: ['fdx', 'fountain', 'spmd', 'txt', 'json', 'scriptwright', 'pdf'] }, { name: 'All files', extensions: ['*'] }],
     });
     if (!path || Array.isArray(path)) return null;
-    return { name: baseName(path), text: await readTextFile(path) };
+    return picked(baseName(path), await readFile(path));
   },
   async saveFile(name, _mime, text) {
     const ext = name.split('.').pop() ?? 'txt';

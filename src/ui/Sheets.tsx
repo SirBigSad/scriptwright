@@ -12,6 +12,8 @@ import { useApp } from './state';
 import { exportPlan } from './more';
 import { SyncSheets } from './SyncSheets';
 import { MoreSheets } from '../features/MoreSheets';
+import { StudioSheets } from '../features/StudioSheets';
+import { exportRich } from './studio';
 import type { Theme } from './state';
 
 export function Sheet({ title, children }: { title: string; children: ReactNode }) {
@@ -107,6 +109,12 @@ function Files() {
       <button className="row" onClick={() => void exportScript('fountain')} data-act="export-fountain">
         <span className="grow"><b>Fountain (.fountain)</b><small>Plain text that any editor can read.</small></span>
       </button>
+      <button className="row" onClick={() => void exportRich('rtf')} data-act="export-rtf">
+        <span className="grow"><b>Word-processor file (.rtf)</b><small>Opens in Word, Google Docs, Pages and LibreOffice.</small></span>
+      </button>
+      <button className="row" onClick={() => void exportRich('html')} data-act="export-html">
+        <span className="grow"><b>Web page (.html)</b><small>Opens in any browser, on any phone.</small></span>
+      </button>
     </Sheet>
   );
 }
@@ -134,12 +142,25 @@ function Title() {
   );
 }
 
+/** What a new script can start with: the acts its kind of script is usually written in. */
+const STARTERS: { id: string; name: string; acts: string[] }[] = [
+  { id: 'blank', name: 'A blank page', acts: [] },
+  { id: 'film', name: 'Feature film: three acts', acts: ['Act One', 'Act Two', 'Act Three'] },
+  { id: 'hour', name: 'One-hour TV: teaser and four acts', acts: ['Teaser', 'Act One', 'Act Two', 'Act Three', 'Act Four'] },
+  { id: 'half', name: 'Half-hour TV: cold open, three acts, tag', acts: ['Cold Open', 'Act One', 'Act Two', 'Act Three', 'Tag'] },
+  { id: 'short', name: 'Short film: beginning, middle, end', acts: ['Beginning', 'Middle', 'End'] },
+];
+
 function NewScript() {
   const [title, setTitle] = useState('');
+  const [start, setStart] = useState('blank');
   return (
     <Sheet title="New script">
-      <form onSubmit={(e) => { e.preventDefault(); void createScript(title); }}>
+      <form onSubmit={(e) => { e.preventDefault(); void createScript(title, STARTERS.find((s) => s.id === start)?.acts); }}>
         <label className="field"><span>Title</span><input autoFocus value={title} placeholder="Untitled" onChange={(e) => setTitle(e.target.value)} data-testid="new-title" /></label>
+        <label className="field"><span>Start with</span>
+          <select value={start} onChange={(e) => setStart(e.target.value)} data-testid="new-start">{STARTERS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        </label>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}><button className="btn primary" type="submit">Start writing</button></div>
       </form>
     </Sheet>
@@ -178,7 +199,14 @@ function Help() {
           <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats, this scene's takes or your pinned character cards open beside the page.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
-          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain and backups. Export writes Final Draft, Fountain and PDF. A Final Draft file keeps everything it came with.</td></tr>
+          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, PDF and backups. Export writes Final Draft, Fountain, PDF, a word-processor file (.rtf, for Word and Google Docs) and a web page. A Final Draft file keeps everything it came with.</td></tr>
+          <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Bold, italics and side-by-side dialogue do not come through.</td></tr>
+          <tr><td>Compare drafts</td><td>In the menu. Pick a snapshot, an earlier save or a file, and see every line changed, added or removed since, scene by scene. Each one can be put back on its own; that is one step of undo.</td></tr>
+          <tr><td>Check the format</td><td>In the menu. Lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself.</td></tr>
+          <tr><td>Breakdown</td><td>In the menu, or Needs on a scene's card. Write down what each scene needs (props, wardrobe, vehicles, extras, effects, sound and more). The speaking cast is read from the script. The whole list saves as text or a PDF.</td></tr>
+          <tr><td>Go to, bookmarks, notes</td><td>In the menu. Type a scene number, or “page 30”, to go there. A bookmark keeps a named place on the line you are on. Every note in the script is listed, and each can be filed as Fix, Research, Idea, Question or Cut?</td></tr>
+          <tr><td>Starting a script</td><td>New script can start blank, or with the acts of a feature, a one-hour or half-hour TV episode or a short already laid out as sections.</td></tr>
+          <tr><td>Groups</td><td>A character card has a line for groups, in any words you choose, with commas. Reports, Groups then shows how much of the talk each group gets.</td></tr>
           <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other, or turn on Sync by itself and it runs when the app opens and when you come back to it. If both devices changed different lines of one scene, both changes are kept. If both changed the same line, the newer one goes into the script and the other version of the scene is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
           <tr><td>Backup</td><td>Save a backup makes one file with everything, with a password if you want one. There is no way to reset a forgotten password. Open a backup adds what is in it to what is here. Backups from the old Scriptwright open too.</td></tr>
           <tr><td>Backup reminder</td><td>If nothing has left this device for two weeks (no backup file and no sync), the app says so once a week, and the menu shows it. It never makes a backup file by itself.</td></tr>
@@ -200,5 +228,5 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
-  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /></>;
+  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /></>;
 }

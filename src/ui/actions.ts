@@ -122,8 +122,8 @@ export async function openScript(id: string): Promise<void> {
   await show(s);
 }
 
-export async function createScript(title: string): Promise<void> {
-  const s = newScript(title.trim() || 'Untitled');
+export async function createScript(title: string, acts: readonly string[] = []): Promise<void> {
+  const s = newScript(title.trim() || 'Untitled', acts.length ? acts.flatMap((a) => [makeBlock('section', a), makeBlock('scene', '')]) : undefined);
   await saveScript(s);
   await show(s);
   app.setState({ list: await listScripts() });
@@ -170,7 +170,7 @@ export async function refreshFromStore(always = false): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks'>>): void {
   const st = app.getState();
   if (!st.script) return;
   app.setState({ script: { ...st.script, ...change } });
@@ -199,13 +199,13 @@ export function scriptFromFile(file: PickedFile): Script {
 
 export async function importFile(file: PickedFile): Promise<void> {
   // A backup is not one script: it is merged into everything here (src/ui/syncing.ts).
-  if (await hooks.backupFile(file.text)) return;
+  if (!file.bytes && (await hooks.backupFile(file.text))) return;
   try {
-    const s = scriptFromFile(file);
+    const s = file.bytes ? await hooks.pdfFile(file) : scriptFromFile(file);
     await saveScript(s);
     await show(s);
     app.setState({ list: await listScripts() });
-    toast(`Opened “${s.title}”.`);
+    toast(file.bytes ? `Read “${s.title}” from the PDF. Look it over: a PDF does not say which line is which.` : `Opened “${s.title}”.`);
     platform().buzz('confirm');
   } catch (e) {
     toast(e instanceof Error ? e.message : 'That file could not be read.');
@@ -490,6 +490,8 @@ export function setPagesLocked(on: boolean): void {
 export const hooks = {
   stopRead: () => {}, bootTools: async () => {}, bootSync: async () => {}, backupFile: async (_text: string): Promise<boolean> => false,
   wrote: (_before: readonly Block[], _after: readonly Block[]) => {}, bootMore: async (_firstRun: boolean) => {},
+  /** Filled in by src/ui/studio.ts: a PDF into a script. */
+  pdfFile: async (_file: PickedFile): Promise<Script> => { throw new Error('That file could not be read.'); },
 };
 
 export async function boot(): Promise<void> {

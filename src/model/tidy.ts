@@ -1,7 +1,7 @@
 // Repairs any script read from storage, a backup or an older version, so old saves always open.
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
-import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice } from './ast';
+import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark } from './ast';
 
 type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -105,6 +105,10 @@ export function tidyScript(raw: unknown): Script {
       }
       if (typeof m.timed === 'number' && m.timed > 0) sm.timed = Math.round(m.timed);
       if (Array.isArray(m.plots)) { const pl = m.plots.filter((x): x is string => typeof x === 'string' && !!x); if (pl.length) sm.plots = [...new Set(pl)]; }
+      if (Array.isArray(m.items)) {
+        const items = m.items.filter(isObj).filter((x) => str(x.name).trim() && str(x.cat)).map((x) => ({ id: str(x.id) || uid(), cat: str(x.cat), name: str(x.name).trim() }));
+        if (items.length) sm.items = items;
+      }
       scenes[id] = sm;
     }
   }
@@ -153,10 +157,17 @@ export function tidyScript(raw: unknown): Script {
     if (!isObj(c) || !name.trim()) continue;
     const card: CharCard = { role: str(c.role), age: str(c.age), job: str(c.job), goal: str(c.goal), conflict: str(c.conflict), voice: str(c.voice), notes: str(c.notes), rev: typeof c.rev === 'number' ? c.rev : 1, updatedAt: str(c.updatedAt) || t };
     if (c.pinned === true) card.pinned = true;
+    if (str(c.traits).trim()) card.traits = str(c.traits);
     cast[name.trim().toUpperCase()] = card;
   }
+  const here = new Set(blocks.map((b) => b.id));
+  const bookmarks: Bookmark[] = [];
+  for (const raw of (Array.isArray(p.bookmarks) ? p.bookmarks : []).filter(isObj)) {
+    if (!str(raw.id) || !here.has(str(raw.blockId)) || bookmarks.some((x) => x.id === str(raw.id))) continue;
+    bookmarks.push({ id: str(raw.id), blockId: str(raw.blockId), name: str(raw.name) || 'Bookmark', rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
+  }
   const s: Script = {
-    v: 2, id: str(p.id) || uid(), title, titlePage: tp, blocks, scenes, plots, cast,
+    v: 2, id: str(p.id) || uid(), title, titlePage: tp, blocks, scenes, plots, cast, bookmarks,
     paper: p.paper === 'a4' ? 'a4' : 'letter', beats, revisions, pins, voices,
     rev: typeof p.rev === 'number' && p.rev > 0 ? Math.floor(p.rev) : 1,
     createdAt: str(p.createdAt) || t, updatedAt: str(p.updatedAt) || t,

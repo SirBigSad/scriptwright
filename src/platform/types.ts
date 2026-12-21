@@ -1,6 +1,15 @@
 // Everything the app needs from the device, behind one interface. Nothing outside src/platform/
 // imports Capacitor or Tauri.
-export interface PickedFile { name: string; text: string }
+/** A file the writer picked. `bytes` is there only for a PDF, which is not text. */
+export interface PickedFile { name: string; text: string; bytes?: Uint8Array }
+
+/** A picked file from its bytes: read as text, and kept as bytes too when it is a PDF. */
+export function picked(name: string, bytes: Uint8Array): PickedFile {
+  // "%PDF" near the start (a few bytes may come before it).
+  let pdf = false;
+  for (let i = 0; i < Math.min(bytes.length - 4, 1024) && !pdf; i++) pdf = bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46;
+  return pdf ? { name, text: '', bytes } : { name, text: new TextDecoder('utf-8').decode(bytes) };
+}
 export type SaveResult = 'saved' | 'shared' | 'cancelled';
 export type Buzz = 'tick' | 'click' | 'confirm' | 'reject';
 

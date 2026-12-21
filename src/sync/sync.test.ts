@@ -15,7 +15,7 @@ const T0 = '2026-01-01T10:00:00.000Z';
 const blk = (id: string, type: Block['type'], text: string, at = T0, rev = 1, dev = 'base'): Block => ({ id, type, text, rev, updatedAt: at, deviceId: dev });
 const script = (id: string, title: string, words: string): Script => ({
   v: 2, id, title, titlePage: { title, credit: 'Written by', author: '', source: '', draft: '', contact: '' },
-  blocks: [blk(`${id}-h`, 'scene', 'INT. ROOM - DAY'), blk(`${id}-a`, 'action', words)], scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, rev: 1, createdAt: T0, updatedAt: T0,
+  blocks: [blk(`${id}-h`, 'scene', 'INT. ROOM - DAY'), blk(`${id}-a`, 'action', words)], scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, bookmarks: [], rev: 1, createdAt: T0, updatedAt: T0,
 });
 const reword = (s: Script, words: string, at: string, dev: string): Script => ({ ...s, blocks: s.blocks.map((b) => (b.type === 'action' ? { ...b, text: words, rev: b.rev + 1, updatedAt: at, deviceId: dev } : b)), rev: s.rev + 1, updatedAt: at });
 

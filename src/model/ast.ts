@@ -74,9 +74,17 @@ export interface SceneMeta {
   timed?: number;
   /** The plotlines this scene belongs to (ids of `Script.plots`). */
   plots?: string[];
+  /** The breakdown: what the scene needs on the day (props, wardrobe, vehicles…). */
+  items?: Item[];
   rev: number;
   updatedAt: string;
 }
+
+/** One thing a scene needs, under a breakdown category (`BREAKDOWN` in features/breakdown.ts). */
+export interface Item { id: string; cat: string; name: string }
+
+/** A place in the script the writer wants to get back to. */
+export interface Bookmark { id: string; blockId: string; name: string; rev: number; updatedAt: string }
 
 /** One line of a scene's shot list, with an optional storyboard frame. */
 export interface Shot { id: string; framing: string; movement: string; lens: string; note: string; sketchId?: string }
@@ -93,14 +101,16 @@ export interface Plot { id: string; name: string; color: string; rev: number; up
 /** What the writer knows about a character, kept with the script. */
 export interface CharCard {
   role: string; age: string; job: string; goal: string; conflict: string; voice: string; notes: string;
+  /** Words the writer chooses to group characters by in the reports ("woman, 60s"), separated by commas. */
+  traits?: string;
   /** Kept at hand in the reference drawer. */
   pinned?: boolean;
   rev: number; updatedAt: string;
 }
-export const CARD_FIELDS: { k: 'role' | 'age' | 'job' | 'goal' | 'conflict' | 'voice' | 'notes'; label: string; hint: string }[] = [
+export const CARD_FIELDS: { k: 'role' | 'age' | 'job' | 'goal' | 'conflict' | 'voice' | 'traits' | 'notes'; label: string; hint: string }[] = [
   { k: 'role', label: 'Role', hint: 'Lead, rival, comic relief…' }, { k: 'age', label: 'Age', hint: '' }, { k: 'job', label: 'Job', hint: '' },
   { k: 'goal', label: 'Goal', hint: 'What they want' }, { k: 'conflict', label: 'Key conflict', hint: 'What stands in the way' },
-  { k: 'voice', label: 'Voice', hint: 'How they talk' }, { k: 'notes', label: 'Notes', hint: '' },
+  { k: 'voice', label: 'Voice', hint: 'How they talk' }, { k: 'traits', label: 'Groups for the reports', hint: 'Your own words, with commas: woman, 60s' }, { k: 'notes', label: 'Notes', hint: '' },
 ];
 
 /** A card on the beat board. */
@@ -165,6 +175,7 @@ export interface Script {
   plots: Plot[];
   /** Character cards by name (upper case). */
   cast: Record<string, CharCard>;
+  bookmarks: Bookmark[];
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;
@@ -238,6 +249,6 @@ export function newScript(title = 'Untitled', blocks?: Block[]): Script {
   return {
     v: 2, id: uid(), title, titlePage: emptyTitlePage(title),
     blocks: blocks && blocks.length ? blocks : [makeBlock('scene', '')],
-    scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, rev: 1, createdAt: t, updatedAt: t,
+    scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, bookmarks: [], rev: 1, createdAt: t, updatedAt: t,
   };
 }

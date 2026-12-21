@@ -18,7 +18,8 @@ export type BoardTab = 'cards' | 'beats' | 'outline' | 'map';
 export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene' | 'beat' | 'templates' | 'takes' | 'merge' | 'production'
   | 'ink' | 'shots' | 'read' | 'dictate' | 'timing' | 'radar' | 'scratch'
   | 'sync' | 'kept' | 'unlock'
-  | 'snapshots' | 'find' | 'reports' | 'goals' | 'cast' | 'char' | 'plots' | 'news' | 'diary';
+  | 'snapshots' | 'find' | 'reports' | 'goals' | 'cast' | 'char' | 'plots' | 'news' | 'diary'
+  | 'compare' | 'breakdown' | 'check' | 'marks';
 
 export interface Settings {
   theme: Theme;

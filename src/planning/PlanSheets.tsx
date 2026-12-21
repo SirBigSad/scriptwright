@@ -99,6 +99,7 @@ function SceneCard({ id }: { id: string }) {
         <button className="btn primary" onClick={() => { closeSheet(); goToBlock(id); }} data-act="scene-write">Write this scene</button>
         <button className="btn" onClick={() => openSheet('takes', id)} data-act="scene-takes">Takes{m?.takes?.length ? ` (${m.takes.length})` : ''}</button>
         <button className="btn" onClick={() => openSheet('shots', id)} data-act="scene-shots">Shots{m?.shots?.length ? ` (${m.shots.length})` : ''}</button>
+        <button className="btn" onClick={() => openSheet('breakdown', id)} data-act="scene-breakdown">Needs{m?.items?.length ? ` (${m.items.length})` : ''}</button>
         <button className="btn" disabled={k <= 0} onClick={() => nudgeScene(id, -1)}>Move earlier</button>
         <button className="btn" disabled={k < 0 || k >= scenes.length - 1} onClick={() => nudgeScene(id, 1)}>Move later</button>
       </div>

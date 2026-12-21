@@ -9,7 +9,7 @@ What it does:
 - Write in proper screenplay format in Courier Prime, with Enter and Tab moving between elements, and names, places and times offered as you type.
 - A pill in the thumb zone to switch elements, dual dialogue side by side, undo and redo.
 - Real page counting: page breaks, (MORE) and (CONT'D), no heading left alone at the foot of a page. A page view shows the script as it prints.
-- Open and export Final Draft (.fdx) and Fountain files. A Final Draft file keeps everything it came with.
+- Open Final Draft (.fdx), Fountain and typed PDF scripts; export Final Draft, Fountain, PDF, .rtf and .html. A Final Draft file keeps everything it came with.
 - Plan the story: index cards you drag to reorder scenes, a beat board with four story templates, an outline, and a map of the whole script. They are the script itself seen another way, so a change in one shows in all.
 - Takes: keep another wording of a line, or a whole scene as it stands, then compare, switch or merge place by place.
 - Production: lock scene numbers and pages (new work becomes 12A), revision colours with a * beside every changed line.
@@ -20,6 +20,7 @@ What it does:
 - Soft Linen, Warm Sepia and True Black Ink; focus fade; typewriter mode.
 - Sync between phone and PC through a private GitHub repo of your own, by a press or by itself when the app opens. Changes to different lines merge; if both changed the same line, the newer one is live and the other is kept as a take: nothing is overwritten without a copy, and a delete never beats an edit.
 - Snapshots of a whole script, find and replace, renaming a character everywhere, plotlines, character cards, reports, writing goals, and PDFs of the cards, beats and outline.
+- Compare drafts, a production breakdown, a format checker, bookmarks and go to, notes by kind, opening typed PDF scripts, and export to .rtf (Word, Google Docs) and .html.
 - A backup reminder, and a list of problems you can send that never contains your writing.
 - Backup: everything in one file, with a password if you want one.
 - Scripts written with the first Scriptwright are copied in the first time this one starts, and its backup files open too.

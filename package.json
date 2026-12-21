@@ -31,6 +31,7 @@
     "capacitor-secure-storage-plugin": "0.15.0",
     "idb": "^8.0.4",
     "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

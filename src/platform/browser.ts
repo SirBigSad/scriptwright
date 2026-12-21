@@ -1,18 +1,19 @@
 // A plain browser: what `pnpm dev` and the tests use, and the fallback everywhere else.
 import { webSpeech } from './speech';
+import { picked } from './types';
 import type { PickedFile, Platform } from './types';
 
 export function pickWithInput(): Promise<PickedFile | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.fdx,.fountain,.spmd,.txt,.xml,.json,.scriptwright,text/plain,text/xml,application/xml,application/json';
+    input.accept = '.fdx,.fountain,.spmd,.txt,.xml,.json,.scriptwright,.pdf,application/pdf,text/plain,text/xml,application/xml,application/json';
     input.style.display = 'none';
     input.setAttribute('data-file-input', '');
     input.onchange = async () => {
       const f = input.files?.[0];
       input.remove();
-      resolve(f ? { name: f.name, text: await f.text() } : null);
+      resolve(f ? picked(f.name, new Uint8Array(await f.arrayBuffer())) : null);
     };
     input.oncancel = () => { input.remove(); resolve(null); };
     document.body.appendChild(input);

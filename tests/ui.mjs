@@ -1126,6 +1126,142 @@ const run = async () => {
   ok(true, 'What’s new can be read again from Help');
   await ctx4.close();
 
+  // ===== compare drafts, the breakdown, the format checker, go to, bookmarks, notes, more files in and out =====
+  const ctx5 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  const s = await ctx5.newPage();
+  s.on('pageerror', (e) => errors.push(`studio: ${e}`));
+  s.on('console', (c) => { if (c.type() === 'error') errors.push(`studio: ${c.text()}`); });
+  const S = on(s);
+  const sTool = async (act) => { await S.menu(); await s.click(`${scope} [data-act=${act}]`); await s.waitForSelector('[data-testid=sheet]'); await s.waitForTimeout(320); };
+  const sText = (sel) => s.textContent(sel);
+  const sGet = async (sel) => { const [d] = await Promise.all([s.waitForEvent('download'), s.click(sel)]); const f = join(tmpdir(), `sw-st-${Date.now()}-${d.suggestedFilename()}`); await d.saveAs(f); return { name: d.suggestedFilename(), file: f, bytes: readFileSync(f) }; };
+  await s.goto(`http://localhost:${PORT}/`);
+  await s.waitForSelector('[data-testid=script] > .b');
+  await s.waitForTimeout(400);
+  const sample = await S.lines();
+  const sampleTitle = await sText('[data-testid=title]');
+
+  // The sample script out as a PDF, a word-processor file and a web page.
+  await S.menu(); await s.click(`${scope} .row:has-text("Export")`); await s.waitForSelector('[data-act=export-rtf]');
+  const rtf = await sGet('[data-act=export-rtf]');
+  ok(rtf.name.endsWith('.rtf') && rtf.bytes.toString('latin1').startsWith('{\\rtf1') && rtf.bytes.toString('latin1').includes('Courier'), 'Export writes a word-processor file (.rtf)');
+  await S.menu(); await s.click(`${scope} .row:has-text("Export")`); await s.waitForSelector('[data-act=export-html]');
+  const html = await sGet('[data-act=export-html]');
+  ok(html.name.endsWith('.html') && /^<!doctype html>/i.test(html.bytes.toString('utf8')) && html.bytes.toString('utf8').includes(sample.find((l) => l.startsWith('scene|')).slice(6)), 'Export writes a web page with the script in it');
+  await S.menu(); await s.click(`${scope} .row:has-text("Export")`); await s.waitForSelector('[data-act=export-pdf]');
+  const outPdf = await sGet('[data-act=export-pdf]');
+
+  // A snapshot, a change, and the two compared.
+  await sTool('snapshots');
+  await s.fill('[data-testid=snap-name]', 'Draft one');
+  await s.click('[data-act=snap-keep]');
+  await s.waitForSelector('[data-testid=snap-list] .entry');
+  await S.close();
+  await sTool('find');
+  await s.fill('[data-testid=find-q]', 'lamp');
+  await s.fill('[data-testid=find-to]', 'lantern');
+  await s.click('[data-act=replace-all]');
+  await S.close();
+  await sTool('compare');
+  await s.click('[data-testid=compare-drafts] .entry:has-text("Draft one")');
+  await s.waitForSelector('[data-testid=compare-list] .change');
+  const nCh = (await s.$$('[data-testid=compare-list] .change')).length;
+  ok(nCh >= 2 && (await sText('[data-testid=compare-totals]')).includes(`${nCh} changed, 0 added, 0 removed`), `Compare drafts lists what changed since a snapshot (${nCh} lines)`);
+  ok((await s.$$('[data-testid=compare-list] del')).length >= nCh && (await sText('[data-testid=compare-list] ins')).includes('lantern'), 'each change shows the old words struck out and the new ones marked');
+  await s.screenshot({ path: `${DIR}/47-compare.png` });
+  await s.click('[data-testid=compare-list] [data-act=take-back]');
+  await s.waitForFunction((n) => document.querySelectorAll('[data-testid=compare-list] .change').length === n - 1, nCh);
+  ok(true, 'Put the old line back takes one change back and leaves the rest');
+  await S.close();
+  ok((await S.lines()).join('\n').includes('lamp') && (await S.lines()).join('\n').includes('lantern'), 'and the script reads that way');
+
+  // The format checker.
+  await sTool('check');
+  const cleanSay = await sText('[data-testid=check-count]');
+  ok(cleanSay.startsWith('Nothing found'), 'the sample script passes the format check');
+  await S.close();
+  await S.menu(); await s.click(`${scope} [data-act=new]`);
+  await s.fill('[data-testid=new-title]', 'Pilot');
+  await s.selectOption('[data-testid=new-start]', 'hour');
+  await s.keyboard.press('Enter');
+  await s.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Pilot');
+  const pilot = await S.lines();
+  eq(pilot.filter((l) => l.startsWith('section|')).map((l) => l.slice(8)), ['Teaser', 'Act One', 'Act Two', 'Act Three', 'Act Four'], 'a new one-hour TV script starts with its teaser and four acts');
+  await s.click('[data-testid=script] > .b[data-t=scene]');
+  await s.keyboard.type('THE LAB');
+  await s.keyboard.press('Enter');
+  await s.keyboard.type('A kettle boils.');
+  await S.saved();
+  await sTool('check');
+  ok((await sText('[data-testid=check-list]')).includes('does not start with INT. or EXT.') && (await sText('[data-testid=check-list]')).includes('A scene heading with nothing written'), 'the checker finds a heading without INT. or EXT. and the empty scenes');
+  await s.screenshot({ path: `${DIR}/48-check.png` });
+  await s.click('[data-testid=check-list] .entry');
+  await s.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+  ok(true, 'tapping a finding goes to its line');
+
+  // Go to, bookmarks, notes.
+  await sTool('marks');
+  await s.fill('[data-testid=bookmark-name]', 'Fix this heading');
+  await s.click('[data-act=bookmark-add]');
+  await s.waitForSelector('[data-testid=bookmark-list] .entry');
+  ok((await sText('[data-testid=bookmark-list]')).includes('Fix this heading') && (await sText('[data-testid=bookmark-list]')).includes('Scene 1'), 'a bookmark is kept on the line being written');
+  await s.fill('[data-testid=goto-q]', '99');
+  await s.click('[data-act=goto-go]');
+  await s.waitForFunction(() => /no scene or page/.test(document.querySelector('[data-testid=toast]')?.textContent ?? ''));
+  await s.fill('[data-testid=goto-q]', '3');
+  await s.click('[data-act=goto-go]');
+  await s.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+  ok(true, 'Go to finds a scene by its number and says so when there is none');
+  await s.screenshot({ path: `${DIR}/49-goto.png` });
+
+  // The breakdown.
+  await sTool('breakdown');
+  await s.click('[data-testid=sheet] [data-scene-items]');
+  await s.fill('[data-testid=item-name]', 'Kettle');
+  await s.click('[data-act=item-add]');
+  await s.selectOption('[data-testid=item-cat]', 'vehicles');
+  await s.fill('[data-testid=item-name]', 'Milk float');
+  await s.click('[data-act=item-add]');
+  await s.fill('[data-testid=item-name]', 'milk float');
+  await s.click('[data-act=item-add]');
+  eq(await s.$$eval('[data-testid=item-list] .chip', (els) => els.map((e) => e.textContent.replace(' ×', ''))), ['Kettle', 'Milk float'], 'a scene lists what it needs, each thing once');
+  await s.screenshot({ path: `${DIR}/50-scene-needs.png` });
+  await s.click('[data-act=breakdown-all]');
+  await s.waitForSelector('[data-testid=breakdown]');
+  ok(/Props.*Kettle.*Scene 1/.test(await sText('[data-testid=breakdown]')) && /Vehicles.*Milk float/.test(await sText('[data-testid=breakdown]')), 'the breakdown gathers them by kind with their scenes');
+  await s.screenshot({ path: `${DIR}/51-breakdown.png` });
+  const bt = await sGet('[data-act=breakdown-text]');
+  ok(bt.name.endsWith('breakdown.txt') && bt.bytes.toString('utf8').includes('Kettle'), 'the breakdown saves as text');
+  const bp = await sGet('[data-act=breakdown-pdf]');
+  ok(bp.bytes.subarray(0, 5).toString() === '%PDF-', 'and as a PDF');
+  await S.close();
+
+  // A PDF read back into a script.
+  await S.menu();
+  const [pch] = await Promise.all([s.waitForEvent('filechooser'), s.click(`${scope} [data-act=import]`)]);
+  await pch.setFiles(outPdf.file);
+  await s.waitForFunction(() => /from the PDF/.test(document.querySelector('[data-testid=toast]')?.textContent ?? ''), null, { timeout: 30000 });
+  await s.waitForTimeout(400);
+  const back = (await S.lines()).filter((l) => !l.endsWith('|'));
+  const want = sample.filter((l) => !l.endsWith('|') && !l.startsWith('note|') && !l.startsWith('section|') && !l.startsWith('synopsis|'));
+  const same = want.filter((l) => back.includes(l)).length;
+  ok(same >= want.length * 0.9, `a PDF opens as a script: ${same} of ${want.length} lines come back as the same kind of line with the same words`);
+  ok((await sText('[data-testid=title]')) === sampleTitle, 'with its title from the title page');
+  await s.screenshot({ path: `${DIR}/52-from-pdf.png` });
+
+  // Groups on the character cards, and who gets the talk.
+  await sTool('cast');
+  await s.click('[data-testid=cast-list] .entry');
+  await s.fill('[data-testid=char-traits]', 'woman, 60s');
+  await s.click('[data-act=char-back]');
+  await S.close();
+  await sTool('reports');
+  await s.click('[data-tab=report-groups]');
+  ok(/woman.*1 character.*% of the talk/.test(await sText('[data-testid=sheet]')) && (await sText('[data-testid=sheet]')).includes('No group set'), 'Reports show who gets the talk by the groups written on the cards');
+  await s.screenshot({ path: `${DIR}/53-groups.png` });
+  await S.close();
+  await ctx5.close();
+
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
 };

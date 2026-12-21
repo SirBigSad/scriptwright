@@ -16,6 +16,7 @@ import { Sheet, Toggle } from '../ui/Sheets';
 import { useApp } from '../ui/state';
 import { findAll } from './find';
 import { report } from './reports';
+import { traitShares } from './notes';
 import { dayOf, lastDays, streak, wordCount } from './stats';
 
 const when = (iso: string): string => {
@@ -122,7 +123,9 @@ function Find() {
 function Reports() {
   const blocks = useApp((s) => s.blocks);
   const layout = useApp((s) => s.layout);
-  const [tab, setTab] = useState<'who' | 'where' | 'scenes'>('who');
+  const [tab, setTab] = useState<'who' | 'where' | 'scenes' | 'groups'>('who');
+  const cast = useApp((s) => s.script?.cast ?? {});
+  const groups = useMemo(() => traitShares(report(blocks, layout).characters, cast), [blocks, layout, cast]);
   const r = useMemo(() => report(blocks, layout), [blocks, layout]);
   const spoken = Math.max(1, r.totals.dialogue);
   return (
@@ -132,6 +135,7 @@ function Reports() {
         <button className={tab === 'who' ? 'on' : ''} onClick={() => setTab('who')} data-tab="report-who">Characters</button>
         <button className={tab === 'where' ? 'on' : ''} onClick={() => setTab('where')} data-tab="report-where">Places</button>
         <button className={tab === 'scenes' ? 'on' : ''} onClick={() => setTab('scenes')} data-tab="report-scenes">Scenes</button>
+        <button className={tab === 'groups' ? 'on' : ''} onClick={() => setTab('groups')} data-tab="report-groups">Groups</button>
       </div>
       <div className="report" data-testid="report">
         {tab === 'who' && (r.characters.length ? r.characters.map((c) => (
@@ -147,6 +151,19 @@ function Reports() {
         {tab === 'scenes' && (r.sceneList.length ? r.sceneList.map((s, k) => (
           <div key={k} className="entry flat"><b>{s.n}. {s.head}</b><small>p.{s.page} · {s.length}{s.who.length ? ` · ${s.who.join(', ')}` : ''}</small></div>
         )) : <p className="hint">No scenes yet.</p>)}
+        {tab === 'groups' && (
+          <>
+            <p className="hint">Who gets the talk, by the groups you wrote on the character cards (any words you like: woman, man, 60s, local). A character in two groups counts in both.</p>
+            {groups.map((g) => (
+              <div key={g.trait} className="entry flat">
+                <b>{g.trait === 'not set' ? 'No group set' : g.trait}</b>
+                <small>{g.characters} {g.characters === 1 ? 'character' : 'characters'} · {g.speeches} {g.speeches === 1 ? 'speech' : 'speeches'} · {g.words} words · {g.share}% of the talk</small>
+                <i className="bar"><i style={{ width: `${g.share}%` }} /></i>
+              </div>
+            ))}
+            {!groups.length && <p className="hint">Nobody speaks yet.</p>}
+          </>
+        )}
       </div>
       <div className="btns">
         <button className="btn primary" onClick={() => void saveReport('pdf')} data-act="report-pdf">Save all three as a PDF</button>

@@ -11,6 +11,10 @@ export const IconGoal = () => <I><circle cx="12" cy="12" r="8" /><circle cx="12"
 export const IconCast = () => <I><circle cx="9" cy="9" r="3.2" /><path d="M3 19c.6-3.2 3-5 6-5s5.4 1.8 6 5" /><path d="M16 6.2a3 3 0 0 1 0 5.6M18 14.5c1.6.7 2.6 2.2 3 4.5" /></I>;
 export const IconPlot = () => <I><path d="M3 7c4 0 5 5 9 5s5-5 9-5" /><path d="M3 17c4 0 5-5 9-5s5 5 9 5" /></I>;
 export const IconBug = () => <I><path d="M12 3 2.5 20h19z" /><path d="M12 10v4.5M12 17.3v.2" /></I>;
+export const IconGoto = () => <I><path d="M7 4h10v17l-5-4-5 4z" /></I>;
+export const IconCompare = () => <I><rect x="3" y="4" width="7" height="16" rx="1.5" /><rect x="14" y="4" width="7" height="16" rx="1.5" /><path d="M5.5 9h2M5.5 13h2M16.5 9h2M16.5 15h2" /></I>;
+export const IconCheck = () => <I><circle cx="12" cy="12" r="8.5" /><path d="m8 12.5 2.8 2.8L16 9.5" /></I>;
+export const IconList = () => <I><path d="M9 6h11M9 12h11M9 18h11" /><circle cx="4.5" cy="6" r="1" /><circle cx="4.5" cy="12" r="1" /><circle cx="4.5" cy="18" r="1" /></I>;
 export const IconMenu = () => <I><path d="M4 7h16M4 12h16M4 17h10" /></I>;
 export const IconUndo = () => <I><path d="M9 7 4 12l5 5" /><path d="M4 12h10a6 6 0 0 1 0 12h-1" transform="translate(0 -5)" /></I>;
 export const IconRedo = () => <I><path d="m15 7 5 5-5 5" /><path d="M20 12H10a6 6 0 0 0 0 12h1" transform="translate(0 -5)" /></I>;
