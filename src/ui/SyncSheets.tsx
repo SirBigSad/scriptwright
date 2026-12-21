@@ -2,8 +2,8 @@
 // copies (versions that lost a merge and can be put back).
 import { useEffect, useState } from 'react';
 import type { Kept } from '../sync/merge';
-import { closeSheet, openSheet, pickAndImport } from './actions';
-import { Sheet } from './Sheets';
+import { closeSheet, openSheet, pickAndImport, setSettings } from './actions';
+import { Sheet, Toggle } from './Sheets';
 import { useApp } from './state';
 import { dropKept, forgetSync, importLegacy, loadKept, openBackup, restoreKept, saveBackup, saveSyncSetup, syncNow } from './syncing';
 
@@ -61,12 +61,14 @@ function Sync() {
           </div>
         </>
       )}
+      {ready && !edit && <Toggle label="Sync by itself" hint="When the app opens, and when you come back to it after ten minutes or more. Never while you are writing." on={s.autoSync} set={(v) => setSettings({ autoSync: v })} />}
       {note && <p className="hint said" role="status" data-testid="sync-note">{note}</p>}
       {ready && !edit && <button className="row" onClick={() => { if (window.confirm('Turn sync off on this device? The token is forgotten. Your scripts stay here and in the repo.')) void forgetSync().then(() => setEdit(true)); }} data-act="sync-off"><span className="grow"><b>Turn sync off on this device</b><small>Forgets the token. Scripts stay where they are.</small></span></button>}
       <button className="row" onClick={() => openSheet('kept')} data-act="kept"><span className="grow"><b>Kept copies{keptCount ? ` (${keptCount})` : ''}</b><small>Versions a sync did not choose</small></span></button>
 
       <div className="lbl">Backup file</div>
       <p className="hint">One file with every script, series, note and drawing. Keep it anywhere. Opening a backup adds to what is here; nothing is replaced without a kept copy.</p>
+      <p className="hint" data-testid="backup-last">Last backup saved from this device: {when(s.lastBackup)}.</p>
       <label className="field"><span>Password (leave empty for none)</span><input type="password" value={password} autoComplete="new-password" onChange={(e) => setPassword(e.target.value)} data-testid="backup-password" /></label>
       {password && <p className="hint">Write the password down. Without it the backup cannot be opened by anyone, and there is no way to reset it.</p>}
       <div className="btns">

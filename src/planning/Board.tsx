@@ -64,6 +64,7 @@ function Cards() {
             <button className="text" onClick={() => openSheet('scene', s.id)}>{omitted ? 'Omitted' : m?.synopsis || s.syn || 'Tap to say what happens.'}</button>
             <footer>
               <span>p.{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1} · {eighths(len.get(s.id) ?? 0, layout?.perPage)}</span>
+              {(m?.plots ?? []).map((pid) => { const p = script.plots.find((x) => x.id === pid); return p ? <span key={pid} className="tag plot" style={{ '--ribbon': p.color } as React.CSSProperties}><i />{p.name}</span> : null; })}
               {beat && <span className="tag">{beat.title || 'Beat'}</span>}
               {m?.status && <span className={`tag st-${m.status}`}>{STATUS[m.status]}</span>}
               {m?.takes?.length ? <span className="tag">{m.takes.length} {m.takes.length === 1 ? 'take' : 'takes'}</span> : null}
@@ -198,6 +199,14 @@ function StoryMap() {
                 title={`${s.n}. ${s.head}`} onClick={() => goToBlock(s.id)} data-scene={s.id}><span>{s.n}</span></button>
             ))}
           </div>
+          {script.plots.map((p) => (
+            <div key={p.id} className="map-plot" data-plot={p.id}>
+              {spans.filter(({ s }) => script.scenes[s.id]?.plots?.includes(p.id)).map(({ s, x, w }) => (
+                <button key={s.id} style={{ left: pct(x), width: pct(w), background: p.color }} title={`${p.name}: scene ${s.n}`} aria-label={`${p.name}: scene ${s.n}`} onClick={() => openSheet('scene', s.id)} />
+              ))}
+              <span>{p.name}</span>
+            </div>
+          ))}
           <div className="map-ruler">
             {ticks.map((t, k) => <span key={k} style={{ left: pct(t / pages) }}>{t === 0 ? 'p.1' : t}</span>)}
           </div>

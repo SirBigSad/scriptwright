@@ -26,6 +26,21 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Check the types, the style rules, the tests and the web build
         run: pnpm tsc --noEmit && pnpm eslint . && pnpm vitest run && pnpm build
+      # The built app is opened in a real browser at phone size and used the way a writer would.
+      - name: Get a browser for the test
+        run: |
+          npm install -g playwright
+          npx playwright install --with-deps chromium
+      - name: Use the app in the browser
+        run: NODE_PATH="$(npm root -g)" node tests/ui.mjs
+      - name: Keep the pictures the test took
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-pictures
+          path: tests/shots
+          if-no-files-found: ignore
+          retention-days: 7
 
   # 2. The phone app.
   build-android:

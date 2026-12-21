@@ -379,3 +379,34 @@ button:disabled { opacity: .35; cursor: default; }
 .kept { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 2px; }
 .kept small { color: var(--ink-2); font-size: 12px; }
 .kept p { margin: 6px 0 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 7%, transparent); font: 13px/1.35 "Courier Prime", monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- snapshots, find, reports, goals, characters, plotlines, problems ---------- */
+.seg.wrap { flex-wrap: wrap; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 10px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; background: var(--paper); color: var(--ink-2); font-size: 14px; font-weight: 600; }
+.chip i { width: 10px; height: 10px; border-radius: 50%; background: var(--ribbon, var(--line)); }
+.chip.on { border-color: var(--ribbon, var(--accent)); background: color-mix(in srgb, var(--ribbon, var(--accent)) 18%, transparent); color: var(--ink); }
+.tag.plot { display: inline-flex; align-items: center; gap: 4px; }
+.tag.plot i { width: 7px; height: 7px; border-radius: 50%; background: var(--ribbon); }
+.map-plot { position: relative; height: 18px; margin-top: 4px; }
+.map-plot button { position: absolute; top: 4px; height: 10px; min-width: 4px; padding: 0; border: 0; border-radius: 3px; }
+.map-plot span { position: sticky; left: 0; display: inline-block; font-size: 10px; font-weight: 700; line-height: 18px; color: var(--ink-2); background: color-mix(in srgb, var(--paper) 80%, transparent); padding: 0 4px; border-radius: 4px; pointer-events: none; }
+.bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 2px; background: var(--accent); }
+.bar.big { height: 8px; border-radius: 4px; margin: 10px 0 4px; }
+.stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.stat { padding: 12px 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); text-align: center; }
+.stat b { display: block; font-size: 26px; line-height: 1.1; }
+.stat span { display: block; font-size: 12px; color: var(--ink-2); }
+.chart { display: flex; align-items: flex-end; gap: 4px; height: 90px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.chart i { flex: 1; min-width: 0; border-radius: 3px 3px 0 0; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.chart i.met { background: var(--sage); }
+.find-hit { display: flex; align-items: center; gap: 8px; }
+.find-hit > .mono { flex: 1; min-width: 0; min-height: 44px; padding: 4px 0; border: 0; background: none; text-align: left; font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.find-hit small { flex: none; }
+.find-hit mark { background: color-mix(in srgb, var(--accent) 35%, transparent); color: inherit; border-radius: 3px; }
+.entry span small { display: inline; margin-right: 6px; font-weight: 700; }
+.news { margin: 0 0 8px; padding-left: 20px; list-style: disc; }
+.news li { margin: 8px 0; }
+.broken { max-width: 420px; margin: 18vh auto 0; padding: 24px; text-align: center; }
+.broken h2 { font-size: 20px; }

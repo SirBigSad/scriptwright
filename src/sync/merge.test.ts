@@ -19,7 +19,7 @@ function script(spec: string[], at = T0, rev = 1): Script {
     blocks.push(blk(id, 'scene', `INT. ${id.toUpperCase()} - DAY`));
     for (const w of (rest ?? '').trim().split(/\s+/).filter(Boolean)) blocks.push(blk(`${id}${w}`, 'action', `${id} ${w}`));
   }
-  return { v: 2, id: 'S', title: 'Test', titlePage: { title: 'Test', credit: '', author: '', source: '', draft: '', contact: '' }, blocks, scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, rev, createdAt: T0, updatedAt: at };
+  return { v: 2, id: 'S', title: 'Test', titlePage: { title: 'Test', credit: '', author: '', source: '', draft: '', contact: '' }, blocks, scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, rev, createdAt: T0, updatedAt: at };
 }
 /** A later version: some lines reworded, on a device at a time. */
 function edit(s: Script, words: Record<string, string>, at: string, dev: string, more: Partial<Script> = {}): Script {
@@ -74,7 +74,7 @@ describe('a script: one side changed', () => {
 });
 
 describe('a script: both changed the same scene', () => {
-  const mine = edit(base, { s1a: 'mine, older' }, T1, 'phone'), theirs = edit(base, { s1b: 'theirs, newer' }, T2, 'pc');
+  const mine = edit(base, { s1a: 'mine, older' }, T1, 'phone'), theirs = edit(base, { s1a: 'theirs, newer' }, T2, 'pc');
   it('the newer one is live and the other is kept as a take and as a kept copy', () => {
     const r = mergeScript(base, mine, theirs, ctx);
     expect(texts(r.script)).toContain('theirs, newer');
@@ -139,7 +139,12 @@ describe('a script: found by review', () => {
     const all = JSON.stringify(r.script);
     expect(all).toContain('pc alt');
     expect(all).toContain('phone alt');
-    expect(r.kept).toHaveLength(1);
+    expect(r.kept).toEqual([]); // different lines: merged line by line, nothing lost and nothing to keep
+    // The same line on both sides is a clash, and the loser is kept.
+    const clash = { ...base, blocks: base.blocks.map((b) => (b.id === 's1a' ? take(b, 'pc alt', T2, 'pc') : b)), rev: 2, updatedAt: T2 };
+    const c = mergeScript(base, mine, clash, ctx);
+    expect(c.kept).toHaveLength(1);
+    expect(JSON.stringify(c)).toContain('phone alt');
   });
   it('kept copies of two scripts never share an id', () => {
     const open = (id: string): Script => ({ ...base, id, blocks: [blk('t', 'action', 'start')] });
@@ -165,6 +170,41 @@ describe('a script: found by review', () => {
     expect(order(r.script)).toEqual(['s1', 's3']);
     expect(r.kept.map((k) => k.kind).sort()).toEqual(['card', 'scene']);
     expect(r.kept.find((k) => k.kind === 'scene')!.blocks!.map((b) => b.text)).toContain('another go');
+  });
+});
+
+describe('a script: both changed the same scene, line by line', () => {
+  it('different lines of one scene are merged with nothing to keep, either way round', () => {
+    const mine = edit(base, { s1a: 'mine' }, T1, 'phone'), theirs = edit(base, { s1b: 'theirs' }, T2, 'pc');
+    for (const r of [mergeScript(base, mine, theirs, ctx), mergeScript(base, theirs, mine, flip)]) {
+      expect(texts(r.script).slice(0, 3)).toEqual(['INT. S1 - DAY', 'mine', 'theirs']);
+      expect(r.kept).toEqual([]);
+      expect(r.script.scenes.s1).toBeUndefined();
+    }
+  });
+  it('a line added on one side and another changed on the other both arrive, in place', () => {
+    const added: Script = { ...base, blocks: [base.blocks[0], base.blocks[1], blk('new', 'action', 'a new line', T1, 1, 'phone'), ...base.blocks.slice(2)], rev: 2, updatedAt: T1 };
+    const r = mergeScript(base, added, edit(base, { s1b: 'changed' }, T2, 'pc'), ctx);
+    expect(texts(r.script).slice(0, 4)).toEqual(['INT. S1 - DAY', 's1 a', 'a new line', 'changed']);
+    expect(r.kept).toEqual([]);
+  });
+  it('a line deleted on one side and changed on the other is a clash: the scene is kept both ways', () => {
+    const cut: Script = { ...base, blocks: base.blocks.filter((b) => b.id !== 's1b'), rev: 2, updatedAt: T2 };
+    for (const r of [mergeScript(base, cut, edit(base, { s1b: 'still wanted' }, T1, 'pc'), ctx), mergeScript(base, edit(base, { s1b: 'still wanted' }, T1, 'pc'), cut, flip)]) {
+      expect(r.kept).toHaveLength(1);
+      expect(JSON.stringify([r.script.blocks, r.script.scenes])).toContain('still wanted');
+    }
+  });
+  it('plotlines and character cards merge one by one', () => {
+    const card = (goal: string, at: string, rev: number) => ({ role: '', age: '', job: '', goal, conflict: '', voice: '', notes: '', rev, updatedAt: at });
+    const b0: Script = { ...base, plots: [{ id: 'p1', name: 'A story', color: '#C2664A', rev: 1, updatedAt: T0 }], cast: { MAYA: card('home', T0, 1), JON: card('out', T0, 1) } };
+    const mine = { ...b0, cast: { MAYA: card('home, fast', T1, 2), JON: card('out, mine', T1, 2) }, rev: 2, updatedAt: T1 };
+    const theirs = { ...b0, plots: [...b0.plots, { id: 'p2', name: 'B story', color: '#7C9A82', rev: 1, updatedAt: T2 }], cast: { MAYA: b0.cast.MAYA, JON: card('out, theirs', T2, 2), ANA: card('new', T2, 1) }, rev: 2, updatedAt: T2 };
+    const r = mergeScript(b0, mine, theirs, ctx);
+    expect(r.script.plots.map((p) => p.name)).toEqual(['A story', 'B story']);
+    expect(Object.fromEntries(Object.entries(r.script.cast).map(([k, v]) => [k, v.goal]))).toEqual({ MAYA: 'home, fast', JON: 'out, theirs', ANA: 'new' });
+    expect(r.kept).toHaveLength(1);
+    expect(r.kept[0].label).toContain('Character card: JON');
   });
 });
 

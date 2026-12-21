@@ -15,7 +15,7 @@ const T0 = '2026-01-01T10:00:00.000Z';
 const blk = (id: string, type: Block['type'], text: string, at = T0, rev = 1, dev = 'base'): Block => ({ id, type, text, rev, updatedAt: at, deviceId: dev });
 const script = (id: string, title: string, words: string): Script => ({
   v: 2, id, title, titlePage: { title, credit: 'Written by', author: '', source: '', draft: '', contact: '' },
-  blocks: [blk(`${id}-h`, 'scene', 'INT. ROOM - DAY'), blk(`${id}-a`, 'action', words)], scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, rev: 1, createdAt: T0, updatedAt: T0,
+  blocks: [blk(`${id}-h`, 'scene', 'INT. ROOM - DAY'), blk(`${id}-a`, 'action', words)], scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, rev: 1, createdAt: T0, updatedAt: T0,
 });
 const reword = (s: Script, words: string, at: string, dev: string): Script => ({ ...s, blocks: s.blocks.map((b) => (b.type === 'action' ? { ...b, text: words, rev: b.rev + 1, updatedAt: at, deviceId: dev } : b)), rev: s.rev + 1, updatedAt: at });
 
@@ -272,12 +272,13 @@ describe('scripts from the first Scriptwright', () => {
     const lib = fromLegacy([old], []);
     const s = lib.scripts[0];
     expect(s.beats).toMatchObject([{ id: 't1', title: 'Opening', text: 'We meet Maya.' }]);
-    expect(s.scenes.b1).toMatchObject({ status: 'draft', beatId: 't1', color: '#7C9A82' });
+    expect(s.scenes.b1).toMatchObject({ status: 'draft', beatId: 't1', plots: ['l1'] });
+    expect(s.plots).toMatchObject([{ id: 'l1', name: 'A story', color: '#7C9A82' }]);
+    expect(s.cast.MAYA).toMatchObject({ role: 'Driver', goal: 'Get home', pinned: true });
     expect(s.scenes.b1.shots).toMatchObject([{ framing: 'Wide', note: 'The bus alone · SFX: rain' }]);
     const notes = lib.scratch.map((n) => n.text);
     expect(notes).toContain('What if the bus never stops?');
     expect(notes.some((t) => t.includes('logline: A driver and a stranger.'))).toBe(true);
-    expect(notes.some((t) => t.startsWith('Characters of Night Bus') && t.includes('MAYA') && t.includes('Role: Driver') && t.includes('Goal: Get home'))).toBe(true);
   });
   it('brings a series with its episodes in order and its bible', () => {
     const show = { id: 'sh1', name: 'Night Lines', made: 1740000000000, arcs: [], gone: [], chars: { JON: { role: 'Stranger' } }, rel: { 'JON|MAYA': 'Old friends' }, facts: [{ id: 'f1', who: 'MAYA', x: 'Never late.', at: 1, from: null }] };
@@ -286,7 +287,7 @@ describe('scripts from the first Scriptwright', () => {
     const s = lib.shows[0];
     expect(s).toMatchObject({ id: 'legacy-show-sh1', title: 'Night Lines' });
     expect(s.episodes).toEqual([{ scriptId: 'legacy-e1', code: '101', status: 'draft' }, { scriptId: 'legacy-e2', code: '102', status: 'draft' }]);
-    expect(s.bible.map((b) => `${b.kind}:${b.name}:${b.text}`).sort()).toEqual(['character:JON:Role: Stranger', 'character:MAYA:Role: Driver\nGoal: Get home', 'note:JON and MAYA:Old friends', 'note:MAYA:Never late.']);
+    expect(s.bible.map((b) => `${b.kind}:${b.name}:${b.text}`).sort()).toEqual(['character:JON:Role: Stranger', 'character:MAYA:Role: Driver\nGoal: Get home', 'fact:MAYA:Never late.', 'relation:JON and MAYA:Old friends']);
   });
   it('gives the same result every time, and passes over a damaged file', () => {
     const files = { 'p-abc': JSON.stringify(old), 'p-broken': '{"id":"x","blocks":[', index: '[]', settings: '{}', 'snap-abc': '[]' };

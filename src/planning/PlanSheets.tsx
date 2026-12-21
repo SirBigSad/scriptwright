@@ -9,6 +9,7 @@ import {
   nudgeScene, omitScene, openSheet, renameUnit, sceneForBeat, setPagesLocked, setSceneMeta, setScenesLocked, startRevision, stopRevision,
   switchTake, updateBeat, useLineTake as pickLineTake,
 } from '../ui/actions';
+import { toggleScenePlot } from '../ui/more';
 import { Sheet, Toggle } from '../ui/Sheets';
 import { useApp } from '../ui/state';
 import { sceneBlocks } from './structure';
@@ -19,7 +20,7 @@ export const CARD_COLORS: { name: string; value: string }[] = [
   { name: 'Ochre', value: '#C9A24B' }, { name: 'Plum', value: '#8E6C8A' },
 ];
 
-function Colors({ value, set }: { value?: string; set: (v: string | undefined) => void }) {
+export function Colors({ value, set }: { value?: string; set: (v: string | undefined) => void }) {
   return (
     <div className="dots" role="radiogroup" aria-label="Colour">
       <button role="radio" aria-checked={!value} className={`dot none${!value ? ' on' : ''}`} aria-label="No colour" onClick={() => set(undefined)} />
@@ -31,7 +32,7 @@ function Colors({ value, set }: { value?: string; set: (v: string | undefined) =
 }
 
 /** A text field that writes its value when you leave it or the sheet closes, so one change is one step of undo. */
-function Late({ label, value, commit, many, placeholder, testid }: { label: string; value: string; commit: (v: string) => void; many?: boolean; placeholder?: string; testid?: string }) {
+export function Late({ label, value, commit, many, placeholder, testid }: { label: string; value: string; commit: (v: string) => void; many?: boolean; placeholder?: string; testid?: string }) {
   const [v, setV] = useState(value);
   const live = useRef({ v, value, commit });
   useEffect(() => { live.current = { v, value, commit }; });
@@ -86,6 +87,14 @@ function SceneCard({ id }: { id: string }) {
           </select>
         </label>
       )}
+      <div className="lbl">Plotlines</div>
+      <div className="chips" data-testid="scene-plots">
+        {script.plots.map((p) => {
+          const on = !!m?.plots?.includes(p.id);
+          return <button key={p.id} className={`chip${on ? ' on' : ''}`} aria-pressed={on} style={{ '--ribbon': p.color } as React.CSSProperties} onClick={() => toggleScenePlot(id, p.id)}><i />{p.name}</button>;
+        })}
+        <button className="chip" onClick={() => openSheet('plots')} data-act="scene-plots-edit">{script.plots.length ? 'Edit plotlines' : 'Name the A and B stories'}</button>
+      </div>
       <div className="btns">
         <button className="btn primary" onClick={() => { closeSheet(); goToBlock(id); }} data-act="scene-write">Write this scene</button>
         <button className="btn" onClick={() => openSheet('takes', id)} data-act="scene-takes">Takes{m?.takes?.length ? ` (${m.takes.length})` : ''}</button>

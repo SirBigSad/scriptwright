@@ -826,8 +826,24 @@ const run = async () => {
   ok(hub.history().length > waitingAt && Object.values(hub.files()).some((t) => t.includes('Nobody is aboard. Fog.')), 'the waiting sync runs by itself when the app is opened with a connection');
   await page.waitForSelector('[data-testid=syncing]', { state: 'detached' });
 
+  // ----- sync by itself: turned on, the next opening of the app sends what was written -----
+  await A.sync();
+  await page.click('[data-testid=sheet] [role=switch]:has-text("Sync by itself")');
+  await A.close();
+  await page.click('[data-testid=script] > .b:nth-child(2)');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Gulls.');
+  await A.saved();
+  const autoAt = hub.history().length;
+  await page.reload();
+  await page.waitForSelector('[data-testid=script] > .b');
+  for (let i = 0; i < 40 && hub.history().length === autoAt; i++) await page.waitForTimeout(250);
+  ok(hub.history().length > autoAt && Object.values(hub.files()).some((t) => t.includes('Fog. Gulls.')), 'with Sync by itself on, opening the app syncs without a press');
+  await page.waitForSelector('[data-testid=syncing]', { state: 'detached' });
+
   // ----- a backup file with a password, opened on a device that has never synced -----
   await A.sync();
+  ok((await page.textContent('[data-testid=backup-last]')).includes('never'), 'the sheet says no backup has been saved yet');
   await page.fill('[data-testid=backup-password]', 'open sesame');
   const [bdl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=backup-save]')]);
   const bfile = join(tmpdir(), `sw-${Date.now()}.scriptwright-backup.json`);
@@ -839,6 +855,7 @@ const run = async () => {
   const [pdl] = await Promise.all([page.waitForEvent('download'), page.click('[data-act=backup-save]')]);
   const pfile = join(tmpdir(), `sw-plain-${Date.now()}.json`);
   await pdl.saveAs(pfile);
+  ok(!(await page.textContent('[data-testid=backup-last]')).includes('never'), 'saving a backup is remembered');
   ok(readFileSync(pfile, 'utf8').includes('The boat waits.') && !readFileSync(pfile, 'utf8').includes('good-token'), 'without a password it is plain, and still has no token in it');
   await A.close();
   const ctx3 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide });
@@ -862,7 +879,7 @@ const run = async () => {
   const thirdScripts = await C.scripts();
   ok(thirdScripts.includes('Harbour') && thirdScripts.includes('Night Bus') && thirdScripts.includes('The Lamplighter'), 'the right password opens it and its scripts are added to what was there');
   await C.open('Harbour');
-  eq((await C.lines())[1], 'action|The boat waits. Nobody is aboard. Fog.', 'a script from the backup reads as it was saved');
+  eq((await C.lines())[1], 'action|The boat waits. Nobody is aboard. Fog. Gulls.', 'a script from the backup reads as it was saved');
   // An old Scriptwright backup opens the same way.
   const oldBackup = join(tmpdir(), `sw-old-${Date.now()}.scriptwright`);
   writeFileSync(oldBackup, JSON.stringify({ scriptwright: 1, made: 1, projects: [{ ...oldScript, id: 'zzz', title: 'Old Backup Script' }], shows: [], snaps: {} }));
@@ -873,6 +890,241 @@ const run = async () => {
   ok((await C.scripts()).includes('Old Backup Script'), 'a backup made by the old Scriptwright opens too');
   await ctx3.close();
   await ctx2.close();
+
+  // ===== snapshots, find, characters, plotlines, reports, goals, the plan on paper, problems, what's new =====
+  const ctx4 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  const m = await ctx4.newPage();
+  m.on('pageerror', (e) => { if (!String(e).includes('Test problem')) errors.push(`more: ${e}`); });
+  m.on('console', (c) => { if (c.type() === 'error' && !c.text().includes('Test problem')) errors.push(`more: ${c.text()}`); });
+  const M = on(m);
+  const mTool = async (act) => { await M.menu(); await m.click(`${scope} [data-act=${act}]`); await m.waitForSelector('[data-testid=sheet]'); await m.waitForTimeout(320); };
+  const mShot = (name) => m.screenshot({ path: `${DIR}/${name}.png` });
+  const text = (sel) => m.textContent(sel);
+  const download = async (sel) => { const [d] = await Promise.all([m.waitForEvent('download'), m.click(sel)]); const f = join(tmpdir(), `sw-dl-${Date.now()}-${d.suggestedFilename()}`); await d.saveAs(f); return { name: d.suggestedFilename(), bytes: readFileSync(f) }; };
+  await m.goto(`http://localhost:${PORT}/`);
+  await m.waitForSelector('[data-testid=script] > .b');
+  await m.waitForTimeout(400);
+  ok(!(await m.$('[data-testid=sheet]')), 'a first start is not interrupted by a What’s new card');
+
+  // Find and replace.
+  await mTool('find');
+  await m.fill('[data-testid=find-q]', 'lamp');
+  eq(await text('[data-testid=find-count]'), '5 places', 'Find counts every place, capitals or not');
+  await m.fill('[data-testid=find-q]', 'he');
+  const loose = parseInt(await text('[data-testid=find-count]'), 10);
+  await m.click('[data-testid=sheet] [role=switch]:has-text("Whole words only")');
+  const whole = parseInt(await text('[data-testid=find-count]'), 10);
+  ok(whole >= 1 && whole < loose, `whole words only leaves "the" and "she" alone when looking for "he" (${whole} of ${loose})`);
+  await m.fill('[data-testid=find-q]', 'lamp');
+  await m.fill('[data-testid=find-to]', 'lantern');
+  await mShot('38-find');
+  await m.click('[data-testid=find-list] [data-act=replace-one]');
+  eq(await text('[data-testid=find-count]'), '4 places', 'Replace changes just that one');
+  await m.click('[data-act=replace-all]');
+  eq(await text('[data-testid=find-count]'), '0 places', 'Replace all changes the rest');
+  ok((await M.lines()).join('\n').includes('under the first lantern') && (await M.lines()).join('\n').includes('gas lamp after another') === false && (await M.lines()).join('\n').includes('gas lantern after another'), 'the script reads with the new word');
+  // Rename a character.
+  await m.selectOption('[data-testid=rename-from]', 'NELL');
+  await m.fill('[data-testid=rename-to]', 'Ada');
+  await m.click('[data-act=rename-go]');
+  await m.waitForFunction(() => /ADA in \d+ places/.test(document.querySelector('[data-testid=toast]')?.textContent ?? ''));
+  await M.close();
+  const renamed = await M.lines();
+  ok(renamed.filter((l) => l === 'character|ADA').length === 3 && !renamed.join('\n').includes('NELL') && renamed.join('\n').includes('ADA OKAFOR, 60s') && renamed.includes("scene|INT. ADA'S KITCHEN - NIGHT"), 'renaming a character changes every cue and every mention, in its capitals');
+  await m.keyboard.press('Control+f');
+  await m.waitForSelector('[data-testid=find-q]');
+  ok(true, 'Ctrl+F opens Find');
+  await M.close();
+  await M.saved();
+
+  // Snapshots.
+  await mTool('snapshots');
+  await m.fill('[data-testid=snap-name]', 'Before the fog');
+  await m.click('[data-act=snap-keep]');
+  await m.waitForSelector('[data-testid=snap-list] .entry');
+  ok((await text('[data-testid=snap-list]')).includes('Before the fog'), 'a snapshot is kept under its name');
+  await M.close();
+  const beforeFog = await M.lines();
+  await m.click('[data-testid=script] > .b:nth-child(2)');
+  await m.keyboard.press('End');
+  await m.keyboard.type(' Fog rolls in over everything.');
+  await M.saved();
+  ok((await M.lines())[1].includes('Fog rolls in over everything.'), 'the script is changed after the snapshot');
+  await mTool('snapshots');
+  ok((await m.$$('[data-act=save-back]')).length >= 1, 'the saves the app kept by itself are listed too');
+  await mShot('39-snapshots');
+  m.once('dialog', (d) => d.accept());
+  await m.click('[data-testid=snap-list] [data-act=snap-back]');
+  await m.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+  eq(await M.lines(), beforeFog, 'going back to a snapshot makes the script as it was then');
+  await mTool('snapshots');
+  ok((await text('[data-testid=snap-list]')).includes('Before going back to “Before the fog”'), 'and the script as it was a moment ago is kept as a snapshot first');
+  m.once('dialog', (d) => d.accept());
+  await m.click('[data-testid=snap-list] .entry:has-text("Before going back") [data-act=snap-delete]');
+  await m.waitForFunction(() => document.querySelectorAll('[data-testid=snap-list] .entry').length === 1);
+  ok(true, 'a snapshot can be deleted');
+  await M.close();
+  await m.click('[aria-label=Undo]:visible');
+  ok((await M.lines())[1].includes('Fog rolls in over everything.'), 'undo takes the going back away again');
+  await m.click('[aria-label=Redo]:visible');
+  await M.saved();
+
+  // Writing goals.
+  await mTool('goals');
+  const today = +(await text('[data-testid=goal-today] b'));
+  ok(today >= 1 && today < 40, `words written today are counted, and going back to a snapshot is not counted as un-writing (${today})`);
+  await m.fill('[data-testid=goal-input]', '5');
+  ok((await text('[data-testid=goal-today]')).includes('of 5 words today'), 'a daily goal can be set');
+  eq(await text('[data-testid=goal-streak] b'), today >= 5 ? '1' : '0', 'the streak counts today once the goal is met');
+  await mShot('40-goals');
+  await M.close();
+
+  // Plotlines.
+  await mTool('plots');
+  await m.fill('[data-testid=plot-new]', 'The lamps');
+  await m.click('[data-act=plot-add]');
+  await m.fill('[data-testid=plot-new]', 'The boy');
+  await m.click('[data-act=plot-add]');
+  ok((await m.$$('[data-testid=plot-list] .entry')).length === 2, 'plotlines are added by name');
+  await M.close();
+  await m.click('[data-act=board]');
+  await m.click('[data-tab=cards]');
+  await m.click('[data-testid=cards] .card .head');
+  await m.waitForSelector('[data-testid=scene-plots]');
+  await m.click('[data-testid=scene-plots] .chip:has-text("The lamps")');
+  await m.click('[data-testid=scene-plots] .chip:has-text("The boy")');
+  await m.waitForTimeout(200);
+  await mShot('41-scene-plotlines');
+  await M.close();
+  ok((await text('[data-testid=cards] .card')).includes('The lamps') && (await text('[data-testid=cards] .card')).includes('The boy'), 'a scene put on plotlines shows them on its card');
+  await m.click('[data-tab=map]');
+  ok((await m.$$('.map-plot')).length === 2 && (await m.$$('.map-plot button')).length === 2, 'the map has a row for each plotline, with its scenes');
+  await mShot('42-map-plotlines');
+  await mTool('plots');
+  m.once('dialog', (d) => d.accept());
+  await m.click('[data-testid=plot-list] .entry:has-text("1 scene") [data-act=plot-delete]');
+  await m.waitForFunction(() => document.querySelectorAll('[data-testid=plot-list] .entry').length === 1);
+  await M.close();
+  ok((await m.$$('.map-plot')).length === 1, 'deleting a plotline takes it off the map; the scene stays');
+
+  // The plan on paper.
+  await M.menu();
+  await m.click(`${scope} .row:has-text("Export")`);
+  await m.waitForSelector('[data-act=plan-cards]');
+  await m.waitForTimeout(320);
+  await mShot('43-export');
+  for (const kind of ['cards', 'outline']) {
+    const d = await download(`[data-act=plan-${kind}]`);
+    ok(d.name === `The Lamplighter ${kind}.pdf` && d.bytes.subarray(0, 5).toString() === '%PDF-' && d.bytes.length > 5000, `the ${kind} are saved as a PDF`);
+  }
+  await m.click('[data-act=plan-beats]');
+  await m.waitForFunction(() => /no beats to print/.test(document.querySelector('[data-testid=toast]')?.textContent ?? ''));
+  ok(true, 'with no beats, it says so instead of making an empty PDF');
+  await M.close();
+  await m.click('[data-act=write]');
+
+  // Characters.
+  await mTool('cast');
+  ok((await text('[data-testid=cast-list]')).includes('ADA') && (await text('[data-testid=cast-list]')).includes('BOY'), 'everyone who speaks is listed');
+  await m.click('[data-testid=cast-list] .entry:has-text("ADA")');
+  await m.fill('[data-testid=char-goal]', 'Keep the hill lit.');
+  await m.fill('[data-testid=char-role]', 'Lead');
+  await m.click('[data-testid=sheet] [role=switch]:has-text("Pinned")');
+  await m.waitForTimeout(150);
+  await mShot('44-character-card');
+  await m.click('[data-act=char-back]');
+  await m.waitForSelector('[data-testid=cast-list]');
+  ok((await text('[data-testid=cast-list] .entry:has-text("ADA")')).includes('pinned') && (await text('[data-testid=cast-list] .entry:has-text("ADA")')).includes('Lead'), 'a card is written and pinned');
+  await m.fill('[data-testid=cast-new]', 'the mayor');
+  await m.click('[data-act=cast-add]');
+  await m.waitForSelector('[data-testid=char-role]');
+  await m.click('[data-act=char-back]');
+  ok((await text('[data-testid=cast-list]')).includes('THE MAYOR'), 'someone who has not spoken yet can have a card');
+  await M.close();
+  await M.menu();
+  await m.click(`${scope} [data-act=ref-toggle]`);
+  await m.waitForSelector('[data-testid=ref-drawer]');
+  await m.click('[data-ref=cast]');
+  ok((await text('[data-testid=ref-drawer]')).includes('Keep the hill lit.') && !(await text('[data-testid=ref-drawer]')).includes('THE MAYOR'), 'pinned cards sit in the reference drawer, under Cast');
+  await mShot('45-cast-in-drawer');
+  await m.click('[data-testid=ref-drawer] [aria-label="Close the reference drawer"]');
+
+  // Reports.
+  await mTool('reports');
+  ok(/1 page · 2 scenes · \d+ words/.test(await text('[data-testid=report-totals]')), 'Reports give the totals');
+  ok(/ADA\s*3 speeches/.test(await text('[data-testid=report]')), 'who speaks how much');
+  await m.click('[data-tab=report-where]');
+  ok((await text('[data-testid=report]')).includes('HILL STREET') && (await text('[data-testid=report]')).includes('1 outside'), 'where the scenes are set');
+  await m.click('[data-tab=report-scenes]');
+  ok((await text('[data-testid=report]')).includes('1. EXT. HILL STREET - DUSK'), 'and the scene list');
+  await mShot('46-reports');
+  const rt = await download('[data-act=report-text]');
+  ok(rt.name === 'The Lamplighter report.txt' && /ADA\s+3\s+\d+\s+1\s+1/.test(rt.bytes.toString()) && rt.bytes.toString().includes('HILL STREET'), 'the report is saved as text');
+  const rp = await download('[data-act=report-pdf]');
+  ok(rp.bytes.subarray(0, 5).toString() === '%PDF-', 'and as a PDF');
+  await M.close();
+
+  // Problems: the crash diary.
+  await M.menu();
+  ok((await text(`${scope} [data-act=diary]`)).includes('None written down'), 'with no problems the menu says so');
+  if (!wide) { await m.mouse.click(W - 6, H / 2); await m.waitForSelector('[data-testid=drawer]', { state: 'detached' }); }
+  await m.evaluate(() => { setTimeout(() => { throw new Error('Test problem'); }, 0); });
+  await m.waitForTimeout(200);
+  await mTool('diary');
+  const diary = await text('[data-testid=diary-list]');
+  ok(diary.includes('Test problem') && /Before it: .*ref-toggle/.test(diary), 'a problem is written down with the names of the last buttons pressed');
+  ok(!diary.includes('lantern') && !diary.includes('Keep the hill lit'), 'and with nothing that was written');
+  await mShot('47-problems');
+  const dd = await download('[data-act=diary-send]');
+  ok(dd.name === 'Scriptwright problems.txt' && dd.bytes.toString().includes('Test problem') && !dd.bytes.toString().includes('lantern'), 'the list can be saved as a text file');
+  await m.reload();
+  await m.waitForSelector('[data-testid=script] > .b');
+  await mTool('diary');
+  ok((await text('[data-testid=diary-list]')).includes('Test problem'), 'it is still there after the app is closed and opened');
+  await m.click('[data-act=diary-clear]');
+  ok((await text('[data-testid=diary-list]')).includes('No problems recorded'), 'and can be cleared');
+  await M.close();
+
+  // Everything written above is still there after reopening.
+  await mTool('cast');
+  ok((await text('[data-testid=cast-list] .entry:has-text("ADA")')).includes('pinned'), 'character cards are saved with the script');
+  await M.close();
+  await mTool('goals');
+  ok((await text('[data-testid=goal-today]')).includes('of 5 words today') && +(await text('[data-testid=goal-today] b')) === today, 'the goal and today’s words are remembered');
+  await M.close();
+
+  // What's new, and the backup reminder: as after an update, with nothing backed up for three weeks.
+  await m.evaluate(() => new Promise((done, fail) => {
+    const open = indexedDB.open('scriptwright_v1');
+    open.onerror = () => fail(open.error);
+    open.onsuccess = () => {
+      const tx = open.result.transaction('settings', 'readwrite');
+      const st = tx.objectStore('settings');
+      const get = st.get('settings');
+      get.onsuccess = () => { st.put({ key: 'settings', value: { ...get.result.value, newsSeen: 'an-older-build', since: new Date(Date.now() - 21 * 86400000).toISOString(), backupAsked: null } }); };
+      tx.oncomplete = () => { open.result.close(); done(); };
+    };
+  }));
+  await m.reload();
+  await m.waitForSelector('[data-testid=news]');
+  ok((await m.$$('[data-testid=news] li')).length >= 8, 'after an update, the What’s new card opens once');
+  ok(/No backup has left this device for 21 days/.test(await text('[data-testid=toast]')), 'and after three weeks with no backup or sync, the app says so');
+  await mShot('48-whats-new');
+  await m.click('[data-act=news-ok]');
+  await M.menu();
+  ok((await text(`${scope} [data-testid=sync-row]`)).includes('No backup for 21 days'), 'the menu shows it too');
+  if (!wide) { await m.mouse.click(W - 6, H / 2); await m.waitForSelector('[data-testid=drawer]', { state: 'detached' }); }
+  await m.reload();
+  await m.waitForSelector('[data-testid=script] > .b');
+  await m.waitForTimeout(500);
+  ok(!(await m.$('[data-testid=sheet]')) && !(await m.$('[data-testid=toast]')), 'neither comes back the next time the app opens');
+  await M.menu();
+  await m.click(`${scope} .row:has-text("Help")`);
+  await m.waitForSelector('[data-act=news]');
+  await m.click('[data-act=news]');
+  await m.waitForSelector('[data-testid=news]');
+  ok(true, 'What’s new can be read again from Help');
+  await ctx4.close();
 
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

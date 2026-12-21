@@ -86,6 +86,13 @@ export function letters(k: number): string {
   return s;
 }
 
+/** A 1, B 2 … Z 26, AA 27. */
+export function unletters(s: string): number {
+  let k = 0;
+  for (const c of s) k = k * 26 + (c.charCodeAt(0) - 64);
+  return k;
+}
+
 export interface SceneRow {
   /** Index of the heading block, and one past the scene's last block. */
   i: number; end: number;
@@ -107,7 +114,9 @@ export function scenes(blocks: readonly Block[]): SceneRow[] {
   const out: SceneRow[] = [];
   let cur: SceneRow | null = null;
   let n = 0, base = '', extra = 0;
-  const locked = blocks.some((b) => b.type === 'scene' && b.sceneNumber);
+  const taken = new Set<string>();
+  for (const b of blocks) if (b.type === 'scene' && b.sceneNumber) taken.add(b.sceneNumber);
+  const locked = taken.size > 0;
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (b.type === 'scene') {
@@ -116,7 +125,13 @@ export function scenes(blocks: readonly Block[]): SceneRow[] {
       let no: string;
       if (!locked) no = String(n);
       else if (b.sceneNumber) { no = b.sceneNumber; base = b.sceneNumber; extra = 0; }
-      else { extra++; no = base ? base + letters(extra) : letters(extra) + '1'; }
+      else {
+        extra++;
+        // After 12A comes 12B, as on a set; only where 12B is already a scene does it become 12AA.
+        const m = base.match(/^(\d+)([A-Z]+)$/);
+        const next = m ? m[1] + letters(unletters(m[2]) + extra) : '';
+        no = !base ? letters(extra) + '1' : next && !taken.has(next) ? next : base + letters(extra);
+      }
       cur = { i, end: blocks.length, id: b.id, n: no, head: b.text.trim().toUpperCase(), syn: '', who: [] };
       out.push(cur);
     } else if (cur) {

@@ -1,6 +1,7 @@
 // The reference drawer: the bible, the beats, this scene's takes or the scratchpad, open beside the
 // page while you write. On a wide screen it sits to the right; on a phone it takes the lower part.
 import { useMemo } from 'react';
+import { CARD_FIELDS } from '../model/ast';
 import { sceneOf } from '../model/rules';
 import { sceneBlocks } from '../planning/structure';
 import { openSheet, setView } from '../ui/actions';
@@ -10,7 +11,7 @@ import type { RefTab } from '../ui/state';
 import { setRefTab, setSeriesTab, toggleRef } from '../ui/tools';
 import { ScratchList } from './ToolSheets';
 
-const TABS: { id: RefTab; label: string }[] = [{ id: 'scratch', label: 'Scratchpad' }, { id: 'bible', label: 'Bible' }, { id: 'beats', label: 'Beats' }, { id: 'takes', label: 'Takes' }];
+const TABS: { id: RefTab; label: string }[] = [{ id: 'scratch', label: 'Scratchpad' }, { id: 'bible', label: 'Bible' }, { id: 'beats', label: 'Beats' }, { id: 'takes', label: 'Takes' }, { id: 'cast', label: 'Cast' }];
 
 function BibleRef() {
   const shows = useApp((s) => s.shows);
@@ -19,6 +20,22 @@ function BibleRef() {
   if (!show) return <p className="hint">This script is not an episode of a series yet. <button className="tag link" onClick={() => setView('series')}>Open Series</button></p>;
   if (!show.bible.length) return <p className="hint">The bible of “{show.title}” is empty. <button className="tag link" onClick={() => { setSeriesTab('bible'); setView('series'); }}>Write it</button></p>;
   return <>{show.bible.map((b) => <div key={b.id} className="entry flat"><b>{b.name}</b><span>{b.text}</span></div>)}</>;
+}
+
+function CastRef() {
+  const cast = useApp((s) => s.script?.cast ?? {});
+  const names = Object.keys(cast).filter((n) => cast[n].pinned).sort();
+  if (!names.length) return <p className="hint">No pinned characters. <button className="tag link" onClick={() => openSheet('cast')}>Open Characters</button> and pin the cards you want at hand.</p>;
+  return (
+    <>
+      {names.map((n) => (
+        <button key={n} className="entry" onClick={() => openSheet('char', n)}>
+          <b>{n}</b>
+          {CARD_FIELDS.filter((f) => cast[n][f.k]).map((f) => <span key={f.k}><small>{f.label}</small>{cast[n][f.k]}</span>)}
+        </button>
+      ))}
+    </>
+  );
 }
 
 function BeatsRef() {
@@ -66,6 +83,7 @@ export function RefDrawer() {
         {tab === 'bible' && <BibleRef />}
         {tab === 'beats' && <BeatsRef />}
         {tab === 'takes' && <TakesRef />}
+        {tab === 'cast' && <CastRef />}
       </div>
     </aside>
   );

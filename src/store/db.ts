@@ -11,6 +11,8 @@ import { stable } from '../sync/merge';
 import type { Kept, Library } from '../sync/merge';
 
 export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number }
+/** A named copy of a whole script, made on purpose. They stay on the device they were made on. */
+export interface Snapshot { id: string; scriptId: string; name: string; at: string; script: Script }
 interface VersionRow { key: string; id: string; rev: number; savedAt: string; script: Script }
 
 interface Schema extends DBSchema {
@@ -20,7 +22,7 @@ interface Schema extends DBSchema {
   settings: { key: string; value: { key: string; value: unknown } };
   // Made now so the layout of the database never has to change for the later phases.
   shows: { key: string; value: Show };
-  snapshots: { key: string; value: { id: string } };
+  snapshots: { key: string; value: Snapshot };
   scratch: { key: string; value: ScratchNote };
   sketches: { key: string; value: Sketch };
   syncState: { key: string; value: { id: string; state: SyncState } };
@@ -92,12 +94,28 @@ export async function listVersions(id: string): Promise<{ rev: number; savedAt: 
 
 export async function deleteScript(id: string): Promise<void> {
   const d = await db();
-  const tx = d.transaction(['scripts', 'meta', 'versions'], 'readwrite');
+  const tx = d.transaction(['scripts', 'meta', 'versions', 'snapshots'], 'readwrite');
+  for (const row of await tx.objectStore('snapshots').getAll()) if (row.scriptId === id) await tx.objectStore('snapshots').delete(row.id);
   await tx.objectStore('scripts').delete(id);
   await tx.objectStore('meta').delete(id);
   for (const k of await tx.objectStore('versions').index('byScript').getAllKeys(id)) await tx.objectStore('versions').delete(k);
   await tx.done;
 }
+
+// ---------- snapshots ----------
+export const MAX_SNAPSHOTS = 40;
+/** A script's snapshots, the newest first. */
+export async function listSnapshots(scriptId: string): Promise<Snapshot[]> {
+  const all = await (await db()).getAll('snapshots');
+  return all.filter((r) => r.scriptId === scriptId).map((r) => ({ ...r, script: tidyScript(r.script) })).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1));
+}
+/** Keeps a snapshot. A script holds 40 at most: the oldest goes when a 41st is made. */
+export async function putSnapshot(s: Snapshot): Promise<void> {
+  const d = await db();
+  await d.put('snapshots', s);
+  for (const old of (await listSnapshots(s.scriptId)).slice(MAX_SNAPSHOTS)) await d.delete('snapshots', old.id);
+}
+export async function deleteSnapshot(id: string): Promise<void> { await (await db()).delete('snapshots', id); }
 
 // ---------- sync ----------
 const GONE = 'deletedScripts';

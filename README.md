@@ -18,7 +18,9 @@ What it does:
 - Table read in a voice per character, dictation with spoken commands, running time and a stopwatch, a continuity check, shot lists.
 - Series: episodes on a status board, a shared bible, who and where across episodes, one search over all of them. A reference drawer keeps notes and the bible beside the page.
 - Soft Linen, Warm Sepia and True Black Ink; focus fade; typewriter mode.
-- Sync between phone and PC through a private GitHub repo of your own. If both changed the same scene, the newer one is live and the other is kept as a take: nothing is overwritten without a copy, and a delete never beats an edit.
+- Sync between phone and PC through a private GitHub repo of your own, by a press or by itself when the app opens. Changes to different lines merge; if both changed the same line, the newer one is live and the other is kept as a take: nothing is overwritten without a copy, and a delete never beats an edit.
+- Snapshots of a whole script, find and replace, renaming a character everywhere, plotlines, character cards, reports, writing goals, and PDFs of the cards, beats and outline.
+- A backup reminder, and a list of problems you can send that never contains your writing.
 - Backup: everything in one file, with a password if you want one.
 - Scripts written with the first Scriptwright are copied in the first time this one starts, and its backup files open too.
 - Scripts are saved on the device as you write. No accounts, no ads, no tracking. Nothing leaves the device unless you set up sync, and then only to your own repo.

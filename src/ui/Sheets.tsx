@@ -6,10 +6,12 @@ import type { TitlePage } from '../model/ast';
 import { ToolSheets } from '../features/ToolSheets';
 import { PlanSheets } from '../planning/PlanSheets';
 import { revisionCounts } from '../features/production';
-import { closeSheet, createScript, exportPdf, exportScript, setPaper, setSettings, setTitlePage } from './actions';
+import { closeSheet, openSheet, createScript, exportPdf, exportScript, setPaper, setSettings, setTitlePage } from './actions';
 import { IconClose } from './icons';
 import { useApp } from './state';
+import { exportPlan } from './more';
 import { SyncSheets } from './SyncSheets';
+import { MoreSheets } from '../features/MoreSheets';
 import type { Theme } from './state';
 
 export function Sheet({ title, children }: { title: string; children: ReactNode }) {
@@ -65,19 +67,25 @@ function Look() {
 function Files() {
   const blocks = useApp((s) => s.blocks);
   const marked = revisionCounts(blocks).size > 0;
+  const hasInk = useApp((s) => (s.script?.pins.length ?? 0) > 0);
+  const hasShots = useApp((s) => Object.values(s.script?.scenes ?? {}).some((m) => m.shots?.length));
+  const [ink, setInk] = useState(true);
+  const [shots, setShots] = useState(false);
   const [titlePage, setTitle] = useState(true);
   const [sceneNumbers, setNumbers] = useState(true);
   const [watermark, setWatermark] = useState('');
   const [mode, setMode] = useState<'across' | 'foot'>('across');
   const [revisedOnly, setRevised] = useState(false);
   const [busy, setBusy] = useState(false);
-  const go = () => { setBusy(true); void exportPdf({ titlePage, sceneNumbers, watermark: watermark.trim(), watermarkMode: mode, revisedOnly: revisedOnly && marked }).finally(() => setBusy(false)); };
+  const go = () => { setBusy(true); void exportPdf({ titlePage, sceneNumbers, watermark: watermark.trim(), watermarkMode: mode, revisedOnly: revisedOnly && marked, ink: ink && hasInk, shots: shots && hasShots }).finally(() => setBusy(false)); };
   return (
     <Sheet title="Export">
       <div className="lbl">PDF</div>
       <Toggle label="Title page" hint="First page, from the Title page sheet." on={titlePage} set={setTitle} />
       <Toggle label="Scene numbers" hint="In both margins, beside each heading." on={sceneNumbers} set={setNumbers} />
       {marked && <Toggle label="Revised pages only" hint="Just the pages that carry a revision mark." on={revisedOnly} set={setRevised} />}
+      {hasInk && <Toggle label="Margin ink" hint="Your hand-drawn notes, beside their lines." on={ink} set={setInk} />}
+      {hasShots && <Toggle label="Shot lists" hint="On pages of their own, after the script." on={shots} set={setShots} />}
       <label className="field"><span>Watermark (leave empty for none)</span><input value={watermark} placeholder="A reader's name, or DRAFT" onChange={(e) => setWatermark(e.target.value)} data-testid="watermark" /></label>
       {watermark.trim() && (
         <div className="seg" style={{ marginTop: 8 }}>
@@ -86,6 +94,12 @@ function Files() {
         </div>
       )}
       <div className="btns"><button className="btn primary" disabled={busy} onClick={go} data-act="export-pdf">{busy ? 'Making the PDF…' : 'Save as PDF'}</button></div>
+      <div className="lbl">The plan, to print</div>
+      <div className="btns">
+        <button className="btn" onClick={() => void exportPlan('cards')} data-act="plan-cards">Scene cards</button>
+        <button className="btn" onClick={() => void exportPlan('beats')} data-act="plan-beats">Beats</button>
+        <button className="btn" onClick={() => void exportPlan('outline')} data-act="plan-outline">Outline</button>
+      </div>
       <div className="lbl">Other formats</div>
       <button className="row" onClick={() => void exportScript('fdx')} data-act="export-fdx">
         <span className="grow"><b>Final Draft (.fdx)</b><small>Opens in Final Draft and most screenwriting apps.</small></span>
@@ -145,8 +159,14 @@ function Help() {
           <tr><td>Page view</td><td>The page button at the top shows the script as it prints, with page breaks, (MORE) and (CONT'D). Tap a line to write there.</td></tr>
           <tr><td>Cards, beats, outline, map</td><td>The cards button at the top shows the script as index cards. Drag a card by its dots to move the scene; tap it for its colour, what happens, and its beat. Beats are the big moments; start from a story template or write your own. The map shows how long each scene is and where the beats fall.</td></tr>
           <tr><td>Takes</td><td>The Takes button on the pill keeps another wording of a line, or the whole scene as it is now, beside the script. Later you can compare, switch, or merge place by place. Whatever you leave is kept.</td></tr>
-          <tr><td>Revisions and locks</td><td>In the menu. Lock scene numbers and pages once the script is out, so new work becomes 12A. Start a revision colour and every changed line gets a <kbd>*</kbd> in the margin, on screen, in the PDF and in Final Draft files.</td></tr>
-          <tr><td>PDF</td><td>Export makes a PDF in Courier Prime with a title page, scene numbers, an optional watermark, or only the revised pages.</td></tr>
+          <tr><td>Revisions and locks</td><td>In the menu. Lock scene numbers and pages once the script is out, so new work becomes 12A, and the next one after it 12B. Start a revision colour and every changed line gets a <kbd>*</kbd> in the margin, on screen, in the PDF and in Final Draft files.</td></tr>
+          <tr><td>PDF</td><td>Export makes a PDF in Courier Prime with a title page, scene numbers, an optional watermark, or only the revised pages. Bold, italic and underline print as they are marked. It can add your margin ink beside its lines and the shot lists at the end. The same sheet prints the scene cards, the beats or the outline.</td></tr>
+          <tr><td>Snapshots</td><td>In the menu. Keep a named copy of the whole script before a big change, and go back to it any time; the script as it was is kept first, and undo works. The three saves before the newest are listed there too. Snapshots stay on the device they were made on.</td></tr>
+          <tr><td>Find and replace</td><td>In the menu, or <kbd>Ctrl+F</kbd>. Finds words through the whole script, replaces one or all, and renames a character in every cue and every mention.</td></tr>
+          <tr><td>Characters</td><td>In the menu. A card for each character: role, age, job, goal, conflict, voice and notes. Pin a card and it stays in the reference drawer under Cast.</td></tr>
+          <tr><td>Plotlines</td><td>In the menu. Name the stories that run through the script, then put scenes on them from a scene’s card. They show as tags on the cards and as rows on the map.</td></tr>
+          <tr><td>Reports</td><td>In the menu. Who speaks how much, where the scenes are set, and a scene list with pages and lengths, to save as a PDF or as text.</td></tr>
+          <tr><td>Writing goals</td><td>In the menu. Words written today on this device, a daily goal if you want one, and how many days in a row you have met it.</td></tr>
           <tr><td>S Pen and ink</td><td>The ink button on the pill pins a hand-drawn note to the line you are on; it shows in the margin. Shots can each have a drawn frame, and the scratchpad takes handwriting. Once the pen has touched a drawing, only the pen draws, so your hand can rest. The pen's button rubs out.</td></tr>
           <tr><td>Scratchpad</td><td>In the menu. A place for ideas that are not in any script yet, typed or written by hand. A note can be put into the script when it is ready.</td></tr>
           <tr><td>Table read</td><td>In the menu. The script read aloud, each character in a voice, pitch and speed you can choose. The line being read is marked.</td></tr>
@@ -154,16 +174,19 @@ function Help() {
           <tr><td>Timing</td><td>In the menu. An estimate of the running time by scene and act, and a stopwatch to time a read-through scene by scene.</td></tr>
           <tr><td>Continuity</td><td>In the menu. Who first appears where, the story's days, tags like <kbd>#lighter</kbd> written in notes followed from set-up to callback, and things that may not add up.</td></tr>
           <tr><td>Shot list</td><td>On a scene's card: framing, movement, lens and a drawn frame for each shot.</td></tr>
-          <tr><td>Series</td><td>In the menu. Episodes on a status board, a shared bible, who and where across episodes, and one search over all of them.</td></tr>
-          <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats or this scene's takes open beside the page.</td></tr>
+          <tr><td>Series</td><td>In the menu. Episodes on a status board, a shared bible of characters, places, relationships, facts and notes, who and where across episodes, and one search over all of them.</td></tr>
+          <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats, this scene's takes or your pinned character cards open beside the page.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
           <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain and backups. Export writes Final Draft, Fountain and PDF. A Final Draft file keeps everything it came with.</td></tr>
-          <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other. If both changed the same scene, the newer one goes into the script and the other is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
+          <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other, or turn on Sync by itself and it runs when the app opens and when you come back to it. If both devices changed different lines of one scene, both changes are kept. If both changed the same line, the newer one goes into the script and the other version of the scene is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
           <tr><td>Backup</td><td>Save a backup makes one file with everything, with a password if you want one. There is no way to reset a forgotten password. Open a backup adds what is in it to what is here. Backups from the old Scriptwright open too.</td></tr>
-          <tr><td>Old scripts</td><td>Scripts written with the first Scriptwright on this phone are copied in the first time this one starts. Bring in scripts from the old app, under Sync and backup, does it again by hand. Its snapshots and plotlines are not carried over; plotline colours become card colours.</td></tr>
+          <tr><td>Backup reminder</td><td>If nothing has left this device for two weeks (no backup file and no sync), the app says so once a week, and the menu shows it. It never makes a backup file by itself.</td></tr>
+          <tr><td>Problems</td><td>In the menu. If something goes wrong inside the app, it is written down with the names of the last buttons pressed, never with your writing. You can save or share the list as a text file, or clear it.</td></tr>
+          <tr><td>Old scripts</td><td>Scripts written with the first Scriptwright on this phone are copied in the first time this one starts. Bring in scripts from the old app, under Sync and backup, does it again by hand. Its plotlines and character cards come with each script, and a series keeps its facts and relationships in the bible. Its snapshots are not carried over.</td></tr>
         </tbody></table>
         <p>Your scripts are saved on this device as you write. Nothing is sent anywhere unless you set up sync, and then only to your own private repo when you press Sync.</p>
+        <div className="btns"><button className="btn" onClick={() => openSheet('news')} data-act="news">What’s new in this build</button></div>
         <p style={{ fontSize: 12 }}>Scriptwright 2 · build {__BUILD__}</p>
       </div>
     </Sheet>
@@ -177,5 +200,5 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
-  return <><PlanSheets /><ToolSheets /><SyncSheets /></>;
+  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /></>;
 }

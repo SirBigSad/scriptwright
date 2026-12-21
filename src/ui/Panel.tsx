@@ -2,8 +2,9 @@
 // A drawer on a phone, always there on a wide screen.
 import { goToBlock, openScript, openSheet, pickAndImport, removeScript, setDrawer, setView } from './actions';
 import { toggleRef } from './tools';
-import { IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
+import { IconCast, IconFind, IconGoal, IconPlot, IconReport, IconSnap, IconBug, IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
 import { useApp } from './state';
+import { backupDue } from '../features/stats';
 
 const when = (iso: string): string => {
   const d = new Date(iso);
@@ -17,6 +18,11 @@ export function Panel() {
   const caret = useApp((s) => s.caret);
   const layout = useApp((s) => s.layout);
   const kept = useApp((s) => s.keptCount);
+  const snags = useApp((s) => s.diaryCount);
+  const cards = useApp((s) => Object.keys(s.script?.cast ?? {}).length);
+  const plots = useApp((s) => s.script?.plots.length ?? 0);
+  const settings = useApp((s) => s.settings);
+  const stale = backupDue({ ...settings, backupAsked: null }, Date.now());
   let here = -1;
   scenes.forEach((s, k) => { if (s.i <= caret.i) here = k; });
 
@@ -38,9 +44,15 @@ export function Panel() {
       <button className="row" onClick={() => openSheet('title')}><IconTitle /><span className="grow"><b>Title page</b></span></button>
       <button className="row" onClick={() => openSheet('files')}><IconExport /><span className="grow"><b>Export</b><small>PDF, Final Draft or Fountain</small></span></button>
       <button className="row" onClick={() => openSheet('production')} data-act="production"><IconLock /><span className="grow"><b>Revisions and locks</b><small>Colours, * marks, locked numbers and pages</small></span></button>
+      <button className="row" onClick={() => openSheet('snapshots')} data-act="snapshots"><IconSnap /><span className="grow"><b>Snapshots</b><small>Keep a copy, go back to an earlier one</small></span></button>
+      <button className="row" onClick={() => openSheet('find')} data-act="find"><IconFind /><span className="grow"><b>Find and replace</b><small>Words, or a character’s name everywhere</small></span></button>
+      <button className="row" onClick={() => openSheet('cast')} data-act="cast"><IconCast /><span className="grow"><b>Characters</b><small>{cards ? `${cards} ${cards === 1 ? 'card' : 'cards'}` : 'A card for each: goal, conflict, voice'}</small></span></button>
+      <button className="row" onClick={() => openSheet('plots')} data-act="plots"><IconPlot /><span className="grow"><b>Plotlines</b><small>{plots ? `${plots} ${plots === 1 ? 'story' : 'stories'} running` : 'The A, B and C stories'}</small></span></button>
+      <button className="row" onClick={() => openSheet('reports')} data-act="reports"><IconReport /><span className="grow"><b>Reports</b><small>Who speaks, where, and a scene list</small></span></button>
       <button className="row" onClick={() => openSheet('look')}><IconLook /><span className="grow"><b>Look</b><small>Paper, focus fade, typewriter</small></span></button>
 
       <div className="lbl" style={{ marginLeft: 12 }}>Tools</div>
+      <button className="row" onClick={() => openSheet('goals')} data-act="goals"><IconGoal /><span className="grow"><b>Writing goals</b><small>Words today and your streak</small></span></button>
       <button className="row" onClick={() => openSheet('scratch')} data-act="scratch"><IconNote /><span className="grow"><b>Scratchpad</b><small>Ideas, typed or written by hand</small></span></button>
       <button className="row" onClick={() => openSheet('read')} data-act="read"><IconVoice /><span className="grow"><b>Table read</b><small>Hear it in different voices</small></span></button>
       <button className="row" onClick={() => openSheet('dictate')} data-act="dictate"><IconMic /><span className="grow"><b>Dictate</b><small>Speak lines into the script</small></span></button>
@@ -63,8 +75,9 @@ export function Panel() {
       </div>
       <button className="row" onClick={() => openSheet('new')} data-act="new"><IconPlus /><span className="grow"><b>New script</b></span></button>
       <button className="row" onClick={() => void pickAndImport()} data-act="import"><IconOpen /><span className="grow"><b>Open a file</b><small>Final Draft (.fdx), Fountain or a backup</small></span></button>
-      <button className="row" onClick={() => openSheet('sync')} data-act="sync"><IconSync /><span className="grow"><b>Sync and backup</b><small>{kept ? `${kept} kept ${kept === 1 ? 'copy' : 'copies'} · ` : ''}Phone and PC, backup files</small></span></button>
+      <button className="row" onClick={() => openSheet('sync')} data-act="sync"><IconSync /><span className="grow"><b>Sync and backup</b><small data-testid="sync-row">{kept ? `${kept} kept ${kept === 1 ? 'copy' : 'copies'} · ` : ''}{stale !== null ? `No backup for ${stale} days` : 'Phone and PC, backup files'}</small></span></button>
       <button className="row" onClick={() => openSheet('help')}><IconHelp /><span className="grow"><b>Help</b></span></button>
+      <button className="row" onClick={() => openSheet('diary')} data-act="diary"><IconBug /><span className="grow"><b>Problems</b><small>{snags ? `${snags} written down` : 'None written down'}</small></span></button>
     </>
   );
 }

@@ -107,7 +107,7 @@ export async function saveBackup(password: string): Promise<void> {
     await saveNow();
     const text = await makeBackup(await readLibrary(), app.getState().settings.deviceName, now(), password || undefined);
     const r = await platform().saveFile(`Scriptwright ${stamp()}.scriptwright-backup.json`, 'application/json', text);
-    if (r !== 'cancelled') toast(password ? 'Backup saved, locked with your password.' : 'Backup saved.');
+    if (r !== 'cancelled') { setSettings({ lastBackup: now() }); toast(password ? 'Backup saved, locked with your password.' : 'Backup saved.'); }
   } catch (e) { console.error(e); toast('The backup could not be made.'); }
 }
 
@@ -274,11 +274,19 @@ export async function restoreKept(k: Kept): Promise<void> {
 }
 
 // ---------- starting up ----------
+const AUTO_GAP = 10 * 60 * 1000;
 hooks.bootSync = async () => {
   const st = app.getState();
   app.setState({ hasToken: !!(await platform().secret(TOKEN).catch(() => null)), keptCount: (await listKept()).length });
   // Once, by itself: whatever the first Scriptwright left on this device is copied in.
   if (!st.settings.legacyDone) await importLegacy(false);
   // A sync that found no connection last time runs now, if there is one.
-  if (app.getState().hasToken && st.settings.syncRepo && navigator.onLine !== false && (await syncWaiting())) void syncNow(true);
+  const can = () => { const s = app.getState(); return s.hasToken && !!s.settings.syncRepo && navigator.onLine !== false && !s.syncing; };
+  if (can() && (st.settings.autoSync || (await syncWaiting()))) void syncNow(true);
+  // Automatic sync: also when you come back to the app after ten minutes or more. Never while you write.
+  document.addEventListener('visibilitychange', () => {
+    const s = app.getState();
+    if (document.visibilityState !== 'visible' || !s.settings.autoSync || !can() || s.sheet || s.readState !== 'off') return;
+    if (Date.now() - (Date.parse(s.settings.lastSync ?? '') || 0) >= AUTO_GAP) void syncNow(true);
+  });
 };

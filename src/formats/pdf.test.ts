@@ -8,7 +8,7 @@ import { paginate } from '../pagination/paginate';
 import { makePdf } from './pdf';
 
 const font = (n: string) => new Uint8Array(readFileSync(new URL(`../../public/fonts/CourierPrime-${n}.ttf`, import.meta.url)));
-const fonts = { regular: font('Regular'), bold: font('Bold'), italic: font('Italic') };
+const fonts = { regular: font('Regular'), bold: font('Bold'), italic: font('Italic'), boldItalic: font('BoldItalic') };
 
 /** Everything drawn on the pages, as the PDF's own drawing commands. */
 function content(bytes: Uint8Array): string {

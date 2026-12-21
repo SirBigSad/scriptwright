@@ -42,7 +42,8 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 - `src/spen/` — `ink.ts` (strokes, pressure, palm rejection, eraser, outlines; pure), `InkCanvas.tsx`.
 - `src/ui/tools.ts` — the actions for all of the above; it builds on `actions.ts` (never the other way round).
 - `src/sync/` — `merge.ts` (the three-way merge, pure), `engine.ts` (one press of Sync), `github.ts` (the git data API, one commit a sync), `backup.ts` (the backup file, AES-GCM), `legacy.ts` (the first Scriptwright's scripts and backups). `src/ui/syncing.ts` holds the actions, `src/ui/SyncSheets.tsx` the screens. `tests/fakehub.mjs` is the stand-in GitHub for the unit tests and the browser test.
-- `.github/workflows/build.yml` — check, Android, Windows, one release (main and `v*` tags only). It keeps the old file's name so a build can be started by hand on the branch.
+- `src/features/` also: `find.ts` (find, replace, rename a character), `reports.ts` (reports, and the cards and outline laid out for printing), `stats.ts` (words a day, streak, backup reminder), `diary.ts` (the crash diary) — all pure — and `MoreSheets.tsx` (snapshots, find, reports, goals, characters, plotlines, What's new, problems). `src/ui/more.ts` holds their actions (it builds on `actions.ts`), `src/ui/news.ts` the What's new card, `src/formats/planpdf.ts` the card and list PDFs (fetched only when asked for, like `pdf.ts`).
+- `.github/workflows/build.yml` — check (the gate, then the browser test at phone size), Android, Windows, one release (main and `v*` tags only). It keeps the old file's name so a build can be started by hand on the branch.
 
 ## Rules that must hold
 
@@ -53,8 +54,10 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 5. **Sync never overwrites silently.** The losing version is kept as a scene take (`from: 'conflict'`) and in the `conflicts` store (`{iso}_{id}`, shown as Kept copies). A delete never beats an edit. Any change to `merge.ts` needs its rule tested in both directions.
 6. **No fake buttons.** Every control does real work. Something not built yet is not shown, or says plainly that it is coming.
 7. **No secrets in the repo.** The one exception is `android/release.p12`, the owner's shared key, committed on purpose so updates install over the old app. Never replace it. The sync token lives only in `platform().secret` (Android Keystore, Windows Credential Manager): never in settings, IndexedDB, a backup, the sync repo or a log.
-8. **Keep the help true** (`Help` in `src/ui/Sheets.tsx`). Wording: plain, short, concrete. Never "click".
-9. **Original only.** No Final Draft names in the look, no copied assets, templates or sample text.
+8. **Every release gets a What's new card**: a new `id` and lines in `src/ui/news.ts`, in plain words, and it must say what was left out.
+9. **The crash diary never holds writing**: only messages, shortened stacks and the code names of buttons (`data-act`), never a button's words.
+10. **Keep the help true** (`Help` in `src/ui/Sheets.tsx`). Wording: plain, short, concrete. Never "click".
+11. **Original only.** No Final Draft names in the look, no copied assets, templates or sample text.
 
 ## Gotchas
 
@@ -68,6 +71,10 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 - A line changed while a revision runs is marked in `editBlock` (`setRevision`); new and pasted blocks are marked in `core.ts`.
 - Speaking and listening go through `platform()` (`voices`, `speak`, `stopSpeaking`, `canListen`, `listen`): Web Speech in a browser and on Windows, Capacitor plugins on Android. Never call `speechSynthesis` from a screen.
 - A sketch is strokes (`x, y, pressure` numbers) in the `sketches` store; a script only holds sketch ids (`pins`, `shots[].sketchId`). Series and scratchpad rows are deleted by a gravestone (`deleted: true`) so the delete can sync.
+- Plotlines (`script.plots`), character cards (`script.cast`, keyed by the name in capitals) go through `updateScript`, like scenes and beats; a scene's plotlines are ids in `SceneMeta.plots`. Renaming a character moves the card and the table-read voice with it (`renameCharacter` in `more.ts`).
+- Snapshots, the words-per-day count (`wordDays`), the goal and the diary are per device: never in sync or a backup. Words are counted only in `saveNow` (`hooks.wrote`); going back to a snapshot is not counted.
+- The PDF draws emphasis by reading a block's runs back onto its wrapped lines (`Emphasis` in `pdf.ts`); a letter it cannot place prints plain. The slanted fonts are embedded only when the script has `*` or `_`.
+- `console.error` is wrapped by the diary: anything logged there is kept as a problem, so do not log writing.
 - `useLineTake` is not a React hook: import it under another name in components.
 
 - The Android shell draws under the system bars: use the `--safe-*` variables. Touch targets at least 44 px. True Black Ink is `#000000`.

@@ -9,7 +9,7 @@ export const STATUSES: { id: EpisodeStatus; name: string }[] = [
   { id: 'idea', name: 'Idea' }, { id: 'outline', name: 'Outline' }, { id: 'draft', name: 'Draft' }, { id: 'revised', name: 'Revised' }, { id: 'locked', name: 'Locked' },
 ];
 export interface Episode { scriptId: string; code: string; status: EpisodeStatus }
-export type BibleKind = 'character' | 'location' | 'note';
+export type BibleKind = 'character' | 'location' | 'note' | 'relation' | 'fact';
 export interface BibleEntry { id: string; kind: BibleKind; name: string; text: string; rev: number; updatedAt: string }
 export interface Show {
   id: string; title: string;

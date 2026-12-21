@@ -4,6 +4,7 @@
 // The rules, for every "thing" (a scene, a scene card, a beat, a margin note, a bible entry, a
 // scratchpad note, a sketch):
 //   only one side changed it        → that side's version
+//   both changed a scene, but different lines of it → the lines are merged, nothing to keep
 //   both changed it                 → the newer one is live; the other is ALWAYS kept (a scene also
 //                                     becomes a scene take labelled "Conflict backup — device time")
 //   one deleted it, the other edited → the edit wins and it stays
@@ -11,7 +12,7 @@
 //                                     has go after the scene they followed there
 // With no copy from a last sync (a first sync, a backup file) nothing is ever treated as deleted.
 import { uid } from '../model/ast';
-import type { Beat, Block, Pin, SceneMeta, SceneTake, Script } from '../model/ast';
+import type { Beat, Block, Pin, Plot, SceneMeta, SceneTake, Script } from '../model/ast';
 import type { BibleEntry, Episode, ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
 
@@ -185,10 +186,35 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
   const keep = (k: Omit<Kept, 'id' | 'at' | 'scriptId'>) => kept.push({ id: `${ctx.at}_${mine.id}_${k.thingId || k.kind}${kept.length ? `_${kept.length}` : ''}`, at: ctx.at, scriptId: mine.id, ...k });
   const mineNewer = wins(stampOf(mine), stampOf(theirs), () => content(mine), () => content(theirs));
 
-  // Scenes.
+  // Scenes. Where both sides changed the same scene, first try line by line: if no single line was
+  // changed (or changed and deleted) on both sides, the two sets of changes simply go together.
+  const baseUnits = base ? units(base.blocks) : undefined;
+  const lineMerge = (z: Unit | undefined, a: Unit, b: Unit): Unit | null => {
+    if (!z) return null;
+    let clash = false;
+    const aOrder = wins(unitStamp(a), unitStamp(b), () => plainText(a.blocks), () => plainText(b.blocks));
+    const blocks = mergeList<Block>({ base: z.blocks, a: a.blocks, b: b.blocks, id: (x) => x.id, aWins: () => true, lose: () => { clash = true; }, aOrder });
+    // A line one side deleted while the other changed it comes back in mergeList (the edit wins);
+    // that is a clash too, for the writer to look at.
+    const inA = new Set(a.blocks.map((x) => x.id)), inB = new Set(b.blocks.map((x) => x.id));
+    if (blocks.some((x) => !inA.has(x.id) || !inB.has(x.id)) && z.blocks.some((x) => (!inA.has(x.id) || !inB.has(x.id)) && blocks.some((y) => y.id === x.id))) clash = true;
+    if (clash || !blocks.length || (a.id && blocks[0].id !== a.id)) return null;
+    return { id: a.id, blocks };
+  };
+  const mergedLines = new Map<string, Unit>();
+  if (baseUnits) {
+    const A = new Map(units(mine.blocks).map((u) => [u.id, u])), Z = new Map(baseUnits.map((u) => [u.id, u]));
+    for (const b of units(theirs.blocks)) {
+      const a = A.get(b.id), z = Z.get(b.id);
+      if (!a || !z || same(a.blocks, b.blocks) || same(a.blocks, z.blocks) || same(b.blocks, z.blocks)) continue;
+      const m = lineMerge(z, a, b);
+      if (m) mergedLines.set(b.id, m);
+    }
+  }
+  const sideUnits = (blocks: readonly Block[]) => units(blocks).map((u) => mergedLines.get(u.id) ?? u);
   const conflictTakes = new Map<string, SceneTake>();
   const merged = mergeList<Unit>({
-    base: base ? units(base.blocks) : undefined, a: units(mine.blocks), b: units(theirs.blocks),
+    base: baseUnits, a: sideUnits(mine.blocks), b: sideUnits(theirs.blocks),
     id: (u) => u.id,
     same: (x, y) => same(x.blocks, y.blocks),
     aWins: (a, b) => wins(unitStamp(a), unitStamp(b), () => plainText(a.blocks), () => plainText(b.blocks)),
@@ -258,6 +284,10 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
     base: base?.beats, a: mine.beats, b: theirs.beats, id: (x) => x.id, aWins: newerRow, aOrder: mineNewer,
     lose: (loser, _w, side) => keep({ kind: 'beat', thingId: loser.id, device: who(side), label: `Beat — ${who(side)} ${hhmm(ctx.at)}`, text: short(`${loser.title} ${loser.text}`), value: loser }),
   });
+  const plots = mergeList<Plot>({
+    base: base?.plots, a: mine.plots, b: theirs.plots, id: (x) => x.id, aWins: newerRow, aOrder: mineNewer,
+    lose: (loser, _w, side) => keep({ kind: 'details', thingId: `plot-${loser.id}`, device: who(side), label: `Plotline — ${who(side)} ${hhmm(ctx.at)}`, text: loser.name, value: { plot: loser } }),
+  });
   const blockIds = new Set(blocks.map((b) => b.id));
   const pins = mergeList<Pin>({
     base: base?.pins, a: mine.pins, b: theirs.pins, id: (x) => x.id, aWins: newerRow, aOrder: mineNewer,
@@ -267,7 +297,7 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
   // The rest: title, title page, paper, locks, revisions, voices.
   const lost: Record<string, unknown> = {};
   let loserSide: 'a' | 'b' = 'b';
-  const out: Script = { ...(mineNewer ? mine : theirs), blocks, scenes, beats, pins };
+  const out: Script = { ...(mineNewer ? mine : theirs), blocks, scenes, beats, pins, plots };
   for (const k of SCALARS) {
     const v = pick3<unknown>(base?.[k], mine[k], theirs[k], !!base, mineNewer, (loser, side) => { lost[k] = loser ?? null; loserSide = side; });
     const o = out as unknown as Record<string, unknown>;
@@ -282,6 +312,16 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
     if (v) voices[name] = v;
   }
   out.voices = voices;
+  // Character cards, one by one.
+  const cast: Script['cast'] = {};
+  for (const name of new Set([...Object.keys(mine.cast), ...Object.keys(theirs.cast)])) {
+    const a = mine.cast[name], b = theirs.cast[name], z = base?.cast[name];
+    const v = !a || !b
+      ? (z && same(a ?? b, z) ? undefined : a ?? b)
+      : pick3(z, a, b, !!z, newerRow(a, b), (loser, side) => keep({ kind: 'details', thingId: `cast-${name}`, device: who(side), label: `Character card: ${name} — ${who(side)} ${hhmm(ctx.at)}`, text: short([loser.role, loser.goal, loser.notes].filter(Boolean).join(' · ')), value: { cast: { [name]: loser } } }));
+    if (v) cast[name] = v;
+  }
+  out.cast = cast;
   if (Object.keys(lost).length) keep({ kind: 'details', thingId: 'details', device: who(loserSide), label: `Script details — ${who(loserSide)} ${hhmm(ctx.at)}`, text: short(Object.keys(lost).join(', ')), value: lost });
 
   // Whose it is now: unchanged from one side keeps that side's stamp, anything else is a new version.

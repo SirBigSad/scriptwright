@@ -11,7 +11,7 @@ import { STATUSES, board, ledger, searchEpisodes } from './shows';
 import type { BibleEntry, BibleKind, EpisodeStatus, EpisodeText, Show } from './shows';
 
 const TABS: { id: SeriesTab; label: string }[] = [{ id: 'episodes', label: 'Episodes' }, { id: 'bible', label: 'Bible' }, { id: 'ledger', label: 'Who and where' }, { id: 'search', label: 'Search' }];
-const KINDS: { id: BibleKind; one: string; many: string }[] = [{ id: 'character', one: 'Character', many: 'Characters' }, { id: 'location', one: 'Place', many: 'Places' }, { id: 'note', one: 'Note', many: 'Notes' }];
+const KINDS: { id: BibleKind; one: string; many: string }[] = [{ id: 'character', one: 'Character', many: 'Characters' }, { id: 'location', one: 'Place', many: 'Places' }, { id: 'relation', one: 'Relationship', many: 'Relationships' }, { id: 'fact', one: 'Fact', many: 'Facts' }, { id: 'note', one: 'Note', many: 'Notes' }];
 
 function NewSeries() {
   const [title, setTitle] = useState('');
@@ -85,7 +85,7 @@ function EntryForm({ show, entry, done }: { show: Show; entry?: BibleEntry; done
   const [text, setText] = useState(entry?.text ?? '');
   return (
     <form className="entry-form" onSubmit={(e) => { e.preventDefault(); if (name.trim()) { void saveEntry(show.id, { id: entry?.id, kind, name, text }); done(); } }}>
-      <div className="seg">{KINDS.map((k) => <button type="button" key={k.id} className={kind === k.id ? 'on' : ''} onClick={() => setKind(k.id)}>{k.one}</button>)}</div>
+      <div className="seg wrap">{KINDS.map((k) => <button type="button" key={k.id} className={kind === k.id ? 'on' : ''} onClick={() => setKind(k.id)}>{k.one}</button>)}</div>
       <label className="field"><span>Name</span><input value={name} onChange={(e) => setName(e.target.value)} data-testid="entry-name" /></label>
       <label className="field"><span>What is true about them</span><textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} data-testid="entry-text" /></label>
       <div className="btns">

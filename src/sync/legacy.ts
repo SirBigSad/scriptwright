@@ -1,7 +1,7 @@
 // Scripts and series written with the first Scriptwright (the plain-JavaScript app), turned into
 // this one's. Pure. The old files are only read, never changed. Ids are made from the old ids, so
 // bringing the same script in twice gives the same script, not a second copy.
-import type { Beat, Block, BlockType, SceneMeta, Script, Shot } from '../model/ast';
+import type { Beat, Block, BlockType, CharCard, Plot, SceneMeta, Script, Shot } from '../model/ast';
 import { newRevisions } from '../model/ast';
 import { tidyScript } from '../model/tidy';
 import type { BibleEntry, ScratchNote, Show } from '../features/shows';
@@ -65,9 +65,8 @@ export function fromLegacyScript(raw: unknown): { script: Script; notes: Scratch
     const st = str(m.st);
     if (st === 'idea' || st === 'draft' || st === 'done') sm.status = st; else if (st === 'polish') sm.status = 'draft';
     if (beatIds.has(str(m.beat))) sm.beatId = str(m.beat);
-    // The old plotlines: the first one a scene belonged to gives the card its colour.
-    const plot = Array.isArray(m.pl) ? plots.get(str(m.pl[0])) : undefined;
-    if (plot && COLORS[str(plot.c)]) sm.color = COLORS[str(plot.c)];
+    const pl = (Array.isArray(m.pl) ? m.pl : []).map(str).filter((x) => plots.has(x));
+    if (pl.length) sm.plots = pl;
     const shots: Shot[] = arr(m.shots).map((s, k) => ({ id: str(s.id) || `sh${k}`, framing: str(s.k), movement: '', lens: '', note: [str(s.x), str(s.snd) && `${str(s.snd)}: ${str(s.sx)}`].filter(Boolean).join(' · ') }));
     if (shots.length) sm.shots = shots;
     if (Object.keys(sm).length > 2) scenes[id] = sm;
@@ -78,6 +77,13 @@ export function fromLegacyScript(raw: unknown): { script: Script; notes: Scratch
     v: 2, id: legacyScriptId(str(raw.id)), title,
     titlePage: { title: str(tp.title) || title, credit: str(tp.credit), author: str(tp.author), source: str(tp.source), draft: str(tp.draft), contact: str(tp.contact) },
     blocks, scenes, paper: 'letter', beats, revisions: newRevisions(), pins: [], voices: {},
+    plots: [...plots.values()].map((p): Plot => ({ id: str(p.id), name: str(p.name) || 'Story', color: COLORS[str(p.c)] ?? COLORS.slate, rev: 1, updatedAt: at })),
+    cast: Object.fromEntries((isObj(raw.chars) ? Object.entries(raw.chars) : []).filter(([, c]) => isObj(c)).map(([name, c]) => {
+      const o = c as Loose;
+      const card: CharCard = { role: str(o.role), age: str(o.age), job: str(o.job), goal: str(o.goal), conflict: str(o.conflict), voice: str(o.voice), notes: str(o.notes), rev: 1, updatedAt: at };
+      if (Array.isArray(raw.pins) && raw.pins.includes(name)) card.pinned = true;
+      return [name, card];
+    })),
     rev: 1, createdAt: iso(raw.made || raw.saved), updatedAt: at,
     ...(isObj(raw.fdxAttrs) ? { fdx: { rootAttrs: raw.fdxAttrs, before: [], after: str(raw.fdxKeep).trim() ? [str(raw.fdxKeep).trim()] : [] } } : {}),
   });
@@ -97,8 +103,8 @@ export function fromLegacy(projects: readonly unknown[], oldShows: readonly unkn
     const at = iso(raw.made);
     const bible: BibleEntry[] = [];
     if (isObj(raw.chars)) for (const [name, c] of Object.entries(raw.chars)) if (isObj(c) && cardText(c)) bible.push({ id: `c-${name}`, kind: 'character', name, text: cardText(c), rev: 1, updatedAt: at });
-    for (const f of arr(raw.facts)) if (str(f.x).trim()) bible.push({ id: `f-${str(f.id)}`, kind: 'note', name: str(f.who) || 'Fact', text: str(f.x), rev: 1, updatedAt: at });
-    if (isObj(raw.rel)) for (const [pair, text] of Object.entries(raw.rel)) if (str(text).trim()) bible.push({ id: `r-${pair}`, kind: 'note', name: pair.replace('|', ' and '), text: str(text), rev: 1, updatedAt: at });
+    for (const f of arr(raw.facts)) if (str(f.x).trim()) bible.push({ id: `f-${str(f.id)}`, kind: 'fact', name: str(f.who) || 'Fact', text: str(f.x), rev: 1, updatedAt: at });
+    if (isObj(raw.rel)) for (const [pair, text] of Object.entries(raw.rel)) if (str(text).trim()) bible.push({ id: `r-${pair}`, kind: 'relation', name: pair.replace('|', ' and '), text: str(text), rev: 1, updatedAt: at });
     shows.set(str(raw.id), { id: legacyShowId(str(raw.id)), title: str(raw.name) || 'Untitled series', episodes: [], bible, rev: 1, createdAt: at, updatedAt: at });
   }
   const eps: { show: string; s: number; e: number; id: string }[] = [];
@@ -112,9 +118,6 @@ export function fromLegacy(projects: readonly unknown[], oldShows: readonly unkn
       eps.push({ show: r.show.id, s: r.show.s, e: r.show.e, id: r.script.id });
       // The script's character cards join the series bible, unless the series has that character already.
       for (const c of r.cards) if (!show.bible.some((b) => b.kind === 'character' && b.name === c.name)) show.bible.push({ id: `c-${c.name}`, kind: 'character', name: c.name, text: c.text, rev: 1, updatedAt: show.updatedAt });
-    } else if (r.cards.length) {
-      // A script on its own has no bible in the new app: its character cards are kept as one scratchpad note.
-      lib.scratch.push({ id: `${r.script.id}-characters`, text: `Characters of ${r.script.title}\n\n${r.cards.map((c) => `${c.name}\n${c.text}`).join('\n\n')}`, createdAt: r.script.createdAt, rev: 1, updatedAt: r.script.updatedAt });
     }
   }
   eps.sort((a, b) => a.s - b.s || a.e - b.e);

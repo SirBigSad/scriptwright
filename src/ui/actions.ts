@@ -15,7 +15,7 @@ import * as structure from '../planning/structure';
 import { beatsFrom, isEmptyScript, scaffold, template } from '../planning/templates';
 import { platform } from '../platform';
 import type { PickedFile } from '../platform';
-import { deleteScript, getSetting, listScripts, loadScript, markDeleted, putSetting, saveScript } from '../store/db';
+import { deleteScript, getSetting, getSketches, listScripts, loadScript, markDeleted, putSetting, saveScript } from '../store/db';
 import { sampleScript } from './sample';
 import { DEFAULT_SETTINGS, app } from './state';
 import type { BoardTab, Settings, Sheet, Theme, View } from './state';
@@ -82,6 +82,7 @@ export function saveNow(): Promise<void> {
   const inWas = new Set(was), inIs = new Set(is);
   if (was.filter((x) => inIs.has(x)).join() !== is.filter((x) => inWas.has(x)).join()) next.orderAt = next.updatedAt;
   app.setState({ script: next, saveState: 'saved' });
+  hooks.wrote(st.script.blocks, next.blocks);
   saving = saving.then(() => saveScript(next)).then(
     async () => { app.setState({ list: await listScripts() }); },
     (e) => { console.error(e); app.setState({ saveState: 'failed' }); toast('Could not save. Your writing is still here; it will try again.'); },
@@ -169,7 +170,7 @@ export async function refreshFromStore(always = false): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast'>>): void {
   const st = app.getState();
   if (!st.script) return;
   app.setState({ script: { ...st.script, ...change } });
@@ -218,17 +219,17 @@ export async function pickAndImport(): Promise<void> {
   if (file) await importFile(file);
 }
 
-const safeName = (title: string) => title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Script';
+export const safeName = (title: string) => title.replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Script';
 
 let pdfFonts: Promise<PdfFonts> | null = null;
 /** The bundled Courier Prime files, read once. They ship inside the app; nothing is downloaded. */
-function loadPdfFonts(): Promise<PdfFonts> {
+export function loadPdfFonts(): Promise<PdfFonts> {
   const get = async (n: string) => {
     const r = await fetch(`${import.meta.env.BASE_URL}fonts/CourierPrime-${n}.ttf`);
     if (!r.ok) throw new Error('font');
     return new Uint8Array(await r.arrayBuffer());
   };
-  pdfFonts ??= Promise.all([get('Regular'), get('Bold'), get('Italic')]).then(([regular, bold, italic]) => ({ regular, bold, italic }));
+  pdfFonts ??= Promise.all([get('Regular'), get('Bold'), get('Italic'), get('BoldItalic')]).then(([regular, bold, italic, boldItalic]) => ({ regular, bold, italic, boldItalic }));
   pdfFonts.catch(() => { pdfFonts = null; });
   return pdfFonts;
 }
@@ -242,7 +243,10 @@ export async function exportPdf(options: Partial<PdfOptions>): Promise<void> {
     const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     // The PDF maker is big, so it is fetched only when a PDF is asked for (it is inside the app, not on the internet).
     const { DEFAULT_PDF, makePdf } = await import('../formats/pdf');
-    const pdf = await makePdf(current, await loadPdfFonts(), { ...DEFAULT_PDF, date, ...options });
+    // Drawings are kept apart from the script: fetch the ones the PDF was asked to show.
+    const want = [...(options.ink ? current.pins.map((p) => p.sketchId) : []), ...(options.shots ? Object.values(current.scenes).flatMap((m) => (m.shots ?? []).map((x) => x.sketchId ?? '')) : [])].filter(Boolean);
+    const sketches = want.length ? await getSketches(want) : undefined;
+    const pdf = await makePdf(current, await loadPdfFonts(), { ...DEFAULT_PDF, date, ...options }, undefined, sketches);
     if (options.revisedOnly && pdf.scriptPages === 0) { toast('No page has a revision mark yet.'); return; }
     const r = await platform().saveBytes(`${safeName(s.title)}.pdf`, 'application/pdf', pdf.bytes);
     if (r === 'saved') toast(`PDF saved: ${pdf.pages} ${pdf.pages === 1 ? 'page' : 'pages'}.`);
@@ -300,7 +304,7 @@ export function redo(): void { if (editor.redo()) platform().buzz('tick'); relay
 export const setBoardTab = (boardTab: BoardTab) => app.setState({ boardTab });
 
 /** A change to the script made away from the page. One step of undo; the page, cards and outline all follow. */
-function apply(next: Block[], kind: 'structure' = 'structure'): boolean {
+export function apply(next: Block[], kind: 'structure' = 'structure'): boolean {
   const cur = editor.getBlocks();
   if (next === cur) return false;
   editor.setAll(next, kind);
@@ -482,11 +486,16 @@ export function setPagesLocked(on: boolean): void {
 
 // ---------- starting up ----------
 /** Filled in by src/ui/tools.ts (the Phase 3 tools), which builds on this file. */
-export const hooks = { stopRead: () => {}, bootTools: async () => {}, bootSync: async () => {}, backupFile: async (_text: string): Promise<boolean> => false };
+/** `wrote` and `bootMore` are filled in by src/ui/more.ts. */
+export const hooks = {
+  stopRead: () => {}, bootTools: async () => {}, bootSync: async () => {}, backupFile: async (_text: string): Promise<boolean> => false,
+  wrote: (_before: readonly Block[], _after: readonly Block[]) => {}, bootMore: async (_firstRun: boolean) => {},
+};
 
 export async function boot(): Promise<void> {
   const saved = await getSetting<Partial<Settings>>('settings', {});
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
+  const firstRun = !saved.deviceId;
   if (!settings.deviceId) settings.deviceId = uid();
   if (!settings.deviceName) settings.deviceName = platform().kind === 'android' ? 'Phone' : platform().kind === 'windows' ? 'PC' : 'Browser';
   setDevice(settings.deviceId);
@@ -523,5 +532,6 @@ export async function boot(): Promise<void> {
   await hooks.bootTools();
   const opened = await p.launchFile().catch(() => null);
   if (opened) await importFile(opened);
+  await hooks.bootMore(firstRun);
   await hooks.bootSync();
 }

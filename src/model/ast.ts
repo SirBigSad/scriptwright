@@ -72,6 +72,8 @@ export interface SceneMeta {
   shots?: Shot[];
   /** How long the scene ran on the stopwatch, in seconds. */
   timed?: number;
+  /** The plotlines this scene belongs to (ids of `Script.plots`). */
+  plots?: string[];
   rev: number;
   updatedAt: string;
 }
@@ -84,6 +86,22 @@ export interface Pin { id: string; blockId: string; sketchId: string; rev: numbe
 
 /** How a character sounds in a table read. */
 export interface Voice { voice?: string; pitch: number; rate: number }
+
+/** A storyline that runs through the script: the A story, the B story. */
+export interface Plot { id: string; name: string; color: string; rev: number; updatedAt: string }
+
+/** What the writer knows about a character, kept with the script. */
+export interface CharCard {
+  role: string; age: string; job: string; goal: string; conflict: string; voice: string; notes: string;
+  /** Kept at hand in the reference drawer. */
+  pinned?: boolean;
+  rev: number; updatedAt: string;
+}
+export const CARD_FIELDS: { k: 'role' | 'age' | 'job' | 'goal' | 'conflict' | 'voice' | 'notes'; label: string; hint: string }[] = [
+  { k: 'role', label: 'Role', hint: 'Lead, rival, comic relief…' }, { k: 'age', label: 'Age', hint: '' }, { k: 'job', label: 'Job', hint: '' },
+  { k: 'goal', label: 'Goal', hint: 'What they want' }, { k: 'conflict', label: 'Key conflict', hint: 'What stands in the way' },
+  { k: 'voice', label: 'Voice', hint: 'How they talk' }, { k: 'notes', label: 'Notes', hint: '' },
+];
 
 /** A card on the beat board. */
 export interface Beat {
@@ -143,6 +161,10 @@ export interface Script {
   pins: Pin[];
   /** Table-read voices by character name (upper case). "" is the narrator. */
   voices: Record<string, Voice>;
+  /** Plotlines, in order. */
+  plots: Plot[];
+  /** Character cards by name (upper case). */
+  cast: Record<string, CharCard>;
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;
@@ -216,6 +238,6 @@ export function newScript(title = 'Untitled', blocks?: Block[]): Script {
   return {
     v: 2, id: uid(), title, titlePage: emptyTitlePage(title),
     blocks: blocks && blocks.length ? blocks : [makeBlock('scene', '')],
-    scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, rev: 1, createdAt: t, updatedAt: t,
+    scenes: {}, paper: 'letter', beats: [], revisions: newRevisions(), pins: [], voices: {}, plots: [], cast: {}, rev: 1, createdAt: t, updatedAt: t,
   };
 }

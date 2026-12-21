@@ -1,6 +1,8 @@
 import { Editor } from '../editor/Editor';
 import { Pill } from '../editor/Pill';
-import { redo, setDrawer, setView, undo } from './actions';
+import { Component, useEffect } from 'react';
+import type { ReactNode } from 'react';
+import { openSheet, redo, setDrawer, setView, undo } from './actions';
 import { RefDrawer } from '../features/RefDrawer';
 import { Series } from '../features/Series';
 import { Board } from '../planning/Board';
@@ -67,7 +69,35 @@ function ReadBar() {
   );
 }
 
+/** If a screen breaks while drawing, the writing is still saved: say so, write it in the diary, and offer a way back. */
+class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
+  state = { broken: false };
+  static getDerivedStateFromError() { return { broken: true }; }
+  componentDidCatch(e: Error) { console.error(e); }
+  render() {
+    if (!this.state.broken) return this.props.children;
+    return (
+      <div className="broken" role="alert">
+        <h2>Something went wrong on this screen</h2>
+        <p>Your writing is saved on this device. What happened is written under Problems, in the menu.</p>
+        <button className="btn primary" onClick={() => window.location.reload()}>Open Scriptwright again</button>
+      </div>
+    );
+  }
+}
+
 export function App() {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openSheet('find'); }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
+  return <Guard><Shell /></Guard>;
+}
+
+function Shell() {
   const ready = useApp((s) => s.ready);
   const view = useApp((s) => s.settings.view);
   const drawer = useApp((s) => s.drawer);
