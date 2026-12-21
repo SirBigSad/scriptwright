@@ -33,6 +33,11 @@ describe('ink', () => {
     expect(isEraser({ pointerType: 'pen', button: 5, buttons: 32 })).toBe(true);
     expect(isEraser({ pointerType: 'pen', button: 0, buttons: 1 })).toBe(false);
     expect(isEraser({ pointerType: 'touch', button: 5, buttons: 32 })).toBe(false);
+    // The pen's side button, as a browser reports it: button 2 as it goes down, bit 2 while it is held.
+    expect(isEraser({ pointerType: 'pen', button: 2, buttons: 2 })).toBe(true);
+    expect(isEraser({ pointerType: 'pen', button: -1, buttons: 3 })).toBe(true);
+    // A mouse's right button is not a pen's: it does not rub out.
+    expect(isEraser({ pointerType: 'mouse', button: 2, buttons: 2 })).toBe(false);
   });
   it('drops points that add nothing to a line and keeps the corners', () => {
     const line: number[] = [];

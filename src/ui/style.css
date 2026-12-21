@@ -36,7 +36,12 @@ button:disabled { opacity: .35; cursor: default; }
 }
 .topbar .title { flex: 1; min-width: 0; padding: 0 6px; }
 .topbar .title b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.topbar .title span { display: block; font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .title { container-type: inline-size; }
+.topbar .title .status { display: flex; font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); white-space: pre; }
+.topbar .title .status .pg { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.topbar .title .status .sv { flex: none; }
+/* Little room (a narrow phone with large text): "Page 3 of 90" becomes "3 of 90", so "saved" still fits whole. */
+@container (max-width: 13em) { .topbar .title .status .pw { display: none; } }
 .icon-btn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border: 0; background: none; border-radius: 12px; color: var(--ink-2); }
 .icon-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink); }
 .icon-btn.on { color: var(--accent); }

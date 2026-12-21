@@ -15,6 +15,7 @@ import {
 import { NEWS } from '../ui/news';
 import { Sheet, Toggle } from '../ui/Sheets';
 import { useApp } from '../ui/state';
+import { platform } from '../platform';
 import { findAll } from './find';
 import { report } from './reports';
 import { traitShares } from './notes';
@@ -208,6 +209,7 @@ function Goals() {
         {last.map((d) => <i key={d.day} className={goal && d.words >= goal ? 'met' : ''} style={{ height: `${Math.max(2, Math.round((d.words / top) * 100))}%` }} title={`${d.day}: ${d.words}`} />)}
       </div>
       <p className="hint">Words are counted as you write on this device, in any script. Cutting takes them away again. A day counts toward the streak when it reaches the goal, or has any words when there is no goal.</p>
+      {platform().phone && <p className="hint" data-testid="goal-widget">Today’s words and the streak can sit on the phone’s home screen: hold an empty spot there, choose Widgets, then Scriptwright. A reminder to write is under Settings.</p>}
     </Sheet>
   );
 }

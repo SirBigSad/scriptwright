@@ -84,6 +84,8 @@ export function InkCanvas({ w, h, strokes, onChange, label }: Props) {
     const events = e.nativeEvent.getCoalescedEvents?.() ?? [];
     for (const ev of events.length ? events : [e.nativeEvent]) {
       const [x, y] = at(ev);
+      // The pen's button pressed in the middle of a line: the line so far is dropped and the pen rubs out from here.
+      if (!l.erasing && isEraser(ev)) { l.erasing = true; l.stroke = null; paint(latest.current); }
       if (l.erasing) { const next = eraseAt(latest.current, x, y, 10); if (next !== latest.current) change(next); }
       else l.stroke!.pts.push(x, y, pressureOf(ev));
     }
@@ -103,7 +105,9 @@ export function InkCanvas({ w, h, strokes, onChange, label }: Props) {
   return (
     <div className="ink">
       <canvas ref={ref} className="ink-canvas" style={{ aspectRatio: `${w} / ${h}` }} aria-label={label} data-testid="ink-canvas" data-strokes={strokes.length}
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        // A pen's side button is the "right button" to a browser: no menu may come up over the drawing.
+        onContextMenu={(e) => e.preventDefault()} />
       <div className="ink-tools" role="toolbar" aria-label="Drawing tools">
         {INK_COLORS.map((c) => (
           <button key={c.value} className={`dot sm${!rubber && color === c.value ? ' on' : ''}`} style={{ background: c.value === 'ink' ? 'var(--ink)' : c.value }} aria-label={c.name} aria-pressed={!rubber && color === c.value}

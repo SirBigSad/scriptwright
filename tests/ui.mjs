@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeHub } from './fakehub.mjs';
@@ -17,11 +18,30 @@ catch { ({ chromium } = createRequire(join(process.env.NODE_PATH || '/usr/lib/no
 
 const W = +(process.env.W || 412), H = +(process.env.H || 915);
 const DIR = process.env.SHOTS_DIR || 'tests/shots';
-const PORT = +(process.env.PORT || 4173 + (W % 50));
+/** Whether nothing is listening on this port, on either kind of local address. */
+const portFree = async (port) => {
+  for (const host of ['127.0.0.1', '::1']) {
+    const free = await new Promise((done) => {
+      const probe = createServer();
+      probe.once('error', (e) => done(e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT'));
+      probe.listen(port, host, () => probe.close(() => done(true)));
+    });
+    if (!free) return false;
+  }
+  return true;
+};
+// A run straight after another used to stop with "The preview server did not start": Vite refuses to
+// start a second preview of one project while it still sees the first (the last run's server, in the
+// moment it takes to stop). So the server is started with --bypass-lock, on the next free port.
+const WANT = +(process.env.PORT || 4173 + (W % 50));
+let PORT = WANT;
+while (PORT < WANT + 40 && !(await portFree(PORT))) PORT++;
 const wide = W >= 900;
 mkdirSync(DIR, { recursive: true });
 
-const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
+const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--bypass-lock'], { stdio: 'ignore' });
+let serverGone = null;
+server.on('exit', (code) => { serverGone = code ?? 1; });
 const stop = () => { try { server.kill(); } catch { /* gone */ } };
 process.on('exit', stop);
 
@@ -30,7 +50,8 @@ const ok = (cond, what) => { if (cond) console.log('  ok  ' + what); else { fail
 const eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}${JSON.stringify(a) === JSON.stringify(b) ? '' : `\n       got  ${JSON.stringify(a)}\n       want ${JSON.stringify(b)}`}`);
 
 async function waitForServer() {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 120; i++) {
+    if (serverGone !== null) throw new Error(`The preview server stopped by itself (code ${serverGone}) on port ${PORT}. Run pnpm build first.`);
     try { if ((await fetch(`http://localhost:${PORT}/`)).ok) return; } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -1467,6 +1488,12 @@ const run = async () => {
   ok(nd.suggestedFilename() === 'Kettle - notes from Robin.txt' && notesJson.kind === 'reader-notes' && notesJson.reader === 'Robin' && notesJson.notes.length === 3 && notesJson.notes[0].line === 'Cold out.' && !!notesJson.notes[0].blockId, 'Send my notes saves a small notes file: the reader, the lines, the notes');
   await rd.reload();
   eq(await rd.textContent('#count'), '3 notes', 'the reader’s notes are still on the page if they come back to it later');
+  // A browser now and then hands a page that was just reloaded an empty localStorage (it made this
+  // check fail about once in eight runs). The page keeps a second copy in the tab's own storage.
+  eq(await rd.evaluate(() => { const k = Object.keys(sessionStorage).find((x) => x.startsWith('scriptwright-notes-')); return k ? Object.keys(JSON.parse(sessionStorage.getItem(k)).notes).length : -1; }), 2, 'the notes are kept in two places on the reader’s device');
+  await rd.evaluate(() => localStorage.clear());
+  await rd.reload();
+  eq(await rd.textContent('#count'), '3 notes', 'and they are still there when the first place comes back empty');
   await rd.close();
 
   // The writer changes one noted line and cuts nothing; the notes still find their lines.
@@ -1895,6 +1922,9 @@ const run = async () => {
   await KT.close();
   await kSaved();
   await kt.screenshot({ path: `${DIR}/86-contrast-large.png` });
+  // On a narrow phone with large text the status must not lose "saved" to the edge of the screen.
+  const cutOff = await kt.$eval('[data-testid=status] .sv', (e) => { const r = e.getBoundingClientRect(), box = e.closest('.title').getBoundingClientRect(); return r.width < 20 || r.right > box.right + 0.5 || e.scrollWidth > e.clientWidth + 1; });
+  ok(!cutOff && / saved$/.test(await kt.textContent('[data-testid=status]')), 'with the largest text the top bar still says “saved” in full');
   await kt.click('[data-act=pages]');
   await kt.waitForSelector('.sheet-page');
   eq(await sizeOf('.sheet-page'), 16, 'the page view stays as it prints');
@@ -2093,6 +2123,96 @@ const run = async () => {
   ok(!help8.includes('It never makes a backup file by itself') && !/\bclick/i.test(help8), 'and no longer says the app never makes a backup by itself');
   await KT.close();
   await ctx8.close();
+  }
+
+  // ===== the phone itself: what a browser can show of it =====
+  {
+  const ctx9 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  const ph = await ctx9.newPage();
+  ph.on('pageerror', (e) => errors.push(`phone: ${e}`));
+  ph.on('console', (c) => { if (c.type() === 'error') errors.push(`phone: ${c.text()}`); });
+  const PH = on(ph);
+  await ph.goto(`http://localhost:${PORT}/`);
+  await ph.waitForSelector('[data-testid=script] > .b');
+  await ph.waitForTimeout(400);
+
+  // ----- the reminder and the widget are the phone app's: a browser says so and shows no switch -----
+  await PH.menu(); await ph.click(`${scope} [data-act=settings]`); await ph.waitForSelector('[data-act=set-lock]'); await ph.waitForTimeout(320);
+  eq(await ph.textContent('[data-testid=remind-none]'), 'The daily reminder and the home-screen widget are in the phone app only.', 'Settings says in one line that reminders are in the phone app only');
+  ok(!(await ph.$('[data-testid=remind-time]')) && !/Daily writing reminder/.test(await ph.textContent('[data-testid=sheet]')), 'and shows no reminder switch or time where there is no phone to remind');
+  await ph.$eval('[data-testid=remind-none]', (e) => e.scrollIntoView({ block: 'center' }));
+  await ph.screenshot({ path: `${DIR}/92-settings-phone-only.png` });
+  await PH.close();
+  await PH.menu(); await ph.click(`${scope} [data-act=goals]`); await ph.waitForSelector('[data-testid=goal-today]');
+  ok(!(await ph.$('[data-testid=goal-widget]')), 'Writing goals does not speak of a widget where there is none');
+  await PH.close();
+
+  // ----- handwriting and phone keyboards type as a "composition": the page takes it like typing -----
+  const cdp = await ctx9.newCDPSession(ph);
+  await ph.click('[data-testid=script] > .b >> nth=-1');
+  await ph.keyboard.press('Control+End');
+  await ph.keyboard.press('Enter');
+  const nBefore = (await PH.lines()).length;
+  // The way a handwriting panel or a phone keyboard writes: the word grows while it is being written, then is put in whole.
+  await cdp.send('Input.imeSetComposition', { text: 'Writ', selectionStart: 4, selectionEnd: 4 });
+  await cdp.send('Input.imeSetComposition', { text: 'Written', selectionStart: 7, selectionEnd: 7 });
+  await cdp.send('Input.insertText', { text: 'Written by hand' });
+  await cdp.send('Input.imeSetComposition', { text: ' on', selectionStart: 3, selectionEnd: 3 });
+  await cdp.send('Input.insertText', { text: ' on the ferry.' });
+  await ph.waitForTimeout(150);
+  const hand = await PH.lines();
+  ok(hand.length === nBefore && /\|Written by hand on the ferry\.$/.test(hand[hand.length - 1]), `words that arrive as a composition (handwriting, a phone keyboard) land on the line as typed (${hand[hand.length - 1]})`);
+  await ph.keyboard.press('Enter');
+  await ph.keyboard.type('Next.');
+  await PH.saved();
+  const hand2 = await PH.lines();
+  ok(hand2.length === nBefore + 1 && /\|Next\.$/.test(hand2[hand2.length - 1]), 'and Enter after them still makes the next line');
+  await ph.reload();
+  await ph.waitForSelector('[data-testid=script] > .b');
+  ok((await PH.lines()).some((l) => /\|Written by hand on the ferry\.$/.test(l)), 'and they are saved like any writing');
+
+  // ----- the pen's side button rubs out (a pen as the browser reports one, with its button held) -----
+  await PH.menu(); await ph.click(`${scope} [data-act=scratch]`);
+  await ph.click('[data-act=scratch-draw]');
+  const cv = await ph.waitForSelector('[data-testid=ink-canvas]');
+  await ph.waitForTimeout(320);
+  const box = await cv.boundingBox();
+  const pen = (type, x, y, held, more = {}) => cdp.send('Input.dispatchMouseEvent', { type, x: box.x + x, y: box.y + y, pointerType: 'pen', button: held === 2 ? 'right' : 'left', buttons: held, clickCount: 1, force: 0.6, ...more });
+  const count = () => ph.getAttribute('[data-testid=ink-canvas]', 'data-strokes');
+  const menus = await ph.evaluate(() => { window.__menus = 0; document.addEventListener('contextmenu', (e) => { if (!e.defaultPrevented) window.__menus++; }); return 0; });
+  await pen('mouseMoved', 30, 30, 0); await pen('mousePressed', 30, 30, 1);
+  for (let k = 1; k <= 8; k++) await pen('mouseMoved', 30 + k * 20, 30 + k * 4, 1);
+  await pen('mouseReleased', 190, 62, 0);
+  eq(await count(), '1', 'the pen draws a line');
+  ok(/only the pen draws now/.test(await ph.textContent('.ink .hint')), 'and from then on only the pen draws');
+  // The same pen with its side button held, crossing that line.
+  await pen('mouseMoved', 100, 10, 0); await pen('mousePressed', 100, 10, 2);
+  for (let k = 1; k <= 8; k++) await pen('mouseMoved', 100, 10 + k * 10, 2);
+  await pen('mouseReleased', 100, 90, 0);
+  eq(await count(), '0', 'held down, the pen’s side button rubs the line out instead of drawing');
+  eq(menus + await ph.evaluate(() => window.__menus), 0, 'and no menu comes up over the drawing');
+  await ph.click('[data-act=ink-done]');
+  await ph.waitForSelector('[data-testid=scratch]');
+  await PH.close();
+
+  // ----- the PDF message counts pages the way the top bar does -----
+  const shownPages = +/ of (\d+)/.exec(await ph.textContent('[data-testid=status]'))[1];
+  await PH.menu(); await ph.click(`${scope} .row:has-text("Export")`); await ph.waitForSelector('[data-act=export-pdf]');
+  const [pd] = await Promise.all([ph.waitForEvent('download'), ph.click('[data-act=export-pdf]')]);
+  await pd.saveAs(join(tmpdir(), `sw-ph-${Date.now()}.pdf`));
+  const said = await ph.textContent('[data-testid=toast]');
+  eq(said, `PDF saved: ${shownPages} ${shownPages === 1 ? 'page' : 'pages'} and a title page.`, 'after a PDF the message gives the same page count as the top bar, and names the title page apart');
+  await ph.screenshot({ path: `${DIR}/93-pdf-said.png` });
+
+  // ----- the help says all this -----
+  await ph.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+  await PH.menu(); await ph.click(`${scope} .row:has-text("Help")`); await ph.waitForSelector('.help');
+  const help9 = (await ph.textContent('.help')).replace(/\s+/g, ' ');
+  for (const w of ['Home-screen widget', 'Daily reminder', 'only on a day when nothing has been written', 'Handwriting into the script', 'S Pen to text', 'has not been tried on a real phone', 'Windows key and H', 'hold its side button', 'Air Actions'])
+    ok(help9.includes(w), `Help explains: ${w}`);
+  ok(!/\bclick/i.test(help9), 'and never says “click”');
+  await PH.close();
+  await ctx9.close();
   }
 
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);

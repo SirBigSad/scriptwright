@@ -67,6 +67,16 @@ describe('the reader’s copy', () => {
     for (const b of s.blocks.slice(0, 6)) expect(html).toContain(`data-id="${b.id}"`);
     expect(html).toContain(`<body data-id="${s.id}" data-title="Kettle" data-fmt="screenplay">`);
   });
+  it('keeps the reader’s notes in two places on their device, and reads back the newer', () => {
+    // A just-reloaded page is sometimes handed an empty localStorage; the tab's own storage is the second copy.
+    const html = readersCopy(newScript('Kettle', film().slice(0, 6)));
+    expect(html).toContain('localStorage.setItem(key, t)');
+    expect(html).toContain('sessionStorage.setItem(key, t)');
+    expect(html).toContain("read('localStorage'), b = read('sessionStorage')");
+    // The page's script must still be valid JavaScript.
+    const js = /<script>\n([\s\S]*?)\n<\/script>/.exec(html)![1];
+    expect(() => new Function(js)).not.toThrow();
+  });
   it('escapes everything: a title or a line with </script>, quotes or tags cannot break the page', () => {
     const nasty = '</script><script>alert("x")</script> \' " & <b>';
     const s = newScript(nasty, [B('scene', 'INT. A - DAY'), B('action', nasty), B('character', 'JO "THE <I>" O\'NEIL'), B('dialogue', `"); alert('x'); ("`)]);

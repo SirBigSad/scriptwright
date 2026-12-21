@@ -36,6 +36,22 @@ export interface Fingerprint {
   /** Shows the device's own check. True when it was passed. */
   ask(reason: string): Promise<boolean>;
 }
+/** Today's writing, as handed to the phone's home-screen widget. Worked out in src/features/today.ts. */
+export interface TodayData { day: string; words: number; goal: number; streak: number; streakEnd: string; wrote: boolean }
+/**
+ * What only the phone has: a home-screen widget and a notification at a set time each day. The phone
+ * keeps the numbers with their date and decides by itself, at the time, whether to say anything.
+ */
+export interface Phone {
+  /** Hands today's numbers to the widget (and to the reminder, which stays quiet on a day with writing). */
+  today(data: TodayData): void;
+  /** Whether Android lets the app show notifications right now. */
+  notifyAllowed(): Promise<boolean>;
+  /** Asks the writer for that leave (Android 13 and later show their own question). True when it is given. */
+  askNotify(): Promise<boolean>;
+  /** Switches the daily reminder on or off, at `minutes` after midnight. */
+  remind(on: boolean, minutes: number): Promise<void>;
+}
 export type SaveResult = 'saved' | 'shared' | 'cancelled';
 export type Buzz = 'tick' | 'click' | 'confirm' | 'reject';
 
@@ -88,6 +104,8 @@ export interface Platform extends Speech {
   backups: Folder | null;
   /** The device's fingerprint check, or null where there is none the app can use. */
   fingerprint: Fingerprint | null;
+  /** The home-screen widget and the daily reminder: the phone app only, null everywhere else. */
+  phone: Phone | null;
   /** The files the first Scriptwright left on this device (name → text), read only. Empty when there are none. */
   legacyFiles(): Promise<Record<string, string>>;
 }

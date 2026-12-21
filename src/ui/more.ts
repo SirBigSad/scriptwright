@@ -9,6 +9,7 @@ import { profileOf } from '../model/formats';
 import { beatCards, outlineLines, report, reportText, sceneCards } from '../features/reports';
 import { addWords, backupDue, dayOf, wordCount } from '../features/stats';
 import type { Days } from '../features/stats';
+import { todayData } from '../features/today';
 import { now, setRevision, uid } from '../model/ast';
 import type { CharCard, Plot, Script } from '../model/ast';
 import { platform } from '../platform';
@@ -133,8 +134,19 @@ hooks.wrote = (before, after) => {
   const days: Days = addWords(app.getState().days, dayOf(new Date()), delta);
   app.setState({ days });
   void putSetting(DAYS, days);
+  pushToday();
 };
-export const setGoal = (goal: number) => setSettings({ goal: Math.max(0, Math.min(20000, Math.round(goal) || 0)) });
+export const setGoal = (goal: number) => { setSettings({ goal: Math.max(0, Math.min(20000, Math.round(goal) || 0)) }); pushToday(); };
+/**
+ * Hands today's words, the goal and the streak to the phone's home-screen widget (and its daily
+ * reminder, which stays quiet on a day with writing). Nothing happens on a device without them.
+ */
+export function pushToday(): void {
+  const phone = platform().phone;
+  if (!phone) return;
+  const st = app.getState();
+  phone.today(todayData(st.days, dayOf(new Date()), st.settings.goal));
+}
 
 // ---------- character cards ----------
 const blank = (): CharCard => ({ role: '', age: '', job: '', goal: '', conflict: '', voice: '', notes: '', rev: 0, updatedAt: '' });
@@ -238,6 +250,9 @@ hooks.bootMore = async (firstRun) => {
   loaded = true;
   if (problems.length) void putSetting(DIARY, problems).catch(() => {});
   app.setState({ days: await getSetting<Days>(DAYS, {}), diaryCount: problems.length });
+  // The widget hears at every start, and whenever the app comes back into view (the day may have changed).
+  pushToday();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pushToday(); });
   if (!st.settings.since) setSettings({ since: now() });
   // A new writer has nothing "new" to be told; someone updating sees the card once.
   if (firstRun) setSettings({ newsSeen: NEWS.id });

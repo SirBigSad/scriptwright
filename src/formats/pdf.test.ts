@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { makeBlock as B, newScript } from '../model/ast';
 import type { Block } from '../model/ast';
 import { paginate } from '../pagination/paginate';
-import { makePdf } from './pdf';
+import { makePdf, pdfSaid } from './pdf';
 
 const font = (n: string) => new Uint8Array(readFileSync(new URL(`../../public/fonts/CourierPrime-${n}.ttf`, import.meta.url)));
 const fonts = { regular: font('Regular'), bold: font('Bold'), italic: font('Italic'), boldItalic: font('BoldItalic') };
@@ -30,6 +30,25 @@ function longScript(): Block[] {
 }
 
 describe('PDF export', () => {
+  it('says how many pages by the top bar\'s count, with the title page named apart, in every format', async () => {
+    const acts = () => [B('section', 'Cold Open'), B('scene', 'INT. KITCHEN - DAY'), B('action', 'Maya stirs a pot.'), B('section', 'Act One'), B('scene', ''), B('section', 'Act Two'), B('scene', ''), B('section', 'Tag'), B('scene', '')];
+    for (const format of [undefined, 'stage', 'sitcom', 'radio', 'comic'] as const) {
+      const s = newScript('Lamp', acts());
+      if (format) s.format = format;
+      // What the top bar counts.
+      const shown = paginate(s.blocks, { paper: s.paper, lock: s.lockedPages, format: s.format }).pages.length;
+      const withTitle = await makePdf(s, fonts);
+      expect(withTitle.scriptPages).toBe(shown);
+      expect(withTitle.titlePage).toBe(true);
+      expect(withTitle.pages).toBe(shown + 1);
+      expect(pdfSaid(withTitle)).toBe(`PDF saved: ${shown} ${shown === 1 ? 'page' : 'pages'} and a title page.`);
+      const bare = await makePdf(s, fonts, { titlePage: false });
+      expect(bare.pages).toBe(shown);
+      expect(pdfSaid(bare)).toBe(`PDF saved: ${shown} ${shown === 1 ? 'page' : 'pages'}.`);
+    }
+    expect(pdfSaid({ pages: 7, scriptPages: 4, titlePage: true })).toBe('PDF saved: 4 pages, a title page and 2 pages of shot lists.');
+    expect(pdfSaid({ pages: 2, scriptPages: 1, titlePage: false })).toBe('PDF saved: 1 page and 1 page of shot lists.');
+  });
   it('has a title page and exactly the pages the app counts, on US Letter', async () => {
     const s = newScript('The Long One', longScript());
     s.titlePage.author = 'Sam Reed';

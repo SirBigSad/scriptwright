@@ -59,7 +59,19 @@ export function safe(font: PDFFont, text: string): string {
   return out;
 }
 
-export interface PdfResult { bytes: Uint8Array; pages: number; scriptPages: number }
+/** `pages` is every sheet in the file; `scriptPages` only the script's own, which is what the top bar counts; `titlePage` whether one stands in front. */
+export interface PdfResult { bytes: Uint8Array; pages: number; scriptPages: number; titlePage: boolean }
+
+/**
+ * What the app says after saving: the script's pages by the same count as the top bar, and the
+ * title page and shot-list pages named apart, so "Page 1 of 2" and "PDF saved" never seem to disagree.
+ */
+export function pdfSaid(r: Pick<PdfResult, 'pages' | 'scriptPages' | 'titlePage'>): string {
+  const n = (k: number, one: string) => `${k} ${k === 1 ? one : `${one}s`}`;
+  const extra = r.pages - r.scriptPages - (r.titlePage ? 1 : 0);
+  const parts = [n(r.scriptPages, 'page'), ...(r.titlePage ? ['a title page'] : []), ...(extra > 0 ? [`${n(extra, 'page')} of shot lists`] : [])];
+  return `PDF saved: ${parts.length > 2 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join(' and ')}.`;
+}
 
 /** Breaks text into lines of at most `width` letters, at spaces where it can. */
 export function wrapText(text: string, width: number): string[] {
@@ -178,7 +190,8 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
   };
 
   // ----- the title page -----
-  if (opts.titlePage && !opts.sides && (tp.title || tp.author)) {
+  const titled = opts.titlePage && !opts.sides && !!(tp.title || tp.author);
+  if (titled) {
     const pg = doc.addPage([W, H]);
     let y = H - 3.6 * IN;
     const title = (tp.title || script.title).toUpperCase();
@@ -355,5 +368,5 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
   }
   if (!doc.getPageCount()) doc.addPage([W, H]);
   const bytes = await doc.save({ useObjectStreams: false });
-  return { bytes, pages: doc.getPageCount(), scriptPages };
+  return { bytes, pages: doc.getPageCount(), scriptPages, titlePage: titled };
 }

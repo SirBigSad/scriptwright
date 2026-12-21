@@ -4,4 +4,8 @@
     <color name="ic_launcher_background">#1E1B18</color>
     <color name="paper">#FAF7F0</color>
     <color name="terra">#B5654A</color>
+    <!-- The home-screen widget: the app's terracotta, lightened a little so it reads on the dark card. -->
+    <color name="widget_accent">#D98B6E</color>
+    <color name="widget_soft">#C9C2B6</color>
+    <color name="widget_track">#3A342E</color>
 </resources>

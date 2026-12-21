@@ -51,6 +51,8 @@ export const browser: Platform = {
   // A web page cannot write files by itself, and has no fingerprint reader it may ask.
   backups: null,
   fingerprint: null,
+  // No home screen to put a widget on, and nothing that could remind while the page is closed.
+  phone: null,
   // A plain browser has no safe place of its own: this is for development and the tests only.
   async secret(name) { try { return localStorage.getItem(`sw2.secret.${name}`); } catch { return null; } },
   async setSecret(name, value) { try { if (value === null) localStorage.removeItem(`sw2.secret.${name}`); else localStorage.setItem(`sw2.secret.${name}`, value); } catch { /* storage is off */ } },

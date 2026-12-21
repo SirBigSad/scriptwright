@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 import { openSheet } from '../ui/actions';
 import {
   canAutoBackup, changePin, checkUpdate, clearSprints, deleteForGood, dropAuto, dropShortcut, emptyBin, endSprint, listAuto, loadBin, lockNow,
-  markStep, openAuto, openRelease, putBackFromBin, removePin, removePinByFinger, runAutoBackup, saveShortcut, setAutoBackup, setAutoPassword,
-  setFingerprint, setPin, setShortcutsOn, setUpdates, shareTry, startSprint, tryFingerprint, trySteps, tryUnlock, updateFound,
+  canRemind, markStep, openAuto, openRelease, putBackFromBin, removePin, removePinByFinger, runAutoBackup, saveShortcut, setAutoBackup, setAutoPassword,
+  setFingerprint, setPin, setReminder, setReminderTime, setShortcutsOn, setUpdates, shareTry, startSprint, tryFingerprint, trySteps, tryUnlock, updateFound,
 } from '../ui/kit';
 import type { TryStep } from '../ui/news';
 import { Sheet, Toggle } from '../ui/Sheets';
@@ -20,6 +20,7 @@ import type { Binned } from './bin';
 import { validPin } from './lock';
 import { SPRINT_MINUTES, clock, pace, secondsLeft, tidyMinutes } from './sprint';
 import { wordCount } from './stats';
+import { timeSaid, timeText } from './today';
 import { tally } from './tryout';
 import type { Verdict } from './tryout';
 
@@ -45,6 +46,7 @@ function Settings() {
   const sprint = useApp((st) => st.sprint);
   const found = updateFound();
   const auto = canAutoBackup();
+  const remindWhy = useApp((st) => st.remindWhy);
   return (
     <Sheet title="Settings">
       <div className="lbl">Keeping your writing</div>
@@ -66,6 +68,17 @@ function Settings() {
       <button className="row" onClick={() => openSheet('shortcuts')} data-act="set-shortcuts">
         <span className="grow"><b>Text shortcuts</b><small>{!s.shortcutsOn ? 'Off' : shortcuts ? `${shortcuts} ${shortcuts === 1 ? 'shortcut' : 'shortcuts'}` : 'A few letters that become a phrase'}</small></span>
       </button>
+      {canRemind()
+        ? <>
+          <Toggle label="Daily writing reminder" on={s.remind} set={(v) => void setReminder(v)}
+            hint={s.remind ? `On: a notification at about ${timeSaid(s.remindAt)}, only on a day when you have not written yet` : 'Off. A notification at a time you choose, only on a day when you have not written yet'} />
+          {remindWhy && <p className="hint warn" role="alert" data-testid="remind-why">{remindWhy}</p>}
+          <label className="field"><span>Remind me at</span>
+            <input type="time" value={timeText(s.remindAt)} onChange={(e) => void setReminderTime(e.target.value)} data-testid="remind-time" />
+          </label>
+          <p className="hint">Android may bring it a few minutes late to save the battery. Tapping it opens Scriptwright. The home-screen widget shows the same day’s words: hold an empty spot on the home screen, choose Widgets, then Scriptwright.</p>
+        </>
+        : <p className="hint" data-testid="remind-none">The daily reminder and the home-screen widget are in the phone app only.</p>}
       <button className="row" onClick={() => openSheet('look')} data-act="set-look">
         <span className="grow"><b>Look</b><small>Paper, text size, high contrast</small></span>
       </button>

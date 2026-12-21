@@ -20,7 +20,7 @@ const W = +(process.env.W || 412), H = +(process.env.H || 915);
 const PORT = +(process.env.PORT || 4291);
 const SLOW = +(process.env.SLOW || 4), LIMIT = +(process.env.LIMIT || 100);
 const wide = W >= 900;
-const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
+const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--bypass-lock'], { stdio: 'ignore' });
 process.on('exit', () => { try { server.kill(); } catch { /* gone */ } });
 
 const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;

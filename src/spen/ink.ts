@@ -37,9 +37,13 @@ export function mayDraw(pointerType: string, penSeen: boolean): boolean {
   return pointerType === 'pen' || !penSeen;
 }
 
-/** The pen's eraser end or its side button held down. */
+/**
+ * The pen's eraser end, or its side button held down. A browser reports the eraser as button 5
+ * (bit 32) and a pen's side button as button 2 (bit 2); some phones report a held side button as
+ * the eraser. Either way it rubs out. A finger or a mouse never does (a mouse's right button is not a pen).
+ */
 export function isEraser(e: { pointerType: string; button: number; buttons: number }): boolean {
-  return e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) !== 0);
+  return e.pointerType === 'pen' && (e.button === 5 || e.button === 2 || (e.buttons & (32 | 2)) !== 0);
 }
 
 const dist = (ax: number, ay: number, bx: number, by: number, px: number, py: number): number => {

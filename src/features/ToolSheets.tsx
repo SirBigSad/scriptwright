@@ -169,7 +169,9 @@ function Dictate() {
       <p className="hint">Say the element, then the words: “scene heading, interior kitchen night”, “action, she pours the tea”, “character Maya”, then her line. “New line” moves on. You can also say “comma”, “full stop” and “question mark”.</p>
       {can
         ? <div className="btns"><button className={`btn${on ? ' primary' : ''}`} onClick={() => void listen()} data-act="listen">{on ? 'Listening… tap to stop' : 'Start listening'}</button></div>
-        : <p className="hint" data-testid="no-listen">This device does not let the app listen by itself. Tap the box below and use the microphone on your keyboard; the words are sorted into script lines the same way.</p>}
+        : <p className="hint" data-testid="no-listen">{platform().kind === 'windows'
+          ? 'The Windows app cannot listen by itself. Windows can: tap the box below, then press the Windows key and H together, and speak. Windows types what it hears into the box, and the words are sorted into script lines the same way. It also types straight into the script that way.'
+          : 'This device does not let the app listen by itself. Tap the box below and use the microphone on your keyboard; the words are sorted into script lines the same way.'}</p>}
       <label className="field"><span>What was said</span><textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Speak, or type here." data-testid="said" /></label>
       {lines.length > 0 && <div className="lbl">It becomes</div>}
       <div data-testid="spoken">{lines.map((l, i) => <div key={i} className="spoken"><i>{LABEL[l.type]}</i><div className="mini" data-t={l.type}>{l.text}</div></div>)}</div>

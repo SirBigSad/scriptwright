@@ -39,6 +39,10 @@ const backups: Folder = {
 export const tauri: Platform = {
   ...browser,
   kind: 'windows',
+  // The Windows app's web view has the listening class but no speech service behind it: it would
+  // start and hear nothing. So the app does not offer to listen here; Windows' own dictation
+  // (the Windows key and H) types into any box, and the Dictate sheet says so.
+  async canListen() { return false; },
   async openFile() {
     const path = await open({
       multiple: false, directory: false,

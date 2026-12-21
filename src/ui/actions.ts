@@ -286,14 +286,14 @@ export async function exportPdf(options: Partial<PdfOptions>): Promise<void> {
     const current = { ...s, blocks: editor.getBlocks() };
     const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     // The PDF maker is big, so it is fetched only when a PDF is asked for (it is inside the app, not on the internet).
-    const { DEFAULT_PDF, makePdf } = await import('../formats/pdf');
+    const { DEFAULT_PDF, makePdf, pdfSaid } = await import('../formats/pdf');
     // Drawings are kept apart from the script: fetch the ones the PDF was asked to show.
     const want = [...(options.ink ? current.pins.map((p) => p.sketchId) : []), ...(options.shots ? Object.values(current.scenes).flatMap((m) => (m.shots ?? []).map((x) => x.sketchId ?? '')) : [])].filter(Boolean);
     const sketches = want.length ? await getSketches(want) : undefined;
     const pdf = await makePdf(current, await loadPdfFonts(), { ...DEFAULT_PDF, date, ...options }, undefined, sketches);
     if (options.revisedOnly && pdf.scriptPages === 0) { toast('No page has a revision mark yet.'); return; }
     const r = await platform().saveBytes(`${safeName(s.title)}.pdf`, 'application/pdf', pdf.bytes);
-    if (r === 'saved') toast(`PDF saved: ${pdf.pages} ${pdf.pages === 1 ? 'page' : 'pages'}.`);
+    if (r === 'saved') toast(pdfSaid(pdf));
     if (r !== 'cancelled') { closeSheet(); platform().buzz('confirm'); }
   } catch (e) {
     console.error(e);

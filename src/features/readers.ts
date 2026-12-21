@@ -33,7 +33,17 @@ const PAGE_JS = `(function () {
   var d = document, body = d.body, id = body.getAttribute('data-id'), title = body.getAttribute('data-title');
   var notes = {}, key = 'scriptwright-notes-' + id, open = null;
   var who = d.getElementById('who'), count = d.getElementById('count'), all = d.getElementById('all'), said = d.getElementById('said'), raw = d.getElementById('raw');
-  function keep() { try { localStorage.setItem(key, JSON.stringify({ who: who.value, all: all.value, notes: notes })); } catch (e) { /* no storage here */ } }
+  // The notes are kept in two places. A browser sometimes hands a page that was just reloaded an
+  // empty localStorage for a moment (seen in Chrome with a page opened from a file); the tab's own
+  // sessionStorage is not caught out that way. The newer of the two is used.
+  var touched = false;
+  function read(where) { try { var j = JSON.parse(window[where].getItem(key) || 'null'); return j && typeof j === 'object' ? j : null; } catch (e) { return null; } }
+  function keep() {
+    touched = true;
+    var t = JSON.stringify({ who: who.value, all: all.value, notes: notes, at: new Date().getTime() });
+    try { localStorage.setItem(key, t); } catch (e) { /* no storage here */ }
+    try { sessionStorage.setItem(key, t); } catch (e) { /* no storage here */ }
+  }
   function tally() {
     var n = 0, k;
     for (k in notes) if (notes[k]) n++;
@@ -65,10 +75,20 @@ const PAGE_JS = `(function () {
   }
   var ps = d.querySelectorAll('p[data-id]'), i;
   for (i = 0; i < ps.length; i++) ps[i].onclick = function () { edit(this); };
-  try {
-    var had = JSON.parse(localStorage.getItem(key) || 'null');
-    if (had) { who.value = had.who || ''; all.value = had.all || ''; notes = had.notes || {}; for (i = 0; i < ps.length; i++) show(ps[i]); }
-  } catch (e) { /* nothing kept */ }
+  function fill(had) {
+    who.value = had.who || ''; all.value = had.all || '';
+    notes = had.notes && typeof had.notes === 'object' ? had.notes : {};
+    for (var n = 0; n < ps.length; n++) show(ps[n]);
+    tally();
+  }
+  function kept() {
+    var a = read('localStorage'), b = read('sessionStorage');
+    return a && b ? ((b.at || 0) > (a.at || 0) ? b : a) : a || b;
+  }
+  var had = kept();
+  if (had) fill(had);
+  // Nothing found: look once more shortly, unless the reader has started writing by then.
+  else setTimeout(function () { var late = touched ? null : kept(); if (late) fill(late); }, 500);
   who.oninput = keep; all.oninput = function () { keep(); tally(); };
   tally();
   d.getElementById('send').onclick = function () {

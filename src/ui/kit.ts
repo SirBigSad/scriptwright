@@ -9,6 +9,7 @@ import { checkPin, makePin, shouldLock, validPin, waitAfter } from '../features/
 import { setShortcut, tidyShortcuts } from '../features/shortcuts';
 import type { Shortcut } from '../features/shortcuts';
 import { addSprint, sprintSaid, tidyMinutes, tidySprints } from '../features/sprint';
+import { REMIND_REFUSED, minutesOf, timeSaid, tidyMinutes as tidyTime } from '../features/today';
 import type { SprintRun } from '../features/sprint';
 import { STANDING, setResult, stepsFor, tidyResults, tryText } from '../features/tryout';
 import type { TryResults, Verdict } from '../features/tryout';
@@ -319,6 +320,59 @@ export function setShortcutsOn(on: boolean): void {
   applyShortcuts(app.getState().shortcuts);
 }
 
+// ---------- the phone's daily reminder ----------
+export const canRemind = () => !!platform().phone;
+/**
+ * Switches the daily reminder on or off. Turning it on asks Android for leave to show
+ * notifications where that has to be asked; when the answer is no, the switch goes back off and
+ * Settings says why.
+ */
+export async function setReminder(on: boolean): Promise<void> {
+  const phone = platform().phone;
+  if (!phone) return;
+  const at = tidyTime(app.getState().settings.remindAt);
+  try {
+    if (on && !(await phone.notifyAllowed()) && !(await phone.askNotify())) {
+      await phone.remind(false, at);
+      setSettings({ remind: false });
+      app.setState({ remindWhy: REMIND_REFUSED });
+      platform().buzz('reject');
+      return;
+    }
+    await phone.remind(on, at);
+    setSettings({ remind: on });
+    app.setState({ remindWhy: null });
+    if (on) toast(`Reminder on: about ${timeSaid(at)}, only on a day with no writing yet.`);
+  } catch (e) {
+    console.error(e);
+    setSettings({ remind: false });
+    app.setState({ remindWhy: 'The reminder could not be set on this phone, so it is off.' });
+  }
+}
+/** A new time for the reminder, from a time field ("07:30"). */
+export async function setReminderTime(text: string): Promise<void> {
+  const at = minutesOf(text);
+  if (at === null) return;
+  setSettings({ remindAt: at });
+  const phone = platform().phone;
+  if (phone && app.getState().settings.remind) await phone.remind(true, at).catch((e) => console.error(e));
+}
+/** At start: the phone is told the reminder again (so the two never disagree), or the switch goes off when notifications were taken away since. */
+async function bootReminder(): Promise<void> {
+  const phone = platform().phone;
+  const s = app.getState().settings;
+  if (!s.remind) return;
+  if (!phone) { setSettings({ remind: false }); return; }
+  try {
+    const at = tidyTime(s.remindAt);
+    if (await phone.notifyAllowed()) { await phone.remind(true, at); return; }
+    await phone.remind(false, at);
+    setSettings({ remind: false });
+    app.setState({ remindWhy: REMIND_REFUSED });
+    toast('The daily reminder is off: notifications for Scriptwright were turned off on this phone. Settings says how to turn it back on.');
+  } catch (e) { console.error(e); }
+}
+
 // ---------- the update notice ----------
 let asking = false;
 /**
@@ -392,6 +446,7 @@ hooks.bootKit = async () => {
   if (st.settings.autoBackup && !platform().backups) setSettings({ autoBackup: false });
   void runAutoBackup();
   void checkUpdate();
+  void bootReminder();
   document.addEventListener('visibilitychange', () => {
     const s = app.getState();
     if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }

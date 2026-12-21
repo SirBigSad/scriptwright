@@ -183,7 +183,13 @@ export class EditorCore {
       if (left <= len) { r.setStart(node, left); r.collapse(true); s.removeAllRanges(); s.addRange(r); return; }
       left -= len;
     }
-    r.selectNodeContents(el); r.collapse(false);
+    // No text to stand in. An empty line holds only its <br>: the caret goes before it, never after.
+    // After it, a word that arrives as a composition (a phone keyboard, handwriting) starts twice
+    // in Chromium, and its first letter is doubled.
+    const last = el.lastChild;
+    if (last && last.nodeName === 'BR') r.setStartBefore(last);
+    else r.selectNodeContents(el);
+    r.collapse(last?.nodeName === 'BR');
     s.removeAllRanges(); s.addRange(r);
   }
   private setCaret(i: number, o: number): void {

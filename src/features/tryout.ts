@@ -15,7 +15,7 @@ export const MAX_NOTE = 500;
 export const STANDING: TryStep[] = [
   { id: 's-write', text: 'Write a short scene: heading, action, a name, a speech. Enter and Tab should make the right kind of line, and the pill should follow.' },
   { id: 's-save', text: 'Write a line, wait for “saved” in the top bar, close the app fully and open it again. The line should be there.' },
-  { id: 's-pen', text: 'S Pen: tap the ink button on the pill and draw a note. Rest your hand on the screen while you draw; only the pen should draw. The pen’s button should rub out.', only: ['android'] },
+  { id: 's-pen', text: 'S Pen: tap the ink button on the pill and draw a note. Rest your hand on the screen while you draw; only the pen should draw. Then hold the pen’s side button while drawing over a line: it should rub out, and no menu should pop up.', only: ['android'] },
   { id: 's-sync', text: 'Sync and backup: press Sync now here, then on your other device. A line written on one should appear on the other.' },
   { id: 's-backup', text: 'Sync and backup: Save a backup (try it with a password), then Open a backup and pick that file.' },
   { id: 's-pdf-open', text: 'Open a file and pick a PDF script. Headings, names and speeches should be told apart.' },

@@ -69,8 +69,11 @@ export interface Settings {
   updates: boolean;
   updateAsked: string | null;
   updateFound: Found | null;
+  /** The phone's daily writing reminder: on or off, and its time as minutes after midnight. Off unless turned on. */
+  remind: boolean;
+  remindAt: number;
 }
-export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null };
+export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null, remind: false, remindAt: 19 * 60 };
 
 export interface AppState {
   ready: boolean;
@@ -123,6 +126,8 @@ export interface AppState {
   binCount: number;
   /** Automatic backups are locked with a password (it is in the secure storage, never here). */
   autoLocked: boolean;
+  /** Why the daily reminder went back off (Android would not allow notifications), in words for Settings. Null when there is nothing to say. */
+  remindWhy: string | null;
   /** The sprint that is running: when it started (ms), how long it is, and the words written in it so far. */
   sprint: { startedAt: number; minutes: number; words: number } | null;
   sprints: SprintRun[];
@@ -141,7 +146,7 @@ export interface AppState {
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
   caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
-  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, sprint: null, sprints: [], shortcuts: [], tryResults: {}, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
+  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

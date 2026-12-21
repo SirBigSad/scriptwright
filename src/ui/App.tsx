@@ -40,7 +40,8 @@ function TopBar() {
       <button className="icon-btn only-narrow" aria-label="Menu" onClick={() => setDrawer(true)} data-act="menu"><IconMenu /></button>
       <div className="title">
         <b data-testid="title">{script?.title ?? ''}</b>
-        <span data-testid="status">Page {label} of {pages}{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' || writing > 0 ? ' · saving…' : ' · saved'}</span>
+        {/* Two parts, so on a narrow screen with large text the page count gives way and "saved" is always whole. */}
+        <span className="status" data-testid="status"><span className="pg"><span className="pw">Page </span>{label} of {pages}</span><span className="sv">{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' || writing > 0 ? ' · saving…' : ' · saved'}</span></span>
       </div>
       {left !== null && <button className="sprint-chip" aria-label={`Writing sprint: ${clock(left)} left. Opens the sprint.`} onClick={() => openSheet('sprint')} data-act="sprint-chip">{clock(left)}</button>}
       <button className="icon-btn only-wide" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}><IconUndo /></button>

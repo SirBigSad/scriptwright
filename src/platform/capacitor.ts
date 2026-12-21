@@ -1,6 +1,6 @@
 // Android, through Capacitor.
 import { App } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { Share } from '@capacitor/share';
@@ -11,7 +11,24 @@ import { TextToSpeech } from '@capacitor-community/text-to-speech';
 import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 import { SecureStoragePlugin } from 'capacitor-secure-storage-plugin';
 import { picked } from './types';
-import type { Folder, KeptFile, PickedFile, Platform, VoiceInfo } from './types';
+import type { Folder, KeptFile, Phone, PickedFile, Platform, TodayData, VoiceInfo } from './types';
+
+// The app's own Android plugin (android/app/src/main/java/.../TodayPlugin.java): the home-screen
+// widget and the daily reminder. Only numbers and dates go through it, never a word of a script.
+interface TodayPlugin {
+  set(data: TodayData): Promise<void>;
+  reminder(o: { on: boolean; hour: number; minute: number }): Promise<void>;
+  allowed(): Promise<{ allowed: boolean }>;
+  ask(): Promise<{ allowed: boolean }>;
+}
+const Today = registerPlugin<TodayPlugin>('Today');
+const phone: Phone = {
+  // A widget that could not be drawn is no reason to trouble the writer: it is drawn again at the next count.
+  today(data) { void Today.set(data).catch(() => {}); },
+  async notifyAllowed() { try { return (await Today.allowed()).allowed; } catch { return false; } },
+  async askNotify() { try { return (await Today.ask()).allowed; } catch { return false; } },
+  async remind(on, minutes) { await Today.reminder({ on, hour: Math.floor(minutes / 60), minute: minutes % 60 }); },
+};
 
 // The phone's voices, as the text-to-speech plugin lists them. It wants a voice by its place in this list.
 let ttsVoices: Promise<{ voiceURI: string; name: string; lang: string }[]> | null = null;
@@ -162,6 +179,7 @@ export const capacitor: Platform = {
   },
   onBack(f) { void App.addListener('backButton', () => { if (!f()) void App.minimizeApp(); }); },
   backups,
+  phone,
   // The phone's own fingerprint (or face) check. It only answers yes or no; the app never sees the print.
   fingerprint: {
     async available() { try { return (await NativeBiometric.isAvailable({ useFallback: false })).isAvailable; } catch { return false; } },
