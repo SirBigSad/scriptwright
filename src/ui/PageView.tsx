@@ -62,14 +62,17 @@ export function PageView() {
   // The text ends an inch from the right edge.
   const right = Math.min(LAYOUT.right, PAPER[paper].w - 1);
 
+  const ready = !!layout;
   useEffect(() => {
-    const el = wrapRef.current!;
+    // Nothing is drawn until the pages are counted, so there may be nothing to measure yet.
+    const el = wrapRef.current;
+    if (!el) return;
     const fit = () => setScale(Math.min(1, (el.clientWidth - 16) / w));
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [w]);
+  }, [w, ready]);
 
   if (!layout) return null;
   const numbers = new Map(scenes.map((s) => [s.id, s.n]));
