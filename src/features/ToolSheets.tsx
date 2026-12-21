@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Shot, Voice } from '../model/ast';
 import { LABEL } from '../model/rules';
+import { profileOf } from '../model/formats';
 import { platform } from '../platform';
 import type { VoiceInfo } from '../platform/types';
 import { InkCanvas, InkThumb } from '../spen/InkCanvas';
@@ -190,7 +191,10 @@ function Timing() {
     const t = window.setInterval(() => tick((n) => n + 1), 250);
     return () => window.clearInterval(t);
   }, [watch?.startedAt]);
-  const r = useMemo(() => runtime(blocks), [blocks]);
+  const P = profileOf(script.format);
+  const r = useMemo(() => runtime(blocks, P), [blocks, P]);
+  const comic = !!P.auto.shot;
+  const where = P.id === 'stage' ? 'on stage' : P.id === 'radio' ? 'on air' : comic ? 'read aloud' : 'on screen';
   let here = -1;
   scenes.forEach((s, k) => { if (s.i <= caret.i) here = k; });
   const sceneId = watch?.sceneId ?? scenes[Math.max(0, here)]?.id;
@@ -201,11 +205,11 @@ function Timing() {
   const k = scenes.findIndex((s) => s.id === sceneId);
   return (
     <Sheet title="Timing">
-      <div className="big" data-testid="runtime"><b>{clock(r.total)}</b><span>about {inWords(r.total)} on screen · {Math.round(r.talkShare * 100)}% talk</span></div>
-      <p className="hint">The estimate reads the page: talk runs faster than action. A page is still about a minute.</p>
+      <div className="big" data-testid="runtime"><b>{clock(r.total)}</b><span>about {inWords(r.total)} {where}{comic ? '' : ` · ${Math.round(r.talkShare * 100)}% talk`}</span></div>
+      <p className="hint">{comic ? 'A comic is read, not played, so it has no running time. This is how long the words in its balloons take to read aloud. Pages and panels are counted in Reports.' : P.id === 'screenplay' ? 'The estimate reads the page: talk runs faster than action. A page is still about a minute.' : 'The estimate reads the words: talk runs faster than what is done or heard between the speeches.'}</p>
       {row && (
         <>
-          <div className="lbl">Stopwatch · scene {row.n}</div>
+          <div className="lbl">Stopwatch · {P.unit[0]} {row.n}</div>
           <div className="big watch" data-testid="watch"><b>{clock(watchSeconds())}</b><span>{row.head || 'Untitled scene'} · estimate {clock(r.scenes[k]?.seconds ?? 0)}</span></div>
           <div className="btns">
             {watch?.startedAt

@@ -1,6 +1,7 @@
 // Repairs any script read from storage, a backup or an older version, so old saves always open.
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
+import { tidyFormat } from './formats';
 import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark } from './ast';
 
 type Loose = Record<string, unknown>;
@@ -172,6 +173,8 @@ export function tidyScript(raw: unknown): Script {
     rev: typeof p.rev === 'number' && p.rev > 0 ? Math.floor(p.rev) : 1,
     createdAt: str(p.createdAt) || t, updatedAt: str(p.updatedAt) || t,
   };
+  const format = tidyFormat(p.format);
+  if (format) s.format = format;
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
   if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? x : null));

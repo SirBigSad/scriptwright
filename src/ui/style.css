@@ -78,6 +78,8 @@ button:disabled { opacity: .35; cursor: default; }
 .b:empty::before, .b[data-ph]:has(> br:only-child)::before { content: attr(data-ph); color: var(--ink-3); position: absolute; pointer-events: none; text-transform: none; font-weight: 400; font-style: normal; }
 .b[data-contd]::after { content: " (CONT'D)"; color: var(--ink-2); }
 .b[data-n]::before { content: attr(data-n); position: absolute; right: 100%; margin-right: 6px; top: 0; color: var(--ink-3); font-weight: 400; font-size: 12px; line-height: 20px; }
+/* An empty heading shows its hint in the line, not squeezed into the margin where the number goes. */
+.b[data-n][data-ph]:empty::before, .b[data-n][data-ph]:has(> br:only-child)::before { right: auto; margin-right: 0; font-size: inherit; line-height: inherit; }
 
 /* Dual dialogue: two columns. The right column is lifted beside the left by the editor (margin-top). */
 .b[data-side] { width: 47%; }
@@ -85,6 +87,32 @@ button:disabled { opacity: .35; cursor: default; }
 .b[data-side="R"] { margin-left: 53%; box-shadow: -2px 0 0 var(--slate); padding-left: 6px; }
 .b[data-side][data-t="character"] { padding-left: 22%; }
 .b[data-side][data-t="paren"] { padding-left: 12%; }
+
+/* ---------- the other formats in the writing view (the printed page is laid out in model/formats.ts) ---------- */
+.script[data-fmt] .b[data-pre]::before { content: attr(data-pre); position: static; margin: 0; color: inherit; font: inherit; text-transform: none; pointer-events: none; }
+.script.nodual .b[data-side] { width: auto; margin-left: 0; box-shadow: none; padding-left: 0; }
+.script[data-fmt="stage"] .b[data-t="section"], .script[data-fmt="sitcom"] .b[data-t="section"] { font-family: inherit; font-size: inherit; color: inherit; text-align: center; text-transform: uppercase; text-decoration: underline; }
+/* Stage play: acts, scenes and names centred, speeches the full width, directions set in. */
+.script[data-fmt="stage"] .b[data-t="scene"] { text-align: center; text-decoration: underline; font-weight: 400; }
+.script[data-fmt="stage"] .b[data-t="character"] { margin-left: 0; width: auto; text-align: center; }
+.script[data-fmt="stage"] .b[data-t="dialogue"] { margin-left: 0; width: auto; }
+.script[data-fmt="stage"] .b[data-t="action"], .script[data-fmt="stage"] .b[data-t="shot"] { margin-left: 25%; width: auto; }
+.script[data-fmt="stage"] .b[data-t="action"] { font-style: italic; }
+.script[data-fmt="stage"] .b[data-t="shot"] { margin-top: 1.25em; text-transform: none; }
+.script[data-fmt="stage"] .b[data-t="paren"] { margin-left: 25%; width: 55%; font-style: italic; }
+/* Multi-camera sitcom: action in capitals, speeches double-spaced, headings underlined. */
+.script[data-fmt="sitcom"] .b[data-t="scene"] { text-decoration: underline; font-weight: 400; }
+.script[data-fmt="sitcom"] .b[data-t="action"], .script[data-fmt="sitcom"] .b[data-t="paren"] { text-transform: uppercase; }
+.script[data-fmt="sitcom"] .b[data-t="dialogue"] { line-height: 2.5; }
+/* Radio and comic scripts: the name at the left, the speech set in under it (beside it on the printed page). */
+.script[data-fmt="radio"] .b[data-t="scene"], .script[data-fmt="comic"] .b[data-t="scene"] { text-decoration: underline; }
+.script[data-fmt="radio"] .b[data-t="character"], .script[data-fmt="comic"] .b[data-t="character"] { margin-left: 0; width: auto; }
+.script[data-fmt="radio"] .b[data-t="dialogue"], .script[data-fmt="comic"] .b[data-t="dialogue"],
+.script[data-fmt="radio"] .b[data-t="paren"], .script[data-fmt="comic"] .b[data-t="paren"],
+.script[data-fmt="radio"] .b[data-t="action"] { margin-left: 22%; width: auto; }
+.script[data-fmt="radio"] .b[data-t="shot"] { margin-top: 1.25em; text-decoration: underline; }
+.script[data-fmt="comic"] .b[data-t="shot"] { margin-top: 1.25em; font-weight: 700; }
+.script[data-fmt="comic"] .b[data-t="shot"]:first-child, .script[data-fmt="radio"] .b[data-t="shot"]:first-child { margin-top: 0; }
 
 /* Focus fade: everything but the line being written steps back. */
 .fade .script:focus .b { opacity: .32; }
@@ -116,9 +144,11 @@ button:disabled { opacity: .35; cursor: default; }
 .sheet-wrap { flex: none; }
 .sheet-page { position: relative; background: var(--paper); color: var(--ink); box-shadow: 0 1px 0 var(--line), 0 8px 28px rgb(0 0 0 / .10); font-family: "Courier Prime", "Courier New", monospace; font-size: 16px; line-height: 16px; transform-origin: 0 0; overflow: hidden; }
 .theme-black .sheet-page { outline: 1px solid var(--line); }
-.sheet-page .r { position: absolute; white-space: pre; height: 16px; }
+.sheet-page .r { position: absolute; white-space: pre; height: 16px; padding: 0; border: 0; }
 .sheet-page .r[data-id] { cursor: text; }
-.sheet-page .r.scene { font-weight: 700; }
+.sheet-page .r.bd { font-weight: 700; }
+.sheet-page .r.ul { text-decoration: underline; }
+.sheet-page .r.it { font-style: italic; }
 .sheet-page .num { position: absolute; white-space: pre; color: var(--ink-2); }
 
 /* ---------- drawer and sheets ---------- */

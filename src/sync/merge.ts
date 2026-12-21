@@ -168,7 +168,7 @@ const plainText = (blocks: readonly Block[]): string => blocks.map((b) => b.text
 /** A copy that can live beside the originals: the heading keeps its id (it names the scene), the rest get new ones. */
 const copyBlocks = (blocks: readonly Block[]): Block[] => blocks.map((b, i) => (i === 0 && b.type === 'scene' ? { ...b } : { ...b, id: uid() }));
 
-const SCALARS = ['title', 'titlePage', 'paper', 'lockedPages', 'beatTemplate', 'revisions', 'fdx'] as const;
+const SCALARS = ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'fdx'] as const;
 const bare = (m: SceneMeta): Omit<SceneMeta, 'takes' | 'rev' | 'updatedAt'> => {
   const c: Partial<SceneMeta> = { ...m };
   delete c.takes; delete c.rev; delete c.updatedAt;

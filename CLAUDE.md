@@ -31,6 +31,7 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 ## Where things are
 
 - `src/model/` — the script as typed blocks (`ast.ts`), repairs for old saves (`tidy.ts`), writing rules (`rules.ts`: Enter/Tab, names, headings, scene numbers, suggestions, auto CONT'D), dual dialogue (`dual.ts`).
+- `src/model/formats.ts` — script formats (screenplay, stage play, sitcom, radio show, graphic novel) as profiles: what each kind of block is called, where it prints, what Enter makes next, suggestions, counted headings (PAGE ONE, PANEL 2: `autoHeads`, never stored), starters. Pure. `Script.format` names the profile (left out = screenplay). A new format is a new profile here plus its `.script[data-fmt]` rules in `style.css`; never a new block type. `src/model/formats.test.ts` tests every format.
 - `src/pagination/` — pure page counting: breaks, (MORE)/(CONT'D), headings and cues never ending a page, dual pairs kept whole, locked pages and A-pages. The page view and the PDF read its result.
 - `src/formats/` — `fdx.ts` (lossless Final Draft), `fountain.ts`, `xml.ts` (a small reader that remembers source positions), `emphasis.ts`, `fixtures/`.
 - `src/editor/` — `core.ts` (one contenteditable, a div per block, read back into blocks), `Editor.tsx` (marks beside the text), `Pill.tsx`.
@@ -51,7 +52,7 @@ TypeScript stays on 6.x until typescript-eslint supports 7. `npx cap …` needs 
 1. **The blocks are the truth.** Never store a script as HTML or one string. Every block has a stable id, `rev`, `updatedAt`, `deviceId`. Blocks are never changed in place: use `editBlock`.
 2. **Never lose writing.** Saves keep the three versions before the newest. A new field gets its default in `tidyScript`, so old saves keep opening.
 3. **Final Draft is lossless.** Any change to `fdx.ts` needs a passing round-trip test: no lost elements, dual dialogue, locked scene numbers, notes or revision marks, and untouched paragraphs written back exactly.
-4. **Page counting is pure and the same everywhere.** A scene heading never ends a page; a dual pair is measured as one and never split.
+4. **Page counting is pure and the same everywhere.** A scene heading never ends a page; a dual pair is measured as one and never split. Every format is laid out from its profile by the one `paginate`; the page view, the PDF and the page count read that result, and the screenplay must come out exactly as it always did.
 5. **Sync never overwrites silently.** The losing version is kept as a scene take (`from: 'conflict'`) and in the `conflicts` store (`{iso}_{id}`, shown as Kept copies). A delete never beats an edit. Any change to `merge.ts` needs its rule tested in both directions.
 6. **No fake buttons.** Every control does real work. Something not built yet is not shown, or says plainly that it is coming.
 7. **No secrets in the repo.** The one exception is `android/release.p12`, the owner's shared key, committed on purpose so updates install over the old app. Never replace it. The sync token lives only in `platform().secret` (Android Keystore, Windows Credential Manager): never in settings, IndexedDB, a backup, the sync repo or a log.

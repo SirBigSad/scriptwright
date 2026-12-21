@@ -6,7 +6,8 @@ import { isFdx, parseFdx, writeFdx } from '../formats/fdx';
 import { parseFountain, writeFountain } from '../formats/fountain';
 import { emptyTitlePage, makeBlock, newScript, now, setDevice, setRevision, uid } from '../model/ast';
 import type { Beat, Block, BlockType, Paper, SceneMeta, Script, TitlePage } from '../model/ast';
-import { scenes as findScenes } from '../model/rules';
+import { profileOf, scenesFor, tidyFormat, writtenOut } from '../model/formats';
+import type { FormatId } from '../model/formats';
 import { pageStarts, paginate } from '../pagination/paginate';
 import type { PdfFonts, PdfOptions } from '../formats/pdf';
 import { clearRevisionMarks, lockSceneNumbers, unlockSceneNumbers } from '../features/production';
@@ -54,10 +55,13 @@ let layoutTimer = 0;
 function relayout(): void {
   const { script } = app.getState();
   const blocks = editor.peek();
+  // Enter, Tab and dual dialogue follow the script's format.
+  const profile = profileOf(script?.format);
+  editor.profile = profile;
   app.setState({
     blocks,
-    layout: paginate(blocks, { paper: script?.paper, lock: script?.lockedPages }),
-    scenes: findScenes(blocks),
+    layout: paginate(blocks, { paper: script?.paper, lock: script?.lockedPages, format: script?.format }),
+    scenes: scenesFor(blocks, profile),
     canUndo: editor.canUndo(), canRedo: editor.canRedo(),
   });
 }
@@ -122,8 +126,10 @@ export async function openScript(id: string): Promise<void> {
   await show(s);
 }
 
-export async function createScript(title: string, acts: readonly string[] = []): Promise<void> {
+export async function createScript(title: string, acts: readonly string[] = [], format?: FormatId): Promise<void> {
   const s = newScript(title.trim() || 'Untitled', acts.length ? acts.flatMap((a) => [makeBlock('section', a), makeBlock('scene', '')]) : undefined);
+  const f = tidyFormat(format);
+  if (f) s.format = f;
   await saveScript(s);
   await show(s);
   app.setState({ list: await listScripts() });
@@ -170,10 +176,12 @@ export async function refreshFromStore(always = false): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks'>>): void {
   const st = app.getState();
   if (!st.script) return;
-  app.setState({ script: { ...st.script, ...change } });
+  const script = { ...st.script, ...change };
+  if (!script.format) delete script.format;
+  app.setState({ script });
   dirty();
   relayout();
 }
@@ -181,6 +189,12 @@ export function setTitlePage(tp: TitlePage): void {
   updateScript({ titlePage: tp, title: tp.title.trim() || 'Untitled' });
 }
 export const setPaper = (paper: Paper) => updateScript({ paper });
+/** Changes what kind of script this is. The lines stay as they are; only their names and the page change. */
+export function setFormat(id: FormatId): void {
+  const p = profileOf(id);
+  updateScript({ format: tidyFormat(id) });
+  toast(`This is now a ${p.name.toLowerCase()}. Nothing was changed in your lines.`);
+}
 
 // ---------- files in and out ----------
 const stem = (name: string) => name.replace(/\.[^.]+$/, '').trim();
@@ -261,7 +275,8 @@ export async function exportScript(kind: 'fdx' | 'fountain'): Promise<void> {
   await saveNow();
   const s = app.getState().script;
   if (!s) return;
-  const current = { ...s, blocks: editor.getBlocks() };
+  // A file has no formats: headings the app counts (PAGE ONE, PANEL 2) are written into the words.
+  const current = { ...s, blocks: writtenOut(editor.getBlocks(), profileOf(s.format)) };
   try {
     const r = kind === 'fdx'
       ? await platform().saveFile(`${safeName(s.title)}.fdx`, 'application/xml', writeFdx(current))
@@ -292,6 +307,7 @@ export function goToBlock(id: string): void {
 
 export function setElement(t: BlockType): void { editor.setType(t); platform().buzz('tick'); }
 export function dual(): void {
+  if (!editor.profile.dual) { toast('Side-by-side speeches are for screenplays.'); return; }
   const r = editor.toggleDual();
   if (r === null) toast('Put the caret in a speech first.');
   else { toast(r ? 'Dual dialogue on.' : 'Dual dialogue off.'); platform().buzz('click'); }
@@ -478,7 +494,7 @@ export function setScenesLocked(on: boolean): void {
 export function setPagesLocked(on: boolean): void {
   editor.flush();
   const s = app.getState().script!;
-  const layout = paginate(editor.peek(), { paper: s.paper });
+  const layout = paginate(editor.peek(), { paper: s.paper, format: s.format });
   updateScript({ lockedPages: on ? pageStarts(layout) : undefined });
   toast(on ? 'Pages locked. New writing goes on A-pages, like 12A.' : 'Pages unlocked.');
 }

@@ -1,6 +1,7 @@
 // The sheets for comparing drafts, the breakdown, the format checker, and notes, bookmarks and go to.
 import { useEffect, useMemo, useState } from 'react';
 import type { Block } from '../model/ast';
+import { profileOf } from '../model/formats';
 import { sceneOf } from '../model/rules';
 import { closeSheet, goToBlock, openSheet } from '../ui/actions';
 import { loadSnapshots } from '../ui/more';
@@ -146,7 +147,8 @@ function Breakdown() {
 function Check() {
   const blocks = useApp((s) => s.blocks);
   const layout = useApp((s) => s.layout);
-  const found = useMemo(() => checkFormat(blocks), [blocks]);
+  const format = useApp((s) => s.script?.format);
+  const found = useMemo(() => checkFormat(blocks, profileOf(format)), [blocks, format]);
   return (
     <Sheet title="Check the format">
       <p className="hint" data-testid="check-count">{found.length ? `${found.length} ${found.length === 1 ? 'thing' : 'things'} a reader might trip on. Tap one to go to its line.` : 'Nothing found. Every heading, name, speech and transition is where a reader expects it.'}</p>

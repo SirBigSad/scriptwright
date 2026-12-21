@@ -2,6 +2,7 @@
 // merging a take, revisions and locks.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Block, SceneMeta } from '../model/ast';
+import { profileOf } from '../model/formats';
 import { changeCount, sceneDiff, wordDiff } from '../features/diff';
 import { revisionCounts, scenesLocked } from '../features/production';
 import {
@@ -261,7 +262,7 @@ function Production() {
     <Sheet title="Revisions and locks">
       <p className="hint">For a script that is already out with other people. Lock it so numbers stay put, then mark what changes with a colour.</p>
       <div className="lbl">Locks</div>
-      <Toggle label="Lock scene numbers" hint="Every scene keeps its number. A new scene gets a letter, like 12A." on={scenesLocked(blocks)} set={setScenesLocked} />
+      {profileOf(script.format).sceneNumbers && <Toggle label="Lock scene numbers" hint="Every scene keeps its number. A new scene gets a letter, like 12A." on={scenesLocked(blocks)} set={setScenesLocked} />}
       <Toggle label="Lock pages" hint="Every page keeps its number. New writing runs onto A-pages, like 12A." on={!!script.lockedPages} set={setPagesLocked} />
       <div className="lbl">Revision colour</div>
       <p className="hint" data-testid="rev-state">{active ? `${active.name} revision is running. Every line you change gets a * in the margin.` : 'No revision is running. Changes are not marked.'}</p>

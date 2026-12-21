@@ -247,7 +247,7 @@ export async function restoreKept(k: Kept): Promise<void> {
         await saveScript(bump(script, { cast }));
       } else {
       const change: Record<string, unknown> = {}, was: Record<string, unknown> = {};
-      for (const f of ['title', 'titlePage', 'paper', 'lockedPages', 'beatTemplate', 'revisions'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
+      for (const f of ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
       if (!Object.keys(change).length) { toast('There is nothing in this one that can be put back.'); return; }
       await swap(was, Object.keys(was).join(', '));
       await saveScript(bump(script, change as Partial<Script>));

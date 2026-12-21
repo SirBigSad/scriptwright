@@ -5,6 +5,7 @@ import type { Problem } from '../features/diary';
 import { diaryText } from '../features/diary';
 import * as find from '../features/find';
 import type { FindOptions, Match } from '../features/find';
+import { profileOf } from '../model/formats';
 import { beatCards, outlineLines, report, reportText, sceneCards } from '../features/reports';
 import { addWords, backupDue, dayOf, wordCount } from '../features/stats';
 import type { Days } from '../features/stats';
@@ -39,11 +40,11 @@ let uncounted = false;
 /** Makes an older copy the script again. The script as it is now is kept as a snapshot first, and undo works. */
 export async function goBackTo(copy: Script, label: string): Promise<void> {
   await takeSnapshot(`Before going back to “${label}”`, true);
-  const { title, titlePage, paper, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks } = copy;
+  const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks } = copy;
   // Going back is not a day's writing (or un-writing).
   uncounted = true;
   setRevision(revisions.active);
-  updateScript({ title, titlePage, paper, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks });
+  updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks });
   apply(copy.blocks.slice());
   closeSheet();
   toast('The script is as it was then. How it was a moment ago is kept as a snapshot.');
@@ -89,7 +90,7 @@ const current = () => { const st = app.getState(); return { script: st.script!, 
 
 export async function saveReport(kind: 'text' | 'pdf'): Promise<void> {
   const { script, blocks, layout } = current();
-  const text = reportText(script.title, report(blocks, layout), layout?.perPage);
+  const text = reportText(script.title, report(blocks, layout, profileOf(script.format)), layout?.perPage);
   try {
     if (kind === 'text') {
       const r = await platform().saveFile(`${safeName(script.title)} report.txt`, 'text/plain', text);
@@ -110,9 +111,9 @@ export async function exportPlan(kind: 'cards' | 'beats' | 'outline'): Promise<v
     const { cardsPdf, linesPdf } = await import('../formats/planpdf');
     const fonts = await loadPdfFonts();
     let bytes: Uint8Array;
-    if (kind === 'outline') bytes = await linesPdf(`${script.title}: outline`, outlineLines(blocks, layout, script), fonts, script.paper);
+    if (kind === 'outline') bytes = await linesPdf(`${script.title}: outline`, outlineLines(blocks, layout, script, profileOf(script.format)), fonts, script.paper);
     else {
-      const cards = kind === 'cards' ? sceneCards(blocks, layout, script) : beatCards(blocks, script);
+      const cards = kind === 'cards' ? sceneCards(blocks, layout, script, profileOf(script.format)) : beatCards(blocks, script);
       if (!cards.length) { toast(kind === 'cards' ? 'There are no scenes to print yet.' : 'There are no beats to print yet.'); return; }
       bytes = await cardsPdf(`${script.title}: ${kind === 'cards' ? 'scene cards' : 'beats'}`, cards, fonts, script.paper);
     }

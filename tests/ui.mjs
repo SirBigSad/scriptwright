@@ -1266,6 +1266,111 @@ const run = async () => {
   await S.close();
   await ctx5.close();
 
+  // ===== script formats: stage play, sitcom, radio show, graphic novel =====
+  const ctx6 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  const f = await ctx6.newPage();
+  f.on('pageerror', (e) => errors.push(`formats: ${e}`));
+  f.on('console', (c) => { if (c.type() === 'error') errors.push(`formats: ${c.text()}`); });
+  const F = on(f);
+  await f.goto(`http://localhost:${PORT}/`);
+  await f.waitForSelector('[data-testid=script] > .b');
+  await f.waitForTimeout(400);
+  const pill = () => f.$$eval('[data-testid=pill] [data-el]', (els) => els.map((e) => e.textContent));
+  const printedRows = () => f.$$eval('.sheet-page .r', (els) => els.map((e) => e.textContent));
+  const type = async (keys) => { for (const k of keys) { if (k === '\n') await f.keyboard.press('Enter'); else if (k === '\t') await f.keyboard.press('Tab'); else await f.keyboard.type(k); } };
+  /** A new script in a format: its starter, what is typed into its first scene, then the page view and a PDF. */
+  const tryFormat = async (id, name, start, keys, n) => {
+    await F.menu(); await f.click(`${scope} [data-act=new]`);
+    await f.fill('[data-testid=new-title]', name);
+    await f.selectOption('[data-testid=new-format]', id);
+    if (start) await f.selectOption('[data-testid=new-start]', start);
+    await f.screenshot({ path: `${DIR}/${n}-new-${id}.png` });
+    await f.click('[data-testid=sheet] button[type=submit]');
+    await f.waitForFunction((t) => document.querySelector('[data-testid=title]')?.textContent === t, name);
+    await f.waitForFunction((want) => document.querySelector('[data-testid=script]')?.dataset.fmt === want, id);
+    await f.click('[data-testid=script] > .b[data-t=scene]');
+    await type(keys);
+    await F.saved();
+    await f.waitForTimeout(300);
+    await f.screenshot({ path: `${DIR}/${n}-${id}-write.png` });
+    const written = await F.lines();
+    const labels = await pill();
+    const pre = await f.$$eval('[data-testid=script] > .b[data-pre]', (els) => els.map((e) => e.dataset.pre));
+    await f.click('[data-act=pages]');
+    await f.waitForSelector('[data-testid=page-view] .sheet-page');
+    await f.waitForTimeout(250);
+    const rows = await printedRows();
+    const sheets = (await f.$$('.sheet-page')).length;
+    await f.screenshot({ path: `${DIR}/${n + 1}-${id}-page.png` });
+    await F.menu(); await f.click(`${scope} .row:has-text("Export")`); await f.waitForSelector('[data-act=export-pdf]');
+    const note = await f.textContent('[data-testid=export-format-note]');
+    const [d] = await Promise.all([f.waitForEvent('download'), f.click('[data-act=export-pdf]')]);
+    const file = join(tmpdir(), `sw-fmt-${id}-${Date.now()}.pdf`);
+    await d.saveAs(file);
+    const pdf = readFileSync(file);
+    if (process.env.KEEP_PDF) writeFileSync(join(process.env.KEEP_PDF, `${id}.pdf`), pdf);
+    await f.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+    await f.click('[data-act=write]');
+    await f.waitForSelector('[data-testid=write-view]', { state: 'visible' });
+    return { written, labels, pre, rows, sheets, note, pdf: pdf.subarray(0, 5).toString() === '%PDF-' };
+  };
+
+  const comic = await tryFormat('comic', 'Lamp Comic', '', ['\n', '\n', 'A lighthouse at dusk.', '\n', '\t', 'caption', '\n', 'The lamp had been dark for a year.', '\n', 'Maya', '\n', 'Not tonight.', '\n', '\n', '\n', 'wide'], 54);
+  eq(comic.labels, ['Page', 'Describe', 'Speaker', 'Kind', 'Balloon', 'Transition', 'Panel'], 'a graphic novel names the pill its own way: Page, Panel, Balloon');
+  eq(comic.written, ['scene|', 'shot|', 'action|A lighthouse at dusk.', 'character|caption', 'dialogue|The lamp had been dark for a year.', 'character|Maya', 'dialogue|Not tonight.', 'shot|wide'], 'Enter walks a comic script: page, panel, description, then balloon after balloon, and back to a new panel');
+  eq(comic.pre, ['PAGE ONE', 'PANEL 1', 'PANEL 2: '], 'PAGE and PANEL headings are counted in the writing view');
+  ok(['PAGE ONE', 'PANEL 1', 'A lighthouse at dusk.', '1.', 'CAPTION:', 'The lamp had been dark for a year.', '2.', 'MAYA:', 'Not tonight.', 'PANEL 2: WIDE'].every((t) => comic.rows.includes(t)), 'the page view prints the comic script: counted headings, names beside numbered balloons');
+  ok(comic.pdf && /scene heading/.test(comic.note) && /PANEL/.test(comic.note), 'a comic script saves as a PDF, and Export says what a Final Draft reader will see');
+  // The checker and the reports speak of pages and panels.
+  await F.menu(); await f.click(`${scope} [data-act=check]`); await f.waitForSelector('[data-testid=check-count]');
+  const comicCheck = await f.textContent('[data-testid=sheet]');
+  ok(!/INT\. or EXT\./.test(comicCheck) && /A panel with nothing in it/.test(comicCheck), 'the checker does not ask a comic for INT. or EXT., and finds the empty panel');
+  await F.close();
+  await F.menu(); await f.click(`${scope} [data-act=reports]`); await f.waitForSelector('[data-testid=report-totals]');
+  ok(/1 page · 2 panels \(most on one page: 2\)/.test(await f.textContent('[data-testid=report-totals]')), 'Reports count the pages and panels of a comic');
+  await f.click('[data-tab=report-scenes]');
+  ok(/PAGE ONE.*2 panels · 2 balloons · 10 words/.test(await f.textContent('[data-testid=report]')), 'and list each page with its panels, balloons and words');
+  await f.screenshot({ path: `${DIR}/56-comic-report.png` });
+  await F.close();
+
+  const radio = await tryFormat('radio', 'Lamp Radio', '', ['Kitchen. Morning.', '\n', '\t', 'Maya', '\n', 'You are late.', '\n', '\n', 'sound: a kettle boils', '\n', 'Jo', '\n', 'The bus was early.'], 57);
+  eq(radio.labels, ['Scene', 'Direction', 'Character', 'Paren', 'Speech', 'Transition', 'Sound'], 'a radio show has Speech and Sound on the pill');
+  eq(radio.written, ['scene|Kitchen. Morning.', 'character|Maya', 'dialogue|You are late.', 'shot|sound: a kettle boils', 'character|Jo', 'dialogue|The bus was early.'], 'Enter walks a radio script from speech to speech, and an empty name becomes a sound line');
+  ok(['SCENE 1: KITCHEN. MORNING.', '1.', 'MAYA:', 'You are late.', '2.', 'SOUND: A KETTLE BOILS', '3.', 'JO:', 'The bus was early.'].every((t) => radio.rows.includes(t)), 'the page view prints the radio script: names at the left, cues numbered, sound in capitals');
+  ok(radio.pdf, 'a radio script saves as a PDF');
+
+  const stage = await tryFormat('stage', 'Lamp Play', 'two', ['\n', 'A kitchen. Maya stirs a pot.', '\n', '\t', 'Maya', '\n', 'You are late.', '\n', 'Jo', '\n', 'The bus was early.'], 59);
+  eq(stage.labels, ['Scene', 'Direction', 'Character', 'Aside', 'Dialogue', 'Lights', 'Setting'], 'a stage play has Direction, Lights and Setting on the pill');
+  eq(stage.written, ['section|Act One', 'scene|', 'action|A kitchen. Maya stirs a pot.', 'character|Maya', 'dialogue|You are late.', 'character|Jo', 'dialogue|The bus was early.', 'section|Act Two', 'scene|'], 'a two-act play starts with its acts, and Enter goes from speech to speech');
+  ok(['ACT ONE', 'SCENE 1', '(A kitchen. Maya stirs a pot.)', 'MAYA', 'You are late.', 'ACT TWO'].every((t) => stage.rows.includes(t)) && stage.sheets === 2, 'the page view prints acts and scenes, brackets the stage direction, and starts act two on a new page');
+  ok(stage.pdf, 'a stage play saves as a PDF');
+
+  const sitcom = await tryFormat('sitcom', 'Lamp Sitcom', 'two', ['INT. KITCHEN - DAY', '\n', 'Maya stirs a pot.', '\n', '\t', 'Maya', '\n', 'You are late, and the soup is cold, and I have had it up to here with buses.'], 61);
+  eq(sitcom.labels, ['Scene', 'Action', 'Character', 'Paren', 'Dialogue', 'Transition', 'Shot'], 'a sitcom keeps the screenplay names on the pill');
+  ok(['COLD OPEN', 'INT. KITCHEN - DAY', 'MAYA STIRS A POT.', 'MAYA', 'ACT ONE', 'ACT TWO', 'TAG'].every((t) => sitcom.rows.includes(t)) && sitcom.sheets === 4, 'the page view prints sitcom action in capitals and every act on a new page');
+  ok(sitcom.pdf, 'a sitcom saves as a PDF');
+  ok(!(await f.$('[data-testid=pill] [data-act=dual]')), 'the dual dialogue button is not shown where the format has no dual dialogue');
+
+  // Changing the format of a script keeps every line.
+  const beforeChange = await F.lines();
+  await F.menu(); await f.click(`${scope} .row:has-text("Look")`); await f.waitForSelector('[data-testid=look-format]');
+  eq(await f.$eval('[data-testid=look-format]', (e) => e.value), 'sitcom', 'Look shows the format of the script');
+  await f.selectOption('[data-testid=look-format]', 'screenplay');
+  await f.waitForFunction(() => document.querySelector('[data-testid=script]')?.dataset.fmt === 'screenplay');
+  await f.screenshot({ path: `${DIR}/63-look-format.png` });
+  await F.close();
+  eq(await F.lines(), beforeChange, 'changing the format in Look keeps every line as it was');
+  ok(!!(await f.$('[data-testid=pill] [data-act=dual]')), 'and a screenplay has its dual dialogue button back');
+  await F.saved();
+  await f.waitForTimeout(500); // "saved" shows as the write to storage starts: let it land before the restart
+  await f.reload();
+  await f.waitForSelector('[data-testid=script] > .b');
+  await f.waitForFunction(() => document.querySelector('[data-testid=script]')?.dataset.fmt === 'screenplay');
+  await F.open('Lamp Comic');
+  await f.waitForFunction(() => document.querySelector('[data-testid=script]')?.dataset.fmt === 'comic');
+  ok((await pill())[0] === 'Page', 'a script keeps its format over a restart');
+  await ctx6.close();
+
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
 };

@@ -6,7 +6,9 @@ import type { TitlePage } from '../model/ast';
 import { ToolSheets } from '../features/ToolSheets';
 import { PlanSheets } from '../planning/PlanSheets';
 import { revisionCounts } from '../features/production';
-import { closeSheet, openSheet, createScript, exportPdf, exportScript, setPaper, setSettings, setTitlePage } from './actions';
+import { FORMAT_IDS, PROFILES, profileOf } from '../model/formats';
+import type { FormatId } from '../model/formats';
+import { closeSheet, openSheet, createScript, exportPdf, exportScript, setFormat, setPaper, setSettings, setTitlePage } from './actions';
 import { IconClose } from './icons';
 import { useApp } from './state';
 import { exportPlan } from './more';
@@ -45,6 +47,7 @@ const THEMES: { id: Theme; name: string; bg: string; ink: string }[] = [
 function Look() {
   const s = useApp((st) => st.settings);
   const paper = useApp((st) => st.script?.paper ?? 'letter');
+  const P = profileOf(useApp((st) => st.script?.format));
   return (
     <Sheet title="Look">
       <div className="lbl">Paper</div>
@@ -62,6 +65,11 @@ function Look() {
         <button className={paper === 'letter' ? 'on' : ''} onClick={() => setPaper('letter')}>US Letter</button>
         <button className={paper === 'a4' ? 'on' : ''} onClick={() => setPaper('a4')}>A4</button>
       </div>
+      <div className="lbl">Format of this script</div>
+      <label className="field"><span>What kind of script it is</span>
+        <select value={P.id} onChange={(e) => setFormat(e.target.value as FormatId)} data-testid="look-format">{FORMAT_IDS.map((id) => <option key={id} value={id}>{PROFILES[id].name}</option>)}</select>
+      </label>
+      <p className="hint" data-testid="look-format-about">{P.about} Changing the format keeps every line: only what the lines are called and how the page is set out changes.</p>
     </Sheet>
   );
 }
@@ -71,6 +79,7 @@ function Files() {
   const marked = revisionCounts(blocks).size > 0;
   const hasInk = useApp((s) => (s.script?.pins.length ?? 0) > 0);
   const hasShots = useApp((s) => Object.values(s.script?.scenes ?? {}).some((m) => m.shots?.length));
+  const P = profileOf(useApp((s) => s.script?.format));
   const [ink, setInk] = useState(true);
   const [shots, setShots] = useState(false);
   const [titlePage, setTitle] = useState(true);
@@ -84,7 +93,7 @@ function Files() {
     <Sheet title="Export">
       <div className="lbl">PDF</div>
       <Toggle label="Title page" hint="First page, from the Title page sheet." on={titlePage} set={setTitle} />
-      <Toggle label="Scene numbers" hint="In both margins, beside each heading." on={sceneNumbers} set={setNumbers} />
+      {P.sceneNumbers && <Toggle label="Scene numbers" hint="In both margins, beside each heading." on={sceneNumbers} set={setNumbers} />}
       {marked && <Toggle label="Revised pages only" hint="Just the pages that carry a revision mark." on={revisedOnly} set={setRevised} />}
       {hasInk && <Toggle label="Margin ink" hint="Your hand-drawn notes, beside their lines." on={ink} set={setInk} />}
       {hasShots && <Toggle label="Shot lists" hint="On pages of their own, after the script." on={shots} set={setShots} />}
@@ -103,6 +112,7 @@ function Files() {
         <button className="btn" onClick={() => void exportPlan('outline')} data-act="plan-outline">Outline</button>
       </div>
       <div className="lbl">Other formats</div>
+      {P.fileNote && <p className="hint" data-testid="export-format-note">The files below have no {P.name.toLowerCase()} layout of their own. Final Draft and Fountain know only screenplays: there this script opens with {P.fileNote}. Every word is in the file. The word-processor file and the web page are set out as a {P.name.toLowerCase()}.</p>}
       <button className="row" onClick={() => void exportScript('fdx')} data-act="export-fdx">
         <span className="grow"><b>Final Draft (.fdx)</b><small>Opens in Final Draft and most screenwriting apps.</small></span>
       </button>
@@ -142,22 +152,23 @@ function Title() {
   );
 }
 
-/** What a new script can start with: the acts its kind of script is usually written in. */
-const STARTERS: { id: string; name: string; acts: string[] }[] = [
-  { id: 'blank', name: 'A blank page', acts: [] },
-  { id: 'film', name: 'Feature film: three acts', acts: ['Act One', 'Act Two', 'Act Three'] },
-  { id: 'hour', name: 'One-hour TV: teaser and four acts', acts: ['Teaser', 'Act One', 'Act Two', 'Act Three', 'Act Four'] },
-  { id: 'half', name: 'Half-hour TV: cold open, three acts, tag', acts: ['Cold Open', 'Act One', 'Act Two', 'Act Three', 'Tag'] },
-  { id: 'short', name: 'Short film: beginning, middle, end', acts: ['Beginning', 'Middle', 'End'] },
-];
-
+/**
+ * What a new script can start with: its format, and the acts its kind of script is usually written
+ * in. Each format's starters are in its profile (`starters` in src/model/formats.ts).
+ */
 function NewScript() {
   const [title, setTitle] = useState('');
+  const [format, setFormat] = useState<FormatId>('screenplay');
   const [start, setStart] = useState('blank');
+  const STARTERS = PROFILES[format].starters;
   return (
     <Sheet title="New script">
-      <form onSubmit={(e) => { e.preventDefault(); void createScript(title, STARTERS.find((s) => s.id === start)?.acts); }}>
+      <form onSubmit={(e) => { e.preventDefault(); void createScript(title, STARTERS.find((s) => s.id === start)?.acts, format); }}>
         <label className="field"><span>Title</span><input autoFocus value={title} placeholder="Untitled" onChange={(e) => setTitle(e.target.value)} data-testid="new-title" /></label>
+        <label className="field"><span>Format</span>
+          <select value={format} onChange={(e) => { setFormat(e.target.value as FormatId); setStart('blank'); }} data-testid="new-format">{FORMAT_IDS.map((id) => <option key={id} value={id}>{PROFILES[id].name}</option>)}</select>
+        </label>
+        <p className="hint" data-testid="new-format-about">{PROFILES[format].about}</p>
         <label className="field"><span>Start with</span>
           <select value={start} onChange={(e) => setStart(e.target.value)} data-testid="new-start">{STARTERS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </label>
@@ -176,7 +187,8 @@ function Help() {
           <tr><td><kbd>Enter</kbd></td><td>The next element: a heading leads to action, a name to what they say. On an empty line it steps back to action.</td></tr>
           <tr><td><kbd>Tab</kbd></td><td>Action becomes a character name. In a speech it adds a parenthetical. <kbd>Shift+Tab</kbd> goes the other way.</td></tr>
           <tr><td>Type <kbd>INT.</kbd> or <kbd>EXT.</kbd></td><td>The line becomes a scene heading. Places and times of day you used before are offered above the pill.</td></tr>
-          <tr><td>Dual dialogue</td><td>Put the caret in a speech and tap the two-column button. It pairs with the speech before it, side by side.</td></tr>
+          <tr><td>Formats</td><td>A script can be a screenplay, a stage play, a multi-camera sitcom, a radio show or a graphic novel. Pick one in New script, or change it later in Look: every line is kept, only what the lines are called and how the page is set out changes. Stage play: acts and scenes centred, names centred, speeches the full width, stage directions set in, in brackets and slanted. Sitcom: speeches double-spaced, action in capitals, headings underlined, every act and scene on a new page. Radio show: the name at the left with the speech beside it, every speech and sound numbered down each page, sound and music on underlined lines. Graphic novel: PAGE and PANEL headings are counted for you and count again when you move things; a description, then numbered balloons, with CAPTION and SFX offered as names. The pill, the page view, the PDF, the word-processor file, the web page, the checker and the reports all follow the format. Scenes in a stage play or radio show are numbered for you too; type the word yourself (“SCENE 2, later”) and the line is left as you typed it.</td></tr>
+          <tr><td>Dual dialogue</td><td>Put the caret in a speech and tap the two-column button. It pairs with the speech before it, side by side. Screenplays only: in the other formats the button is not there, and a pair made earlier prints one speech after the other.</td></tr>
           <tr><td>Page view</td><td>The page button at the top shows the script as it prints, with page breaks, (MORE) and (CONT'D). Tap a line to write there.</td></tr>
           <tr><td>Cards, beats, outline, map</td><td>The cards button at the top shows the script as index cards. Drag a card by its dots to move the scene; tap it for its colour, what happens, and its beat. Beats are the big moments; start from a story template or write your own. The map shows how long each scene is and where the beats fall.</td></tr>
           <tr><td>Takes</td><td>The Takes button on the pill keeps another wording of a line, or the whole scene as it is now, beside the script. Later you can compare, switch, or merge place by place. Whatever you leave is kept.</td></tr>
@@ -199,13 +211,13 @@ function Help() {
           <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats, this scene's takes or your pinned character cards open beside the page.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
-          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, PDF and backups. Export writes Final Draft, Fountain, PDF, a word-processor file (.rtf, for Word and Google Docs) and a web page. A Final Draft file keeps everything it came with.</td></tr>
+          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, PDF and backups. Export writes Final Draft, Fountain, PDF, a word-processor file (.rtf, for Word and Google Docs) and a web page. A Final Draft file keeps everything it came with. Final Draft and Fountain files know only screenplays: a script in another format goes out with the same lines under their screenplay names, and comes back as a screenplay until you set its format again in Look.</td></tr>
           <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Bold, italics and side-by-side dialogue do not come through.</td></tr>
           <tr><td>Compare drafts</td><td>In the menu. Pick a snapshot, an earlier save or a file, and see every line changed, added or removed since, scene by scene. Each one can be put back on its own; that is one step of undo.</td></tr>
-          <tr><td>Check the format</td><td>In the menu. Lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself.</td></tr>
+          <tr><td>Check the format</td><td>In the menu. Lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself. It goes by the script’s format: only a screenplay or a sitcom is asked for INT. or EXT., and a comic is checked for empty pages and panels.</td></tr>
           <tr><td>Breakdown</td><td>In the menu, or Needs on a scene's card. Write down what each scene needs (props, wardrobe, vehicles, extras, effects, sound and more). The speaking cast is read from the script. The whole list saves as text or a PDF.</td></tr>
           <tr><td>Go to, bookmarks, notes</td><td>In the menu. Type a scene number, or “page 30”, to go there. A bookmark keeps a named place on the line you are on. Every note in the script is listed, and each can be filed as Fix, Research, Idea, Question or Cut?</td></tr>
-          <tr><td>Starting a script</td><td>New script can start blank, or with the acts of a feature, a one-hour or half-hour TV episode or a short already laid out as sections.</td></tr>
+          <tr><td>Starting a script</td><td>New script asks for a format, then can start blank or with the acts that kind of script usually has (a feature, a TV hour or half-hour, a short, a play in one to three acts, a sitcom with cold open and tag, a radio episode, a comic issue) already laid out as sections.</td></tr>
           <tr><td>Groups</td><td>A character card has a line for groups, in any words you choose, with commas. Reports, Groups then shows how much of the talk each group gets.</td></tr>
           <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other, or turn on Sync by itself and it runs when the app opens and when you come back to it. If both devices changed different lines of one scene, both changes are kept. If both changed the same line, the newer one goes into the script and the other version of the scene is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
           <tr><td>Backup</td><td>Save a backup makes one file with everything, with a password if you want one. There is no way to reset a forgotten password. Open a backup adds what is in it to what is here. Backups from the old Scriptwright open too.</td></tr>

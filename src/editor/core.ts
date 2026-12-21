@@ -4,7 +4,9 @@
 import { BLOCK_TYPES, activeRevision, editBlock, makeBlock as plainBlock, uid } from '../model/ast';
 import type { Block, BlockType } from '../model/ast';
 import { normalizeDual, toggleDual } from '../model/dual';
-import { EMPTY_ENTER, ENTER, cycle as cycleType, tab as tabRule } from '../model/rules';
+import { SCREENPLAY } from '../model/formats';
+import type { Profile } from '../model/formats';
+import { cycle as cycleType, tab as tabRule } from '../model/rules';
 import { parseFountain } from '../formats/fountain';
 
 export type ChangeKind = 'type' | 'enter' | 'join' | 'set' | 'dual' | 'replace' | 'insert' | 'paste' | 'structure' | 'undo' | 'load';
@@ -34,6 +36,8 @@ export class EditorCore {
   private lastPush = 0;
   private lastKind: ChangeKind | '' = '';
   private caretPos: Caret = { i: 0, o: 0 };
+  /** The format of the open script: what Enter makes next, and whether dual dialogue is on offer. */
+  profile: Profile = SCREENPLAY;
   private afterEnter = false;
   private syncTimer = 0;
   private offs: (() => void)[] = [];
@@ -238,7 +242,8 @@ export class EditorCore {
   private enter(): void {
     const c = this.at();
     const i = c.i, b = this.blocks[i], x = b.text, o = Math.min(c.o, x.length);
-    if (!x.trim() && EMPTY_ENTER[b.type]) { this.setTypeAt(i, EMPTY_ENTER[b.type]!); return; }
+    const stepBack = this.profile.emptyEnter[b.type];
+    if (!x.trim() && stepBack) { this.setTypeAt(i, stepBack); return; }
     const dual = b.dualGroup && b.dualSide ? { dualGroup: b.dualGroup, dualSide: b.dualSide } : {};
     if (o === 0 && x) {
       // Enter at the start: an empty block of the same kind above.
@@ -252,7 +257,7 @@ export class EditorCore {
     let left = x.slice(0, o).replace(/[ \u00a0]+$/, ''), right = x.slice(o).replace(/^[ \u00a0]+/, '');
     // Enter just before a parenthetical's closing bracket ends the parenthetical, bracket and all.
     if (b.type === 'paren' && /^\)?\s*$/.test(right)) { left = x.replace(/\s+$/, ''); right = ''; }
-    const nt = right ? b.type : ENTER[b.type];
+    const nt = right ? b.type : this.profile.enter[b.type];
     if (!right && !isSpeechType(nt) && b.dualSide === 'L') {
       // The left speech of a dual is finished: go on in the right one.
       const g = b.dualGroup;
@@ -314,6 +319,7 @@ export class EditorCore {
 
   /** Dual dialogue on or off for the speech the caret is in. Answers null when the caret is not in a speech. */
   toggleDual(): boolean | null {
+    if (!this.profile.dual) return null;
     const c = this.at();
     const r = toggleDual(this.blocks, c.i);
     if (!r) return null;
@@ -413,7 +419,7 @@ export class EditorCore {
         if (c && c.i > 0 && this.blocks.length === n + 1) {
           const prev = this.blocks[c.i - 1], me = this.blocks[c.i];
           if (me.type === prev.type && !me.text) {
-            const t = ENTER[prev.type];
+            const t = this.profile.enter[prev.type];
             this.blocks[c.i] = editBlock(me, { type: t, dualGroup: isSpeechType(t) ? me.dualGroup : undefined, dualSide: isSpeechType(t) ? me.dualSide : undefined });
             c.el.setAttribute('data-t', t);
             if (!isSpeechType(t)) { c.el.removeAttribute('data-dg'); c.el.removeAttribute('data-side'); }
@@ -436,7 +442,7 @@ export class EditorCore {
     const c = this.getCaret();
     if (!c) return;
     const b = this.blocks[c.i];
-    if (b && b.type === 'action' && b.text.length <= 12 && /^(INT|EXT|EST|I\/E|INT\.?\/EXT)\.\s$/i.test(b.text)) {
+    if (b && this.profile.intExt && b.type === 'action' && b.text.length <= 12 && /^(INT|EXT|EST|I\/E|INT\.?\/EXT)\.\s$/i.test(b.text)) {
       this.blocks[c.i] = editBlock(b, { type: 'scene' });
       c.el.setAttribute('data-t', 'scene');
     }

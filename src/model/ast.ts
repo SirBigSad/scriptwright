@@ -161,6 +161,11 @@ export interface Script {
   /** Per scene, keyed by the id of its heading block. */
   scenes: Record<string, SceneMeta>;
   paper: Paper;
+  /**
+   * What kind of script this is: 'stage', 'sitcom', 'radio' or 'comic' (see model/formats.ts). Left
+   * out, it is a screenplay, so scripts from before formats read as they always did.
+   */
+  format?: 'stage' | 'sitcom' | 'radio' | 'comic';
   /** Locked page starts: the id of the first block of each page (null where a page began inside a block). */
   lockedPages?: (string | null)[];
   beats: Beat[];
