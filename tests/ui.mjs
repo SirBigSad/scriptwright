@@ -408,7 +408,11 @@ const run = async () => {
   await page.waitForFunction(() => /saved/.test(document.querySelector('[data-testid=status]').textContent));
   const marksBefore = await page.$$eval('.revmark', (e) => e.length);
   await page.reload();
-  await page.waitForSelector('[data-testid=script] > .b');
+  await page.waitForSelector('[data-testid=script] > .b').catch(async (e) => {
+    // Say what the page shows instead, so a failure here can be understood from the log.
+    console.log('  after reopening, the page shows: ' + JSON.stringify(await page.evaluate(() => ({ text: document.body.innerText.slice(0, 600), title: document.querySelector('[data-testid=title]')?.textContent, blocks: document.querySelectorAll('[data-testid=script] > *').length, html: document.querySelector('[data-testid=script]')?.outerHTML.slice(0, 400) })).catch((x) => String(x))) + ' errors: ' + errors.join(' | '));
+    throw e;
+  });
   await page.waitForTimeout(400);
   ok(marksBefore >= 2 && await page.$$eval('.revmark', (e) => e.length) === marksBefore, `revision marks are still there after reopening (${marksBefore})`);
   await page.click('[data-act=board]');
