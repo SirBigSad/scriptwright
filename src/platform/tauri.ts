@@ -74,6 +74,8 @@ export const tauri: Platform = {
   fingerprint: null,
   // The Windows Credential Manager, through two small commands in src-tauri/src/lib.rs.
   async secret(name) { try { return (await invoke<string | null>('secret_get', { name })) || null; } catch { return null; } },
+  // The command answers null only when Windows has no such entry; any other trouble is an error.
+  async secretRead(name) { return (await invoke<string | null>('secret_get', { name })) || null; },
   async setSecret(name, value) { await invoke('secret_set', { name, value }); },
   // The first Scriptwright was never a Windows app.
   async legacyFiles() { return {}; },

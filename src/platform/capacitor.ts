@@ -20,6 +20,7 @@ interface TodayPlugin {
   reminder(o: { on: boolean; hour: number; minute: number }): Promise<void>;
   allowed(): Promise<{ allowed: boolean }>;
   ask(): Promise<{ allowed: boolean }>;
+  secure(o: { on: boolean }): Promise<void>;
 }
 const Today = registerPlugin<TodayPlugin>('Today');
 const phone: Phone = {
@@ -28,6 +29,8 @@ const phone: Phone = {
   async notifyAllowed() { try { return (await Today.allowed()).allowed; } catch { return false; } },
   async askNotify() { try { return (await Today.ask()).allowed; } catch { return false; } },
   async remind(on, minutes) { await Today.reminder({ on, hour: Math.floor(minutes / 60), minute: minutes % 60 }); },
+  // An older shell without this method simply does nothing: the lock itself does not depend on it.
+  secure(on) { void Today.secure({ on }).catch(() => {}); },
 };
 
 // The phone's voices, as the text-to-speech plugin lists them. It wants a voice by its place in this list.
@@ -74,8 +77,11 @@ async function homeDir(): Promise<Directory> {
   for (const directory of [Directory.Documents, Directory.External]) {
     try {
       await Filesystem.mkdir({ path: HOME, directory, recursive: true }).catch(() => { /* it is there already */ });
-      await Filesystem.writeFile({ path: `${HOME}/.probe`, data: '1', directory, encoding: Encoding.UTF8 });
-      await Filesystem.deleteFile({ path: `${HOME}/.probe`, directory }).catch(() => {});
+      // A name of its own each time: a probe an earlier install left behind belongs to that install,
+      // and Android would refuse to write over it, which must not read as "no folder here".
+      const probe = `${HOME}/.probe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      await Filesystem.writeFile({ path: probe, data: '1', directory, encoding: Encoding.UTF8 });
+      await Filesystem.deleteFile({ path: probe, directory }).catch(() => {});
       home = directory;
       return directory;
     } catch { /* try the next place */ }
@@ -192,6 +198,16 @@ export const capacitor: Platform = {
   openLink(url) { if (/^https?:\/\//i.test(url)) window.open(url, '_blank'); },
   // Encrypted with a key held in the Android Keystore; it never leaves the phone and is not in backups.
   async secret(name) { try { return (await SecureStoragePlugin.get({ key: name })).value || null; } catch { return null; } }, // the plugin throws when there is none
+  // The plugin throws the same way for "there is none" and for "the Keystore could not be read",
+  // so its list of names is asked: only a name that is not on the list is truly not there.
+  async secretRead(name) {
+    try { return (await SecureStoragePlugin.get({ key: name })).value || null; }
+    catch (e) {
+      const names = (await SecureStoragePlugin.keys()).value;
+      if (Array.isArray(names) && !names.includes(name)) return null;
+      throw e instanceof Error ? e : new Error('The secure storage could not be read');
+    }
+  },
   async setSecret(name, value) {
     if (value === null) { try { await SecureStoragePlugin.remove({ key: name }); } catch { /* there was none */ } }
     else await SecureStoragePlugin.set({ key: name, value });

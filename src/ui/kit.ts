@@ -2,10 +2,10 @@
 // shortcuts, the update notice and the tester's checklist. Builds on actions.ts (never the other
 // way round). The pure parts are in src/features/ (autobackup, bin, lock, sprint, shortcuts,
 // update, tryout) and src/formats/docx.ts.
-import { autoDue, autoFiles, libraryMark, writeAuto } from '../features/autobackup';
+import { autoDue, autoFiles, backupPassword, libraryMark, writeAuto } from '../features/autobackup';
 import { expired } from '../features/bin';
 import type { Binned } from '../features/bin';
-import { checkPin, makePin, shouldLock, validPin, waitAfter } from '../features/lock';
+import { checkPin, lockFound, makePin, shouldLock, validPin, waitAfter } from '../features/lock';
 import { setShortcut, tidyShortcuts } from '../features/shortcuts';
 import type { Shortcut } from '../features/shortcuts';
 import { addSprint, sprintSaid, tidyMinutes, tidySprints } from '../features/sprint';
@@ -55,7 +55,23 @@ export async function emptyBin(): Promise<void> {
 
 // ---------- automatic backups ----------
 const AUTO_PASS = 'auto-backup-password';
+// Whether a password was set, kept apart from the password itself (a plain yes or no among this
+// device's settings): if the secure storage cannot give the password back, the app knows one is
+// missing and writes no backup, instead of quietly writing one anybody could read.
+const AUTO_LOCK_ON = 'autoLockOn';
+const NO_PASSWORD = 'No backup was written. These backups are set to be locked with a password, and this device could not read the password just now. Try again later. If it stays like this, type the password again below, or choose No password.';
 let autoRunning = false;
+/** The password for automatic backups: null when none is set. Throws when one is set and could not be read. */
+async function autoPassword(): Promise<string | null> {
+  const noted = (await getSetting<unknown>(AUTO_LOCK_ON, false)) === true;
+  let stored: string | null = null;
+  try { stored = await platform().secretRead(AUTO_PASS); } catch { /* the same as nothing given back */ }
+  const p = backupPassword({ noted, stored });
+  if (!p.write) throw new Error(NO_PASSWORD);
+  // A password set by an older build has no note beside it yet.
+  if (p.password && !noted) await putSetting(AUTO_LOCK_ON, true);
+  return p.password ?? null;
+}
 
 /** Whether this device gives the app a folder to write backups into by itself. */
 export const canAutoBackup = (): boolean => !!platform().backups;
@@ -76,10 +92,19 @@ export async function runAutoBackup(byHand = false): Promise<'made' | 'not-due' 
     const lib = await readLibrary();
     const mark = libraryMark(lib);
     if (!byHand && !autoDue({ on: s.autoBackup, lastAt: s.autoBackupAt, lastMark: s.autoBackupMark, mark }, Date.now())) return 'not-due';
-    const password = (await platform().secret(AUTO_PASS).catch(() => null)) || undefined;
+    let password: string | undefined;
+    try { password = (await autoPassword()) ?? undefined; }
+    catch {
+      // Not written down as a problem, and never written plain: said in the sheet until it works again.
+      if (byHand || !app.getState().autoSaid) toast(NO_PASSWORD);
+      app.setState({ autoSaid: NO_PASSWORD });
+      setSettings({ autoBackupFailed: true });
+      return 'failed';
+    }
     const text = await makeBackup(lib, s.deviceName, now(), password, await listPictures());
     await writeAuto(folder, text, new Date());
     setSettings({ autoBackupAt: now(), autoBackupMark: mark, autoBackupFailed: false });
+    app.setState({ autoSaid: null });
     if (byHand) { toast(password ? 'Backup made, locked with your password.' : 'Backup made.'); platform().buzz('confirm'); }
     return 'made';
   } catch (e) {
@@ -96,9 +121,20 @@ export function setAutoBackup(on: boolean): void {
 }
 /** The password for automatic backups lives only in the device's secure storage. Null or empty takes it away. */
 export async function setAutoPassword(password: string | null): Promise<boolean> {
-  try { await platform().setSecret(AUTO_PASS, password || null); }
-  catch { toast('This device could not store the password safely, so it was not kept.'); return false; }
-  app.setState({ autoLocked: !!password });
+  try {
+    if (password) {
+      await platform().setSecret(AUTO_PASS, password);
+      // Read back: only a password that is really stored is noted as set.
+      if ((await platform().secretRead(AUTO_PASS)) !== password) throw new Error('not stored');
+      await putSetting(AUTO_LOCK_ON, true);
+    } else {
+      // The note goes first: if the app stops in between, a password with no note is noted again at the next start.
+      await putSetting(AUTO_LOCK_ON, false);
+      await platform().setSecret(AUTO_PASS, null);
+    }
+  } catch { toast(password ? 'This device could not store the password safely, so it was not kept.' : 'The password could not be taken away.'); return false; }
+  app.setState({ autoLocked: !!password, autoSaid: null });
+  if (app.getState().settings.autoBackupFailed) setSettings({ autoBackupFailed: false });
   toast(password ? 'From now on automatic backups are locked with that password.' : 'Automatic backups are no longer locked. The ones already made keep their password.');
   return true;
 }
@@ -129,7 +165,89 @@ export async function dropAuto(name: string): Promise<void> {
 const PIN = 'lock-pin';
 // Wrong tries are remembered across a restart, so closing the app does not give fresh guesses.
 const TRIES = 'lockTries';
-let wrong = 0, hiddenAt: number | null = null;
+// Whether a PIN was set, kept apart from the PIN's hash (a plain yes or no among this device's
+// settings). With it the app can tell "no PIN" from "the PIN could not be read": the second keeps the lock shut.
+const LOCK_ON = 'lockOn';
+let wrong = 0, hiddenAt: number | null = null, hiddenSteady = 0, hadFocus: 'page' | HTMLElement | null = null, watching = false;
+
+/**
+ * The cover: the moment the app goes out of sight with a PIN set, everything is hidden behind a
+ * plain sheet and put out of reach, so the picture the device keeps of the app (the list of recent
+ * apps) shows no writing. Done straight on the page, not through a redraw, so it is there at once.
+ */
+function cover(on: boolean): void {
+  const root = document.documentElement;
+  if (on === root.classList.contains('covered')) return;
+  const el = document.querySelector<HTMLElement>('.app');
+  if (on) {
+    hadFocus = editor.hasFocus() ? 'page' : document.activeElement instanceof HTMLElement && el?.contains(document.activeElement) ? document.activeElement : null;
+    root.classList.add('covered');
+    if (el) el.inert = true;
+    return;
+  }
+  root.classList.remove('covered');
+  if (el) el.inert = app.getState().locked;
+  // The caret goes back where it was, so writing goes on after a short look away.
+  if (!app.getState().locked) { if (hadFocus === 'page') editor.focus(); else if (hadFocus?.isConnected) hadFocus.focus({ preventScroll: true }); }
+  hadFocus = null;
+}
+/** Opens the lock: the screen goes, and the cover with it. */
+function unlocked(): void {
+  tries(0, 0);
+  app.setState({ locked: false });
+  cover(false);
+}
+/** Going out of sight and coming back. Set up before anything else listens, so the cover is first. */
+function watchAway(): void {
+  if (watching) return;
+  watching = true;
+  document.addEventListener('visibilitychange', () => {
+    const s = app.getState();
+    if (document.visibilityState === 'hidden') {
+      hiddenAt = Date.now(); hiddenSteady = performance.now();
+      if (s.hasPin) cover(true);
+      return;
+    }
+    // Back after five minutes or more (or with the clock set back): the lock asks again.
+    if (s.hasPin && !s.locked && shouldLock(hiddenAt, Date.now(), hiddenAt === null ? 0 : performance.now() - hiddenSteady)) lockNow();
+    hiddenAt = null;
+    // Under five minutes the cover lifts; behind the lock screen it stays until the PIN is typed.
+    if (!app.getState().locked) cover(false);
+  });
+}
+/**
+ * Reads whether a PIN is set. A PIN that was set but cannot be read back (the secure storage
+ * failed, or its entry is gone) leaves the lock shut and says so: it never opens the app.
+ */
+async function readLock(): Promise<boolean> {
+  const noted = (await getSetting<unknown>(LOCK_ON, false)) === true;
+  let stored: string | null = null, failed = false;
+  try { stored = await platform().secretRead(PIN); } catch { failed = true; }
+  const found = lockFound({ noted, stored, failed, windows: platform().kind === 'windows' });
+  // On Windows, taking the entry out of the Credential Manager is the way back the app itself
+  // describes for a forgotten PIN: an entry Windows says is not there takes the lock off.
+  if (found === 'taken-out') await putSetting(LOCK_ON, false);
+  // A PIN from an older build has no note beside it yet.
+  if (found === 'pin' && !noted) void putSetting(LOCK_ON, true).catch(() => {});
+  const broken = found === 'unreadable';
+  const has = found === 'pin' || broken;
+  if (has) {
+    const t = await getSetting<{ wrong?: unknown; until?: unknown }>(TRIES, {});
+    wrong = Math.max(0, Math.min(1000, Math.round(Number(t.wrong)) || 0));
+    // A wait can never be longer than the longest one the app gives (a clock set forward must not lock the writer out).
+    const until = Number(t.until) || 0;
+    app.setState({ lockWait: until > Date.now() ? Math.min(until, Date.now() + 300000) : 0 });
+  }
+  app.setState({ hasPin: has, lockBroken: broken, canFinger: has && !!platform().fingerprint && (await platform().fingerprint!.available().catch(() => false)) });
+  // On the phone: no screenshots and a blank card among the recent apps while a PIN is set.
+  platform().phone?.secure(has);
+  return has;
+}
+/** The lock screen's "Try again" when the PIN could not be read: asks the device once more. */
+export async function retryLock(): Promise<void> {
+  const has = await readLock().catch(() => true);
+  if (!has) unlocked();
+}
 function tries(n: number, until: number): void {
   wrong = n;
   app.setState({ lockWait: until });
@@ -138,16 +256,8 @@ function tries(n: number, until: number): void {
 
 /** Asked once while starting, before anything is shown. */
 hooks.lockAtStart = async () => {
-  const has = !!(await platform().secret(PIN).catch(() => null));
-  if (has) {
-    const t = await getSetting<{ wrong?: unknown; until?: unknown }>(TRIES, {});
-    wrong = Math.max(0, Math.min(1000, Math.round(Number(t.wrong)) || 0));
-    // A wait can never be longer than the longest one the app gives (a clock set forward must not lock the writer out).
-    const until = Number(t.until) || 0;
-    app.setState({ lockWait: until > Date.now() ? Math.min(until, Date.now() + 300000) : 0 });
-  }
-  app.setState({ hasPin: has, canFinger: has && !!platform().fingerprint && (await platform().fingerprint!.available().catch(() => false)) });
-  return has;
+  watchAway();
+  return readLock();
 };
 /** Sets (or changes) the PIN. Only a salted slow hash is stored, in the device's secure storage. */
 export async function setPin(pin: string): Promise<boolean> {
@@ -155,26 +265,39 @@ export async function setPin(pin: string): Promise<boolean> {
   try {
     await platform().setSecret(PIN, await makePin(pin));
     // Read back: only if it is really stored may the app ever ask for it.
-    if (!(await checkPin(pin, await platform().secret(PIN)))) throw new Error('The PIN was not stored');
+    if (!(await checkPin(pin, await platform().secretRead(PIN)))) throw new Error('The PIN was not stored');
+    await putSetting(LOCK_ON, true);
   } catch (e) {
     console.error(e instanceof Error ? e : new Error('The PIN was not stored'));
-    try { await platform().setSecret(PIN, null); } catch { /* nothing was stored */ }
+    try { await putSetting(LOCK_ON, false); await platform().setSecret(PIN, null); } catch { /* nothing was stored */ }
     toast('This device could not store the PIN safely, so the lock is off.');
-    app.setState({ hasPin: false });
+    app.setState({ hasPin: false, lockBroken: false });
+    platform().phone?.secure(false);
     return false;
   }
   tries(0, 0);
-  app.setState({ hasPin: true, canFinger: !!platform().fingerprint && (await platform().fingerprint!.available().catch(() => false)) });
+  platform().phone?.secure(true);
+  app.setState({ hasPin: true, lockBroken: false, canFinger: !!platform().fingerprint && (await platform().fingerprint!.available().catch(() => false)) });
   toast('The lock is on. The app asks for the PIN when it opens, and after five minutes away.');
+  return true;
+}
+/** Forgets the PIN and everything that goes with it. The caller has checked the PIN or the finger. */
+async function takeLockOff(): Promise<boolean> {
+  try {
+    // The note goes first: if the app stops in between, a PIN with no note is noted again at the next start.
+    await putSetting(LOCK_ON, false);
+    await platform().setSecret(PIN, null);
+  } catch { toast('The lock could not be taken off.'); return false; }
+  setSettings({ fingerprint: false });
+  app.setState({ hasPin: false, lockBroken: false, canFinger: false });
+  unlocked();
+  platform().phone?.secure(false);
   return true;
 }
 /** Takes the lock off. The PIN is asked once more first. */
 export async function removePin(pin: string): Promise<boolean> {
   if (!(await checkPin(pin, await platform().secret(PIN).catch(() => null)))) { toast('That is not the PIN.'); platform().buzz('reject'); return false; }
-  try { await platform().setSecret(PIN, null); } catch { toast('The lock could not be taken off.'); return false; }
-  setSettings({ fingerprint: false });
-  tries(0, 0);
-  app.setState({ hasPin: false, locked: false, canFinger: false });
+  if (!(await takeLockOff())) return false;
   toast('The lock is off.');
   return true;
 }
@@ -188,19 +311,19 @@ export async function removePinByFinger(): Promise<boolean> {
   const f = platform().fingerprint;
   if (!f || !app.getState().settings.fingerprint) return false;
   if (!(await f.ask('Take the lock off Scriptwright').catch(() => false))) { toast('The fingerprint was not read, so the lock stays.'); return false; }
-  try { await platform().setSecret(PIN, null); } catch { toast('The lock could not be taken off.'); return false; }
-  setSettings({ fingerprint: false });
-  tries(0, 0);
-  app.setState({ hasPin: false, locked: false, canFinger: false });
+  if (!(await takeLockOff())) return false;
   toast('The lock is off. Set a new PIN in Settings if you want one.');
   return true;
 }
 /** One try at the lock screen. 'wait' when too many wrong tries came before; lockWait says until when. */
 export async function tryUnlock(pin: string): Promise<'ok' | 'wrong' | 'wait'> {
   if (Date.now() < app.getState().lockWait) return 'wait';
-  if (await checkPin(pin, await platform().secret(PIN).catch(() => null))) {
-    tries(0, 0);
-    app.setState({ locked: false });
+  let stored: string | null = null;
+  try { stored = await platform().secretRead(PIN); } catch { /* said below */ }
+  // Nothing to check the PIN against: that is not a wrong try, and it does not open the app.
+  if (!stored) { app.setState({ lockBroken: true }); return 'wait'; }
+  if (await checkPin(pin, stored)) {
+    unlocked();
     return 'ok';
   }
   const wait = waitAfter(wrong + 1);
@@ -214,8 +337,7 @@ export async function tryFingerprint(): Promise<boolean> {
   const f = platform().fingerprint;
   if (!f || !st.settings.fingerprint || !st.locked) return false;
   if (!(await f.ask('Open Scriptwright').catch(() => false))) return false;
-  tries(0, 0);
-  app.setState({ locked: false });
+  unlocked();
   return true;
 }
 export async function setFingerprint(on: boolean): Promise<void> {
@@ -434,7 +556,7 @@ hooks.bootKit = async () => {
   const shortcuts = tidyShortcuts(await getSetting<unknown>(SHORTCUTS, []));
   app.setState({
     sprints: tidySprints(await getSetting<unknown>(SPRINTS, [])), tryResults: tidyResults(await getSetting<unknown>(TRY, {})),
-    autoLocked: !!platform().backups && !!(await platform().secret(AUTO_PASS).catch(() => null)),
+    autoLocked: !!platform().backups && ((await getSetting<unknown>(AUTO_LOCK_ON, false)) === true || !!(await platform().secret(AUTO_PASS).catch(() => null))),
   });
   applyShortcuts(shortcuts);
   // The bin: what has waited its 30 days goes now.
@@ -449,10 +571,8 @@ hooks.bootKit = async () => {
   void bootReminder();
   document.addEventListener('visibilitychange', () => {
     const s = app.getState();
-    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
-    // Back after five minutes or more: the lock asks again.
-    if (s.hasPin && !s.locked && shouldLock(hiddenAt, Date.now())) lockNow();
-    hiddenAt = null;
+    // The lock's own part (the cover, asking again after five minutes) is in watchAway, set up at the very start.
+    if (document.visibilityState === 'hidden') return;
     // A sprint whose time ran out while the app was out of sight ends now.
     if (s.sprint && Date.now() >= s.sprint.startedAt + s.sprint.minutes * 60000) void endSprint(false);
     void runAutoBackup();

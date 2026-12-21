@@ -13,6 +13,11 @@ import { useApp } from '../ui/state';
 // The hints for the printed kinds of line come from the script's format (model/formats.ts).
 const PLACEHOLDER: Partial<Record<BlockType, string>> = { note: 'A note to yourself. Never printed.', synopsis: 'What happens here.' };
 
+// Everything put into the marks' HTML is escaped: ids and colours come from files and from sync.
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+/** A colour as it may stand in a style: a hex colour, or nothing. */
+const safeColor = (c: string | undefined) => (c && /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : 'inherit');
+
 function setAttr(el: Element, name: string, value: string | null): void {
   if (value === null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
   else if (el.getAttribute(name) !== value) el.setAttribute(name, value);
@@ -72,7 +77,7 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     if (!el || page < 2 || !label || done.has(page)) return;
     done.add(page);
     const y = inside ? el.offsetTop + el.offsetHeight : el.offsetTop - 10;
-    html += `<div class="pgmark${inside ? ' in' : ''}" style="top:${root.offsetTop + y}px"><span>${inside ? '↓ ' : ''}${label}</span></div>`;
+    html += `<div class="pgmark${inside ? ' in' : ''}" style="top:${root.offsetTop + y}px"><span>${inside ? '↓ ' : ''}${esc(label)}</span></div>`;
   };
   for (const pg of layout.pages) {
     const first = pg.rows.find((r) => r.kind !== 'blank');
@@ -83,13 +88,13 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
   for (let i = 0; i < n; i++) {
     const b = blocks[i], el = els[i] as HTMLElement;
     if (!b.revisionSetId || el.getAttribute('data-id') !== b.id) continue;
-    html += `<div class="revmark" style="top:${root.offsetTop + el.offsetTop}px;color:${colors.get(b.revisionSetId) ?? 'inherit'}">*</div>`;
+    html += `<div class="revmark" style="top:${root.offsetTop + el.offsetTop}px;color:${safeColor(colors.get(b.revisionSetId))}">*</div>`;
   }
   // Margin ink: a small picture of the hand-drawn note beside its line. Tap it to open the drawing.
   for (let i = 0; i < n && pins.size; i++) {
     const svg = pins.get(blocks[i].id), el = els[i] as HTMLElement;
     if (svg === undefined || el.getAttribute('data-id') !== blocks[i].id) continue;
-    html += `<button class="pinmark" data-pin="${blocks[i].id}" aria-label="Open the margin note" style="top:${root.offsetTop + el.offsetTop}px">${svg}</button>`;
+    html += `<button class="pinmark" data-pin="${esc(blocks[i].id)}" aria-label="Open the margin note" style="top:${root.offsetTop + el.offsetTop}px">${svg}</button>`;
   }
   if (marks.innerHTML !== html) marks.innerHTML = html;
 }

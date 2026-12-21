@@ -7,6 +7,7 @@ import { scenes as findScenes } from '../model/rules';
 import { LAYOUT, PAPER } from '../pagination/paginate';
 import { toRuns } from './emphasis';
 import type { Run } from './emphasis';
+import { xmlSafe } from './xml';
 
 type Kind = 'scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot' | 'section' | 'centered';
 interface Line {
@@ -58,7 +59,8 @@ const footLines = (s: Script): string[] => [...s.titlePage.draft.split('\n'), ..
 // ---------- RTF ----------
 const rtfText = (t: string): string => {
   let out = '';
-  for (const ch of t) {
+  // Control characters mean nothing in a script and can cut an RTF file short where it is read.
+  for (const ch of xmlSafe(t)) {
     const c = ch.codePointAt(0)!;
     if (ch === '\\' || ch === '{' || ch === '}') out += '\\' + ch;
     else if (ch === '\n') out += '\\line ';
@@ -129,7 +131,7 @@ export function writeRtf(script: Script): string {
 }
 
 // ---------- HTML ----------
-const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = (t: string) => xmlSafe(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const htmlRuns = (runs: Run[]): string => runs.map((r) => {
   let t = esc(r.text).replace(/\n/g, '<br>');
   if (r.underline) t = `<u>${t}</u>`;

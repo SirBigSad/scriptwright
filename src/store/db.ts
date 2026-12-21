@@ -177,7 +177,26 @@ export async function restoreBin(id: string, at: string, newId: string): Promise
   let out: { how: 'back' | 'copy'; script: Script };
   if (live) {
     const title = `${s.title} (from the bin)`;
-    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, rev: 1, createdAt: at, updatedAt: at } };
+    // The copy gets research pictures of its own: the rows it named belong to the script living
+    // under the old id, and would go with that one if it were ever deleted for good.
+    const scenes: Script['scenes'] = {};
+    const copies: Picture[] = [];
+    let n = 0;
+    for (const [sceneId, m] of Object.entries(s.scenes)) {
+      if (!m.pics?.length) { scenes[sceneId] = m; continue; }
+      const pics: NonNullable<typeof m.pics> = [];
+      for (const p of m.pics) {
+        const row = await d.get('pictures', p.id);
+        // A picture that is no longer on this device stays named as it was (it shows as missing, as before).
+        if (!row) { pics.push(p); continue; }
+        const id = `${newId}-pic${++n}`;
+        copies.push({ ...row, id, scriptId: newId });
+        pics.push({ ...p, id });
+      }
+      scenes[sceneId] = { ...m, pics };
+    }
+    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, scenes, rev: 1, createdAt: at, updatedAt: at } };
+    await w((async () => { const tx = d.transaction('pictures', 'readwrite'); for (const c of copies) await tx.store.put(c); await tx.done; })());
     await saveScript(out.script);
   } else {
     out = { how: 'back', script: revived(s, at) };

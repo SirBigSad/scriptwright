@@ -20,6 +20,7 @@ export const NEWS: { id: string; title: string; items: string[]; /** Steps for t
     'Opening a PDF now keeps side-by-side dialogue and bold and italic words. Underlining still does not come through.',
     'On the phone: a home-screen widget with today’s words, your goal and your streak, and a daily writing reminder that only speaks up on a day you have not written. The reminder is off until you turn it on.',
     'Fixed: on a new line the first letter could come out twice with a phone keyboard or handwriting. “saved” at the top now shows only once the writing is stored. Long scripts type faster. The S Pen’s side button rubs out in drawings.',
+    'Safer: the lock stays shut if the device cannot read the PIN back, the app hides behind a plain cover the moment it goes out of sight with a PIN set, and on the phone screenshots are off while a PIN is set. A locked automatic backup is never written without its password.',
     'Windows: Dictate no longer offers a microphone that cannot hear; it shows how to use Windows’ own dictation (Windows key and H).',
     'Not built: handwriting turned into text inside the app (the phone’s own S Pen to text writes into the page), S Pen Air Actions (Samsung keeps them to its own kit), a widget or reminder on Windows, automatic backups in a browser, Windows Hello for the lock, old .doc files.',
     'Not yet tried on a real phone or PC. Try this build, in Settings, lists what to check.',

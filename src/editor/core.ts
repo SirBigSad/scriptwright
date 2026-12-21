@@ -8,7 +8,7 @@ import { SCREENPLAY } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { cycle as cycleType, tab as tabRule } from '../model/rules';
 import { parseFountain } from '../formats/fountain';
-import { expand } from '../features/shortcuts';
+import { expand, isTrigger } from '../features/shortcuts';
 import type { Shortcut } from '../features/shortcuts';
 
 export type ChangeKind = 'type' | 'enter' | 'join' | 'set' | 'dual' | 'replace' | 'insert' | 'paste' | 'structure' | 'undo' | 'load';
@@ -22,11 +22,13 @@ const makeBlock: typeof plainBlock = (type, text = '', extra = {}) => {
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** For a value inside a quoted attribute: an id read from a file or from sync is never trusted as markup. */
+const escAttr = (s: string) => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const isSpeechType = (t: BlockType) => t === 'character' || t === 'paren' || t === 'dialogue';
 
 function html(b: Block): string {
-  const dual = b.dualGroup && b.dualSide ? ` data-dg="${b.dualGroup}" data-side="${b.dualSide}"` : '';
-  return `<div class="b" data-t="${b.type}" data-id="${b.id}"${dual}>${b.text ? esc(b.text) : '<br>'}</div>`;
+  const dual = b.dualGroup && b.dualSide ? ` data-dg="${escAttr(b.dualGroup)}" data-side="${b.dualSide === 'R' ? 'R' : 'L'}"` : '';
+  return `<div class="b" data-t="${escAttr(b.type)}" data-id="${escAttr(b.id)}"${dual}>${b.text ? esc(b.text) : '<br>'}</div>`;
 }
 
 export class EditorCore {
@@ -43,6 +45,8 @@ export class EditorCore {
   /** Text shortcuts to fill in while typing (empty when they are switched off). Set by src/ui/kit.ts. */
   shortcuts: readonly Shortcut[] = [];
   private afterEnter = false;
+  /** Where a shortcut was last filled in: the line, its words then, and the caret (see fillShortcut). */
+  private filled: { id: string; text: string; o: number } | null = null;
   private syncTimer = 0;
   /** The line the caret stood in, alone, just before the input now being handled (see syncOne). */
   private oneLine: HTMLElement | null = null;
@@ -480,7 +484,7 @@ export class EditorCore {
         this.changed('type');
         // Only for a character that was typed: never for a delete, a paste or a word the keyboard is still composing.
         const ie = e as InputEvent;
-        if (!ie.isComposing && (ie.inputType === 'insertText' || ie.inputType === 'insertCompositionText')) this.fillShortcut();
+        if (!ie.isComposing && (ie.inputType === 'insertText' || ie.inputType === 'insertCompositionText')) this.fillShortcut(ie.data ?? null);
       }
     }
     const cc = this.getCaret();
@@ -492,18 +496,25 @@ export class EditorCore {
    * A text shortcut: the letters just typed, followed by a space or a mark, become their phrase.
    * It is a step of undo of its own, so undo gives back the letters exactly as they were typed.
    */
-  private fillShortcut(): void {
+  private fillShortcut(typed: string | null): void {
     if (!this.shortcuts.length) return;
     const c = this.getCaret();
     if (!c || !c.collapsed) return;
     const b = this.blocks[c.i];
-    const r = b ? expand(b.text, c.o, this.shortcuts) : null;
+    if (!b) return;
+    // Only for a space or a mark that was really just put in, and that the caret stands right after.
+    // When the browser does not say what was typed (null), the caret's own character is all there is to go by.
+    if (typed !== null && (!typed || !isTrigger(typed[typed.length - 1]) || b.text[c.o - 1] !== typed[typed.length - 1])) return;
+    // Never the same place twice: a composition that ends just after its letter was handled must not fill again.
+    if (this.filled && this.filled.id === b.id && this.filled.text === b.text && this.filled.o === c.o) return;
+    const r = expand(b.text, c.o, this.shortcuts);
     if (!r) return;
     // Undo goes back to the letters with the caret after them, where the writer was.
     if (this.cur) this.cur = { ...this.cur, caret: { i: c.i, o: c.o } };
     this.blocks[c.i] = editBlock(b, { text: r.text });
     this.replaceEl(c.i);
     this.setCaret(c.i, r.caret);
+    this.filled = { id: b.id, text: r.text, o: r.caret };
     this.changed('replace');
   }
 
@@ -558,7 +569,12 @@ export class EditorCore {
     on('input', this.onInput);
     on('keydown', this.onKey);
     // A phone keyboard often types a word as one "composition": when it is done, look once more.
-    on('compositionend', () => { window.setTimeout(() => { if (this.sync()) this.changed('type'); this.fillShortcut(); }, 0); });
+    // A shortcut is filled in only when the composition itself put in a space or a mark (its `data`
+    // ends in one): a composition that ends with nothing typed, or is called off, fills nothing.
+    on('compositionend', (e) => {
+      const typed = e.data ?? '';
+      window.setTimeout(() => { if (this.sync()) this.changed('type'); if (typed) this.fillShortcut(typed); }, 0);
+    });
     on('paste', (e) => { const t = e.clipboardData?.getData('text/plain'); e.preventDefault(); if (t) this.paste(t); });
     on('drop', (e) => e.preventDefault());
     on('copy', (e) => {

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { openSheet } from '../ui/actions';
 import {
   canAutoBackup, changePin, checkUpdate, clearSprints, deleteForGood, dropAuto, dropShortcut, emptyBin, endSprint, listAuto, loadBin, lockNow,
-  canRemind, markStep, openAuto, openRelease, putBackFromBin, removePin, removePinByFinger, runAutoBackup, saveShortcut, setAutoBackup, setAutoPassword,
+  canRemind, markStep, openAuto, openRelease, putBackFromBin, removePin, removePinByFinger, retryLock, runAutoBackup, saveShortcut, setAutoBackup, setAutoPassword,
   setFingerprint, setPin, setReminder, setReminderTime, setShortcutsOn, setUpdates, shareTry, startSprint, tryFingerprint, trySteps, tryUnlock, updateFound,
 } from '../ui/kit';
 import type { TryStep } from '../ui/news';
@@ -35,6 +35,19 @@ function forgotten(kind: 'android' | 'windows' | 'browser', finger: boolean): st
   if (kind === 'windows') return 'If you forget the PIN: close Scriptwright, open Windows’ Credential Manager, choose Windows Credentials, and remove the Scriptwright entry with “lock-pin” in its name. The app then opens without asking. Your scripts are not touched.';
   if (kind === 'android') return `If you forget the PIN: ${finger ? 'with the fingerprint switched on, your finger opens the app and can take the lock off. Without it, ' : ''}the only way back is the phone’s Settings, Apps, Scriptwright, Storage, Clear storage. That removes the PIN and every script on this phone, so only what is in a backup file or your sync repo comes back. Make a backup first.`;
   return 'If you forget the PIN: clear this site’s data in the browser. That removes the PIN and every script kept in this browser, so save a backup first.';
+}
+
+/** What to do when a PIN was set but this device cannot give it back. The lock stays shut meanwhile. */
+function cannotRead(kind: 'android' | 'windows' | 'browser'): string {
+  const first = kind === 'android'
+    ? 'Close Scriptwright fully (swipe it away in the list of recent apps), restart the phone, and open it again.'
+    : kind === 'windows' ? 'Close Scriptwright, restart the PC, and open it again.' : 'Close this tab and open the page again.';
+  return `A PIN was set on this device, but the device could not give it back just now, so the app stays locked and no PIN can be checked. ${first} Your scripts are still stored on this device, untouched.`;
+}
+
+/** The same way back as for a forgotten PIN, without the advice to back up first: behind the lock that cannot be done. */
+function wayOut(kind: 'android' | 'windows' | 'browser', finger: boolean): string {
+  return forgotten(kind, finger).replace(/^If you forget the PIN: /, '').replace(/ Make a backup first\.$/, '').replace(/, so save a backup first\.$/, '.');
 }
 
 // ---------- Settings ----------
@@ -71,7 +84,7 @@ function Settings() {
       {canRemind()
         ? <>
           <Toggle label="Daily writing reminder" on={s.remind} set={(v) => void setReminder(v)}
-            hint={s.remind ? `On: a notification at about ${timeSaid(s.remindAt)}, only on a day when you have not written yet` : 'Off. A notification at a time you choose, only on a day when you have not written yet'} />
+            hint={s.remind ? `On: a notification at about ${timeSaid(s.remindAt)}, only on a day when the count of words written is still at nothing` : 'Off. A notification at a time you choose, only on a day when the count of words written is still at nothing'} />
           {remindWhy && <p className="hint warn" role="alert" data-testid="remind-why">{remindWhy}</p>}
           <label className="field"><span>Remind me at</span>
             <input type="time" value={timeText(s.remindAt)} onChange={(e) => void setReminderTime(e.target.value)} data-testid="remind-time" />
@@ -108,6 +121,7 @@ function AutoBackups() {
   const [where, setWhere] = useState('');
   const [pass, setPass] = useState('');
   const [busy, setBusy] = useState(false);
+  const said = useApp((st) => st.autoSaid);
   const load = () => { void listAuto().then((r) => { setFiles(r.files); setWhere(r.where); }); };
   useEffect(load, [s.autoBackupAt]);
   if (!canAutoBackup()) return <Sheet title="Automatic backups"><p className="hint">This device gives the app no folder it may write to by itself.</p></Sheet>;
@@ -116,7 +130,8 @@ function AutoBackups() {
       <Toggle label="Back up by itself" on={s.autoBackup} set={setAutoBackup}
         hint={`At most once a day, and only when something changed: one backup file with every script. The newest ${AUTO_KEEP} are kept; older ones are removed.`} />
       {where && <p className="hint" data-testid="auto-where">Where they go: {where}</p>}
-      {s.autoBackupFailed && <p className="hint warn" role="alert">The last automatic backup could not be written. Your scripts are safe on this device; the app tries again.</p>}
+      {said ? <p className="hint warn" role="alert" data-testid="auto-said">{said}</p>
+        : s.autoBackupFailed && <p className="hint warn" role="alert">The last automatic backup could not be written. Your scripts are safe on this device; the app tries again.</p>}
       <div className="btns"><button className="btn" disabled={busy} onClick={() => { setBusy(true); void runAutoBackup(true).then(load).finally(() => setBusy(false)); }} data-act="auto-now">{busy ? 'Backing up…' : 'Back up now'}</button></div>
       <div className="lbl">Password</div>
       <p className="hint">{locked ? 'Automatic backups are locked with a password. It is kept in this device’s secure storage, never in a backup or in sync.' : 'Optional. With a password the files cannot be read without it. There is no way to reset a forgotten password.'}</p>
@@ -140,6 +155,7 @@ function AutoBackups() {
           ))}
         </div>
       )}
+      <p className="hint" data-testid="auto-reinstall">After the app has been removed and put on again, backup files from before may not be listed here, though they are still in the folder. Open one with Open a file in the menu.</p>
       <p className="hint">These files stay on this device. To be safe if the device is lost, also sync, or copy a backup somewhere else now and then.</p>
     </Sheet>
   );
@@ -198,6 +214,8 @@ function Lock() {
   const done = () => { setOld(''); setP(''); setAgain(''); };
   const honest = <p className="hint" data-testid="lock-honest">The lock keeps someone who picks up this device out of the app. It does not encrypt: your scripts stay stored on the device as before, and the PIN does not protect backup files or sync (a backup can have its own password).</p>;
   const way = <p className="hint warn" data-testid="lock-forgot">{forgotten(kind, canFinger && finger)}</p>;
+  const shots = <p className="hint" data-testid="lock-shots">In the phone app, screenshots of Scriptwright are off while a PIN is set, and the list of recent apps shows a blank card in place of your script.</p>;
+  const broken = useApp((st) => st.lockBroken);
   if (!hasPin) return (
     <Sheet title="Lock">
       {honest}
@@ -208,6 +226,7 @@ function Lock() {
         {pin.length > 0 && again.length >= pin.length && pin !== again && <p className="hint warn" role="alert">The two do not match.</p>}
         <div className="btns"><button className="btn primary" type="submit" disabled={!fits} data-act="pin-set">Turn the lock on</button></div>
       </form>
+      {shots}
       {platform().fingerprint
         ? <p className="hint">Once the lock is on, this sheet offers your fingerprint in place of typing the PIN, if one is set up on the phone.</p>
         : <p className="hint">{kind === 'windows' ? 'On Windows the lock is a PIN only: Windows Hello is not used.' : 'A fingerprint can open the app in the phone app only.'}</p>}
@@ -218,6 +237,8 @@ function Lock() {
       <p className="hint" data-testid="lock-on">The lock is on. The app asks for the PIN when it opens, and when you come back after five minutes away.</p>
       <div className="btns"><button className="btn primary" onClick={lockNow} data-act="lock-now">Lock now</button></div>
       {canFinger && <Toggle label="Open with my fingerprint" hint="The phone’s own check, in place of typing the PIN. The app never sees the print. The PIN still works." on={finger} set={(v) => void setFingerprint(v)} />}
+      {broken && <p className="hint warn" role="alert">{cannotRead(kind)}</p>}
+      {shots}
       {honest}
       {way}
       <div className="lbl">Change the PIN, or take the lock off</div>
@@ -241,6 +262,8 @@ export function LockScreen() {
   const [pin, setP] = useState('');
   const [said, setSaid] = useState('');
   const [help, setHelp] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const broken = useApp((st) => st.lockBroken);
   const [, tick] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const useFinger = canFinger && finger;
@@ -248,7 +271,7 @@ export function LockScreen() {
     // The fingerprint is offered at once; the PIN field is there if it is refused.
     if (useFinger) void tryFingerprint();
     input.current?.focus();
-  }, [useFinger]);
+  }, [useFinger, broken]);
   useEffect(() => {
     if (!wait) return;
     const t = window.setInterval(() => tick((n) => n + 1), 500);
@@ -263,6 +286,19 @@ export function LockScreen() {
       if (r !== 'ok') input.current?.focus();
     });
   };
+  // The PIN was set but cannot be read: no field to type into (nothing could check it). Only what to do.
+  if (broken) return (
+    <div className="lockscreen" role="dialog" aria-modal="true" aria-label="Scriptwright is locked" data-testid="lockscreen">
+      <form onSubmit={(e) => e.preventDefault()}>
+        <h1>Scriptwright</h1>
+        <p>Locked.</p>
+        <p className="hint warn" role="alert" data-testid="lock-broken">{cannotRead(platform().kind)}</p>
+        <button className="btn primary" type="button" disabled={asking} onClick={() => { setAsking(true); void retryLock().finally(() => setAsking(false)); }} data-act="lock-retry">{asking ? 'Looking…' : 'Try again'}</button>
+        {useFinger && <button className="btn" type="button" onClick={() => void tryFingerprint()} data-act="lock-finger">Use my fingerprint</button>}
+        <p className="hint" data-testid="lock-help">If it stays like this: {wayOut(platform().kind, useFinger)}</p>
+      </form>
+    </div>
+  );
   return (
     <div className="lockscreen" role="dialog" aria-modal="true" aria-label="Scriptwright is locked" data-testid="lockscreen">
       <form onSubmit={(e) => { e.preventDefault(); go(); }}>

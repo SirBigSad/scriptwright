@@ -8,9 +8,27 @@ type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d);
 
+// A block's id (and a dual group's) is written into the page as an attribute and names the block
+// everywhere, so it is only ever letters, digits and . : _ - (what this app and the first one made).
+// Anything else, which only a damaged or hand-made file can hold, is swapped for an id worked out
+// from it: the same odd id always gives the same safe one, so scene cards, margin notes, bookmarks
+// and takes that name the block still find it, and two devices that sync agree.
+const SAFE_ID = /^[\w.:-]{1,64}$/;
+export function safeId(id: string): string {
+  if (!id || SAFE_ID.test(id)) return id;
+  let a = 0x811c9dc5, b = 0x9e3779b9 ^ id.length;
+  for (let i = 0; i < id.length; i++) {
+    const c = id.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ (c + i), 0x85ebca6b) ^ (b >>> 13);
+  }
+  const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0');
+  return `id-${hex(a)}${hex(b)}`;
+}
+
 function tidyBlock(raw: unknown, seen: Set<string>): Block | null {
   if (!isObj(raw)) return null;
-  let id = str(raw.id);
+  let id = safeId(str(raw.id));
   if (!id || seen.has(id)) id = uid();
   seen.add(id);
   const type = (BLOCK_TYPES as readonly string[]).includes(str(raw.type)) ? (raw.type as BlockType) : 'action';
@@ -22,7 +40,7 @@ function tidyBlock(raw: unknown, seen: Set<string>): Block | null {
   };
   const speech = type === 'character' || type === 'paren' || type === 'dialogue';
   if (speech && str(raw.dualGroup) && (raw.dualSide === 'L' || raw.dualSide === 'R')) {
-    b.dualGroup = str(raw.dualGroup);
+    b.dualGroup = safeId(str(raw.dualGroup));
     b.dualSide = raw.dualSide;
   }
   if (type === 'scene' && str(raw.sceneNumber)) b.sceneNumber = str(raw.sceneNumber);
@@ -77,8 +95,9 @@ export function tidyScript(raw: unknown): Script {
   const ids = new Set(blocks.filter((b) => b.type === 'scene').map((b) => b.id));
   const scenes: Record<string, SceneMeta> = {};
   if (isObj(p.scenes)) {
-    for (const [id, m] of Object.entries(p.scenes)) {
-      if (!ids.has(id) || !isObj(m)) continue;
+    for (const [rawId, m] of Object.entries(p.scenes)) {
+      const id = safeId(rawId);
+      if (!ids.has(id) || !isObj(m) || scenes[id]) continue;
       const sm: SceneMeta = { rev: typeof m.rev === 'number' ? m.rev : 1, updatedAt: str(m.updatedAt) || now() };
       if (str(m.synopsis)) sm.synopsis = str(m.synopsis);
       if (str(m.color)) sm.color = str(m.color);
@@ -146,7 +165,7 @@ export function tidyScript(raw: unknown): Script {
   const blockIds = new Set(blocks.map((b) => b.id));
   const pins: Pin[] = [];
   for (const raw of (Array.isArray(p.pins) ? p.pins : []).filter(isObj)) {
-    if (blockIds.has(str(raw.blockId)) && str(raw.sketchId)) pins.push({ id: str(raw.id) || uid(), blockId: str(raw.blockId), sketchId: str(raw.sketchId), rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
+    if (blockIds.has(safeId(str(raw.blockId))) && str(raw.sketchId)) pins.push({ id: str(raw.id) || uid(), blockId: safeId(str(raw.blockId)), sketchId: str(raw.sketchId), rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
   }
   const voices: Record<string, Voice> = {};
   if (isObj(p.voices)) for (const [name, v] of Object.entries(p.voices)) {
@@ -172,8 +191,8 @@ export function tidyScript(raw: unknown): Script {
   const here = new Set(blocks.map((b) => b.id));
   const bookmarks: Bookmark[] = [];
   for (const raw of (Array.isArray(p.bookmarks) ? p.bookmarks : []).filter(isObj)) {
-    if (!str(raw.id) || !here.has(str(raw.blockId)) || bookmarks.some((x) => x.id === str(raw.id))) continue;
-    bookmarks.push({ id: str(raw.id), blockId: str(raw.blockId), name: str(raw.name) || 'Bookmark', rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
+    if (!str(raw.id) || !here.has(safeId(str(raw.blockId))) || bookmarks.some((x) => x.id === str(raw.id))) continue;
+    bookmarks.push({ id: str(raw.id), blockId: safeId(str(raw.blockId)), name: str(raw.name) || 'Bookmark', rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
   }
   const s: Script = {
     v: 2, id: str(p.id) || uid(), title, titlePage: tp, blocks, scenes, plots, cast, bookmarks,
@@ -187,7 +206,7 @@ export function tidyScript(raw: unknown): Script {
   if (isObj(p.schedule) && Array.isArray(p.schedule.strips)) {
     const sc = p.schedule, had = new Set<string>(), strips: Strip[] = [];
     for (const x of (sc.strips as unknown[]).filter(isObj)) {
-      const id = str(x.id);
+      const id = x.day === true ? str(x.id) : safeId(str(x.id));
       if (!id || had.has(id) || (x.day !== true && !ids.has(id))) continue;
       had.add(id);
       strips.push(x.day === true ? { id, day: true } : { id });
@@ -218,7 +237,7 @@ export function tidyScript(raw: unknown): Script {
   }
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
-  if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? x : null));
+  if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? safeId(x) : null));
   if (isObj(p.fdx) && isObj(p.fdx.rootAttrs)) {
     const f = p.fdx;
     const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);

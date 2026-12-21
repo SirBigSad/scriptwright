@@ -8,8 +8,8 @@ import type { FakeHub } from '../../tests/fakehub.mjs';
 import { makeBlock as B, newScript } from '../model/ast';
 import type { Script } from '../model/ast';
 import {
-  applyLibrary, binScript, closeDb, getSetting, listBin, listScripts, listSnapshots, listVersions, loadScript, markDeleted, onWrites, purgeBin,
-  putSetting, putSnapshot, readLibrary, restoreBin, saveScript, settled, writesPending,
+  applyLibrary, binScript, closeDb, getPictures, getSetting, listBin, listScripts, listSnapshots, listVersions, loadScript, markDeleted, onWrites, purgeBin,
+  putPicture, putSetting, putSnapshot, readLibrary, restoreBin, saveScript, settled, writesPending,
 } from '../store/db';
 import { isBackup, makeBackup, readBackup } from '../sync/backup';
 import { syncOnce } from '../sync/engine';
@@ -18,10 +18,10 @@ import { Hub } from '../sync/github';
 import { emptyLibrary } from '../sync/merge';
 import type { Kept, Library } from '../sync/merge';
 import { NEWS } from '../ui/news';
-import { AUTO_KEEP, autoDue, autoFiles, autoName, isAutoName, libraryMark, toPrune, whenOf, writeAuto } from './autobackup';
+import { AUTO_KEEP, autoDue, autoFiles, autoName, backupPassword, isAutoName, libraryMark, toPrune, whenOf, writeAuto } from './autobackup';
 import { BIN_DAYS, binned, daysLeft, expired, putBack, revived } from './bin';
-import { LOCK_AFTER, checkPin, makePin, shouldLock, validPin, waitAfter } from './lock';
-import { expand, setShortcut, tidyShortcuts } from './shortcuts';
+import { LOCK_AFTER, checkPin, lockFound, makePin, shouldLock, validPin, waitAfter } from './lock';
+import { expand, isTrigger, setShortcut, tidyShortcuts } from './shortcuts';
 import { MAX_SPRINTS, addSprint, clock, pace, secondsLeft, sprintSaid, tidyMinutes, tidySprints } from './sprint';
 import { MAX_BUILDS, STANDING, setResult, stepsFor, tally, tidyResults, tryText } from './tryout';
 import { RELEASES_API, RELEASES_PAGE, buildOf, checkDue, newer, stillNewer } from './update';
@@ -76,6 +76,33 @@ describe('automatic backups', () => {
     expect(files.get('Holiday.jpg')).toBe('x');
     expect(files.get('My own.scriptwright-backup.json')).toBe('mine');
     expect(toPrune([...files.keys()].map((name) => ({ name })))).toEqual([]);
+  });
+  it('never removes the file it has just written, even when the clock was set back and its name sorts oldest', async () => {
+    const files = new Map<string, string>();
+    const folder = {
+      list: async () => [...files.keys()].map((name) => ({ name })),
+      write: async (name: string, text: string) => { files.set(name, text); },
+      remove: async (name: string) => { files.delete(name); },
+    };
+    for (let d = 1; d <= 10; d++) await writeAuto(folder, `backup ${d}`, new Date(2026, 5, d, 9, 0));
+    // The phone's clock now says a year earlier.
+    const r = await writeAuto(folder, 'the newest words', new Date(2025, 5, 1, 9, 0));
+    expect(files.get(r.name)).toBe('the newest words');
+    expect(r.removed).toEqual([autoName(new Date(2026, 5, 1, 9, 0))]); // the oldest of the others goes instead
+    expect(files.size).toBe(AUTO_KEEP);
+    const names = Array.from({ length: 12 }, (_, k) => ({ name: autoName(new Date(2026, 0, k + 1, 9, 0)) }));
+    expect(toPrune(names, 10, names[0].name)).toEqual([names[2].name, names[1].name]);
+    expect(toPrune(names, 10)).toEqual([names[1].name, names[0].name]);
+    expect(toPrune(names, 10, 'not in the folder.txt')).toEqual([names[1].name, names[0].name]);
+    expect(toPrune(names.slice(0, 1), 0, names[0].name)).toEqual([]);
+  });
+  it('a locked backup is never written plain: a password that was set but does not come back stops the backup', () => {
+    expect(backupPassword({ noted: false, stored: null })).toEqual({ write: true, password: undefined });
+    expect(backupPassword({ noted: true, stored: 'hunter2' })).toEqual({ write: true, password: 'hunter2' });
+    // Set by an older build, before the note existed: still used.
+    expect(backupPassword({ noted: false, stored: 'hunter2' })).toEqual({ write: true, password: 'hunter2' });
+    expect(backupPassword({ noted: true, stored: null })).toEqual({ write: false });
+    expect(backupPassword({ noted: true, stored: '' })).toEqual({ write: false });
   });
   it('removes nothing when the new file did not arrive', async () => {
     const names = Array.from({ length: 12 }, (_, k) => autoName(new Date(2026, 0, k + 1, 9, 0)));
@@ -148,6 +175,28 @@ describe('the bin', () => {
     expect((await loadScript('a'))!.blocks[0].text).toBe('what the other device went on writing');
     expect((await loadScript('fresh'))!.blocks[1].text).toBe('the deleted wording');
     expect(await listBin()).toEqual([]);
+  });
+  it('the bin’s copy gets research pictures of its own, so deleting the other script for good cannot take them', async () => {
+    const s = script('a', 'Kettle', 'the deleted wording');
+    const scene = s.blocks[0].id;
+    s.scenes = { [scene]: { rev: 1, updatedAt: T0, pics: [{ id: 'pic-1', name: 'The harbour' }, { id: 'pic-gone', name: 'Lost' }] } };
+    await saveScript(s);
+    await putPicture({ id: 'pic-1', scriptId: 'a', sceneId: scene, w: 4, h: 3, data: 'data:image/png;base64,AAAA', at: T0 });
+    await binScript('a', T0);
+    await saveScript({ ...s, rev: 5 }); // it came back through sync, still naming pic-1
+    const r = (await restoreBin('a', '2026-02-02T00:00:00.000Z', 'fresh'))!;
+    expect(r.how).toBe('copy');
+    const pics = (await loadScript('fresh'))!.scenes[scene].pics!;
+    expect(pics.map((p) => p.name)).toEqual(['The harbour', 'Lost']);
+    expect(pics[0].id).not.toBe('pic-1');
+    expect(pics[1].id).toBe('pic-gone'); // a picture that was not on the device stays named as it was
+    expect((await getPictures([pics[0].id])).get(pics[0].id)).toMatchObject({ scriptId: 'fresh', sceneId: scene, data: 'data:image/png;base64,AAAA' });
+    expect((await loadScript('a'))!.scenes[scene].pics![0].id).toBe('pic-1'); // the living script keeps its own
+    // The other script is deleted for good: its pictures go, the copy's stay.
+    await binScript('a', T0);
+    await purgeBin('a');
+    expect((await getPictures(['pic-1'])).size).toBe(0);
+    expect((await getPictures([pics[0].id])).size).toBe(1);
   });
   it('deleting for good removes the script’s snapshots too, but not those of a script living here again', async () => {
     const a = script('a', 'A', 'x'), b = script('b', 'B', 'y');
@@ -292,6 +341,26 @@ describe('the lock', () => {
     expect(shouldLock(t, t + LOCK_AFTER - 1)).toBe(false);
     expect(shouldLock(t, t + LOCK_AFTER)).toBe(true);
   });
+  it('a clock set back while away locks, and so does five minutes by the device’s steady count', () => {
+    const t = 1_000_000;
+    expect(shouldLock(t, t - 1)).toBe(true);
+    expect(shouldLock(t, t + 1000, LOCK_AFTER)).toBe(true);
+    expect(shouldLock(t, t + 1000, LOCK_AFTER - 1)).toBe(false);
+    expect(shouldLock(null, t - 1, LOCK_AFTER)).toBe(false); // it was never out of sight
+  });
+  it('a PIN that was set but cannot be read keeps the lock shut; it never reads as “no PIN”', () => {
+    const pin = '{"v":1}';
+    expect(lockFound({ noted: false, stored: null, failed: false, windows: false })).toBe('none');
+    expect(lockFound({ noted: true, stored: pin, failed: false, windows: false })).toBe('pin');
+    // A PIN from an older build, before the note existed.
+    expect(lockFound({ noted: false, stored: pin, failed: false, windows: false })).toBe('pin');
+    // The secure storage failed, or its entry is gone: shut, on the phone and in a browser.
+    expect(lockFound({ noted: true, stored: null, failed: true, windows: false })).toBe('unreadable');
+    expect(lockFound({ noted: true, stored: null, failed: false, windows: false })).toBe('unreadable');
+    // Windows: an error keeps it shut; only an entry Windows says is gone (the way back the app describes) opens it.
+    expect(lockFound({ noted: true, stored: null, failed: true, windows: true })).toBe('unreadable');
+    expect(lockFound({ noted: true, stored: null, failed: false, windows: true })).toBe('taken-out');
+  });
   it('makes guessing slow: no wait for four slips, then longer and longer, five minutes at most', () => {
     expect([1, 2, 3, 4].map(waitAfter)).toEqual([0, 0, 0, 0]);
     expect([5, 6, 7, 8, 9, 20].map(waitAfter)).toEqual([30000, 60000, 120000, 240000, 300000, 300000]);
@@ -334,6 +403,10 @@ describe('text shortcuts', () => {
     expect(type('(mk)')?.text).toBe('(MAYA KOWALSKI)');
     expect(type('“mk”')?.text).toBe('“MAYA KOWALSKI”');
     expect(type('the k,')?.text).toBe('the kettle,');
+  });
+  it('knows the characters that set a shortcut off', () => {
+    for (const ch of [' ', '.', ',', '!', '?', ')', '\n']) expect(isTrigger(ch), JSON.stringify(ch)).toBe(true);
+    for (const ch of ['a', 'K', '7', '', '-']) expect(isTrigger(ch), JSON.stringify(ch)).toBe(false);
   });
   it('never fires inside a word, on its own start, or without the letters', () => {
     expect(type('amk ')).toBeNull(); // the end of a longer word

@@ -55,6 +55,7 @@ export const browser: Platform = {
   phone: null,
   // A plain browser has no safe place of its own: this is for development and the tests only.
   async secret(name) { try { return localStorage.getItem(`sw2.secret.${name}`); } catch { return null; } },
+  async secretRead(name) { return localStorage.getItem(`sw2.secret.${name}`); },
   async setSecret(name, value) { try { if (value === null) localStorage.removeItem(`sw2.secret.${name}`); else localStorage.setItem(`sw2.secret.${name}`, value); } catch { /* storage is off */ } },
   // The first Scriptwright, run in a desktop browser, kept its files in localStorage under "scriptwright.".
   async legacyFiles() {

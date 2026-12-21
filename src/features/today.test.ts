@@ -168,6 +168,25 @@ describe('the Android files for the widget and the reminder', () => {
     expect(java.find((f) => f.name === 'TodayPlugin.java')!.text).toContain('name = "Today"');
     expect(readFileSync(new URL('../platform/capacitor.ts', import.meta.url), 'utf8')).toContain("registerPlugin<TodayPlugin>('Today')");
   });
+  it('while a PIN is set the phone keeps the app out of screenshots, from before the first frame', () => {
+    const plugin = java.find((f) => f.name === 'TodayPlugin.java')!.text;
+    const secure = /public void secure\(PluginCall call\) \{([\s\S]*?)\n {4}\}\n/.exec(plugin)![1];
+    // Remembered, so the next start can set it before anything is drawn; and set on the main thread.
+    expect(secure).toContain('putBoolean("secure", on)');
+    expect(secure).toContain('runOnUiThread');
+    expect(secure).toContain('addFlags(WindowManager.LayoutParams.FLAG_SECURE)');
+    expect(secure).toContain('clearFlags(WindowManager.LayoutParams.FLAG_SECURE)');
+    expect(plugin).toContain('import android.view.WindowManager;');
+    const mainActivity = java.find((f) => f.name === 'MainActivity.java')!.text;
+    const at = mainActivity.indexOf('getBoolean("secure", false)');
+    expect(at).toBeGreaterThan(0);
+    expect(at).toBeLessThan(mainActivity.indexOf('super.onCreate'));
+    expect(mainActivity).toContain('getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE)');
+    // The web part reaches it by the same name, only through the platform.
+    const cap = readFileSync(new URL('../platform/capacitor.ts', import.meta.url), 'utf8');
+    expect(cap).toContain('secure(o: { on: boolean }): Promise<void>;');
+    expect(cap).toContain('Today.secure({ on })');
+  });
   it('the Java keeps the same two rules as today.ts', () => {
     const t = java.find((f) => f.name === 'Today.java')!.text;
     // A new day shows no words; a streak lives while its last day is today or yesterday.

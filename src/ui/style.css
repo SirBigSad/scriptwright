@@ -525,6 +525,8 @@ button:disabled { opacity: .35; cursor: default; }
 .lockscreen .hint { text-align: left; }
 .btn.quiet { border-color: transparent; color: var(--ink-2); font-weight: 500; }
 .lockscreen ~ .toast { z-index: 95; }
+/* The cover: drawn the moment the app goes out of sight with a PIN set, under the lock screen and over everything else. */
+html.covered body::after { content: ""; position: fixed; inset: 0; z-index: 80; background: var(--desk); }
 .sprint-chip { flex: none; min-width: 58px; height: 44px; padding: 0 8px; border: 0; border-radius: 12px; background: none; color: var(--accent); font: 700 calc(15px * var(--ts, 1)) "Courier Prime", monospace; font-variant-numeric: tabular-nums; }
 .sprint-chip:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .stat-row.two { grid-template-columns: repeat(2, 1fr); }

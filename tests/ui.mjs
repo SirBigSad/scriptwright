@@ -1826,6 +1826,20 @@ const run = async () => {
   await kt.click('[data-act=bin-back]');
   await kt.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Bin Me');
   eq(await KT.lines(), ['scene|INT. SHED - DAY', 'action|A spade leans on the wall.'], 'Put back brings the script back whole, and opens it');
+  // Words typed a moment before the delete, not yet saved (the save that follows typing is held back here), go into the bin too.
+  await kSaved();
+  await kt.evaluate(() => { const real = window.setTimeout; window.__realTimeout = real; window.setTimeout = (f, ms, ...a) => real(f, ms === 700 ? 600000 : ms, ...a); });
+  await typeAt(2, ' A rake beside it.');
+  ok(!/ saved$/.test(await kt.textContent('[data-testid=status]')), 'the last words typed are not saved yet');
+  await KT.menu();
+  await kt.click(`${scope} [aria-label="Delete Bin Me"]`);
+  await kToast(/Moved to the bin/);
+  await kt.evaluate(() => { window.setTimeout = window.__realTimeout; });
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await settings('set-bin');
+  await kt.click('[data-act=bin-back]');
+  await kt.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Bin Me');
+  eq(await KT.lines(), ['scene|INT. SHED - DAY', 'action|A spade leans on the wall. A rake beside it.'], 'a script deleted with unsaved words goes to the bin with those words');
   await KT.menu();
   await kt.click(`${scope} [aria-label="Delete Bin Me"]`);
   await kToast(/Moved to the bin/);
@@ -2040,10 +2054,14 @@ const run = async () => {
   ok(await kt.isDisabled('[data-act=pin-set]'), 'nor when the two PINs differ');
   await kt.fill('[data-testid=pin-again]', '4821');
   eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Lock has a name');
+  ok(/In the phone app, screenshots of Scriptwright are off while a PIN is set/.test(await kt.textContent('[data-testid=lock-shots]')), 'the Lock sheet says screenshots are off on the phone while a PIN is set');
   await kt.screenshot({ path: `${DIR}/91-lock-setup.png` });
   await kt.click('[data-act=pin-set]');
   await kToast(/The lock is on/);
   await kt.waitForSelector('[data-testid=lock-on]');
+  const setting = (key) => kt.evaluate((k) => new Promise((res) => { const q = indexedDB.open('scriptwright_v1'); q.onsuccess = () => { const g = q.result.transaction('settings').objectStore('settings').get(k); g.onsuccess = () => { q.result.close(); res(g.result ? g.result.value : null); }; }; }), key);
+  const dropSetting = (key) => kt.evaluate((k) => new Promise((res) => { const q = indexedDB.open('scriptwright_v1'); q.onsuccess = () => { const tx = q.result.transaction('settings', 'readwrite'); tx.objectStore('settings').delete(k); tx.oncomplete = () => { q.result.close(); res(true); }; }; }), key);
+  eq(await setting('lockOn'), true, 'that a PIN is set is noted apart from the PIN, among this device’s settings');
   const stored = await kt.evaluate(() => localStorage.getItem('sw2.secret.lock-pin'));
   ok(!!stored && !stored.includes('4821') && JSON.parse(stored).kdf === 'PBKDF2-SHA256' && JSON.parse(stored).hash.length === 64, 'only a salted, slow hash of the PIN is kept, in the secret store');
   const inDb = await kt.evaluate(() => new Promise((res) => { const q = indexedDB.open('scriptwright_v1'); q.onsuccess = () => { const g = q.result.transaction('settings').objectStore('settings').getAll(); g.onsuccess = () => res(JSON.stringify(g.result)); }; }));
@@ -2068,6 +2086,67 @@ const run = async () => {
   await kt.keyboard.press('Enter');
   await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
   ok(await kt.evaluate(() => document.querySelector('.app').inert === false) && (await KT.lines()).length > 0, 'the right PIN opens it, and the script is there');
+
+  // ----- the lock fails shut: a PIN that was set but cannot be read back never opens the app -----
+  await kt.evaluate(() => localStorage.removeItem('sw2.secret.lock-pin'));
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  ok(await kt.evaluate(() => document.querySelector('.app').inert === true) && !(await kt.$('[data-testid=lock-pin]')), 'with the stored PIN gone, the app starts locked, with no field that could let anyone in');
+  const brokenSaid = await kt.textContent('[data-testid=lock-broken]');
+  ok(/A PIN was set on this device, but the device could not give it back/.test(brokenSaid) && /Your scripts are still stored on this device/.test(brokenSaid) && /clear this site’s data/.test(await kt.textContent('[data-testid=lock-help]')) && !/backup first/.test(await kt.textContent('[data-testid=lock-help]')), 'and says in plain words what happened and what to do (and does not ask for a backup that cannot be made from behind the lock)');
+  eq(await nameless('[data-testid=lockscreen]'), [], 'every button on that screen has a name');
+  await kt.keyboard.press('Escape');
+  await kt.keyboard.press('Control+f');
+  ok(!!(await kt.$('[data-testid=lock-broken]')) && !(await kt.$('[data-testid=sheet]')), 'Escape and keyboard shortcuts do not get past it');
+  await kt.screenshot({ path: `${DIR}/92a-lock-unreadable.png` });
+  await kt.click('[data-act=lock-retry]');
+  await kt.waitForFunction(() => !document.querySelector('[data-act=lock-retry]')?.disabled);
+  ok(!!(await kt.$('[data-testid=lock-broken]')), 'Try again asks the device once more, and stays locked while the PIN is still missing');
+  await kt.evaluate((v) => localStorage.setItem('sw2.secret.lock-pin', v), stored);
+  await kt.click('[data-act=lock-retry]');
+  await kt.waitForSelector('[data-testid=lock-pin]');
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  ok((await KT.lines()).length > 0, 'once the device gives the PIN back, Try again shows the PIN field and the PIN opens the app');
+  // A PIN set by an older build has no note beside it: it still locks, and the note is written at start.
+  await dropSetting('lockOn');
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=lock-pin]');
+  await kt.waitForTimeout(200);
+  eq(await setting('lockOn'), true, 'a PIN from an older build still locks, and is noted from then on');
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+
+  // ----- the cover: out of sight with a PIN set, nothing of the script stays on screen -----
+  await kt.click('[data-testid=script] > .b >> nth=-1');
+  const sight = (state) => kt.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, state);
+  await sight('hidden');
+  const covered = await kt.evaluate(() => {
+    const c = getComputedStyle(document.body, '::after'), bg = c.backgroundColor;
+    return { on: document.documentElement.classList.contains('covered'), inert: document.querySelector('.app').inert, fixed: c.position === 'fixed' && c.top === '0px' && c.left === '0px' && c.right === '0px' && c.bottom === '0px', solid: /^rgb\(/.test(bg), over: +c.zIndex > 60 && +c.zIndex < 90 };
+  });
+  eq(covered, { on: true, inert: true, fixed: true, solid: true, over: true }, 'the moment the app goes out of sight a plain cover is over all of it, and nothing behind can be reached');
+  await kt.screenshot({ path: `${DIR}/92b-covered.png` });
+  await sight('visible');
+  ok(await kt.evaluate(() => !document.documentElement.classList.contains('covered') && document.querySelector('.app').inert === false && document.activeElement === document.querySelector('[data-testid=script]')) && !(await kt.$('[data-testid=lockscreen]')), 'back within five minutes the cover lifts by itself, and the caret is where it was');
+  // A clock set back while the app was out of sight must not make a long time away look short.
+  await kt.evaluate(() => {
+    const real = Date.now;
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = () => real() - 3600000;
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = real;
+  });
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  ok(await kt.evaluate(() => document.documentElement.classList.contains('covered')), 'back with the clock set earlier, it asks for the PIN, and the cover stays under the lock screen');
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  ok(await kt.evaluate(() => !document.documentElement.classList.contains('covered') && document.querySelector('.app').inert === false), 'the PIN takes the lock screen and the cover away together');
   // Away for less than five minutes: no lock. Away for longer: locked.
   const away = (minutes) => kt.evaluate((min) => {
     const real = Date.now;
@@ -2110,6 +2189,10 @@ const run = async () => {
   await kt.click('[data-act=pin-off]');
   await kToast(/The lock is off/);
   eq(await kt.evaluate(() => localStorage.getItem('sw2.secret.lock-pin')), null, 'taken off with the PIN, nothing of it stays stored');
+  eq(await setting('lockOn'), false, 'and the note that a PIN is set is taken back');
+  await sight('hidden');
+  ok(await kt.evaluate(() => !document.documentElement.classList.contains('covered')), 'with no PIN there is no cover');
+  await sight('visible');
   await KT.close();
   await kt.reload();
   await kt.waitForSelector('[data-testid=script] > .b');
@@ -2119,6 +2202,8 @@ const run = async () => {
   await KT.menu(); await kt.click(`${scope} .row:has-text("Help")`); await kt.waitForSelector('.help');
   const help8 = (await kt.textContent('.help')).replace(/\s+/g, ' ');
   for (const w of ['Automatic backups', 'Bin', 'Lock', 'does not encrypt', 'Writing sprint', 'Text shortcuts', 'Text size and contrast', 'New builds', 'api.github.com/repos/SirBigSad/scriptwright/releases/latest', 'Try this build', 'Word files', 'Underlining is drawn as a line'])
+    ok(help8.includes(w), `Help explains: ${w}`);
+  for (const w of ['it never opens by itself', 'screenshots are off', 'hidden behind a plain cover', 'no backup is written rather than one anybody could read', 'backup files from before may not be listed'])
     ok(help8.includes(w), `Help explains: ${w}`);
   ok(!help8.includes('It never makes a backup file by itself') && !/\bclick/i.test(help8), 'and no longer says the app never makes a backup by itself');
   await KT.close();
@@ -2171,6 +2256,47 @@ const run = async () => {
   await ph.waitForSelector('[data-testid=script] > .b');
   ok((await PH.lines()).some((l) => /\|Written by hand on the ferry\.$/.test(l)), 'and they are saved like any writing');
 
+  // ----- text shortcuts and a keyboard that composes: filled in once, and only for a mark that was really typed -----
+  await PH.menu(); await ph.click(`${scope} [data-act=settings]`); await ph.waitForSelector('[data-act=set-shortcuts]'); await ph.waitForTimeout(320);
+  await ph.click('[data-act=set-shortcuts]');
+  await ph.fill('[data-testid=short-from]', 'mk');
+  await ph.fill('[data-testid=short-to]', 'MAYA KOWALSKI');
+  await ph.click('[data-act=short-add]');
+  await ph.waitForSelector('[data-testid=short-list]');
+  await PH.close();
+  const last = async () => (await PH.lines()).at(-1);
+  await ph.click('[data-testid=script] > .b >> nth=-1');
+  await ph.keyboard.press('Control+End');
+  await ph.keyboard.press('Enter');
+  // The whole word and its full stop arrive as one composition, the way a phone keyboard sends them.
+  await cdp.send('Input.imeSetComposition', { text: 'mk', selectionStart: 2, selectionEnd: 2 });
+  await cdp.send('Input.imeSetComposition', { text: 'mk.', selectionStart: 3, selectionEnd: 3 });
+  await cdp.send('Input.insertText', { text: 'mk.' });
+  await ph.waitForTimeout(150);
+  ok(/\|MAYA KOWALSKI\.$/.test(await last()), `a shortcut typed as a composition is filled in, once (${await last()})`);
+  // A composition that ends in a letter fills nothing, and neither does the space after a longer word.
+  await cdp.send('Input.imeSetComposition', { text: ' amk', selectionStart: 4, selectionEnd: 4 });
+  await cdp.send('Input.insertText', { text: ' amk' });
+  await cdp.send('Input.imeSetComposition', { text: ' mk', selectionStart: 3, selectionEnd: 3 });
+  await cdp.send('Input.insertText', { text: ' mk' });
+  await ph.waitForTimeout(150);
+  ok(/\|MAYA KOWALSKI\. amk mk$/.test(await last()), `letters with no mark after them stay letters (${await last()})`);
+  // Undo gives the letters back; with the caret after "mk." a composition that is called off (nothing typed) must not fill them in again.
+  await ph.keyboard.press('Enter');
+  await ph.keyboard.type('See mk.');
+  ok(/\|See MAYA KOWALSKI\.$/.test(await last()), 'typed with keys, the shortcut is filled in');
+  await ph.keyboard.press('Control+z');
+  ok(/\|See mk\.$/.test(await last()), 'undo gives the letters back');
+  await cdp.send('Input.imeSetComposition', { text: 'x', selectionStart: 1, selectionEnd: 1 });
+  await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+  await ph.waitForTimeout(150);
+  ok(/\|See mk\.$/.test(await last()), `a composition that ends with nothing typed fills no shortcut (${await last()})`);
+  await cdp.send('Input.imeSetComposition', { text: 'so', selectionStart: 2, selectionEnd: 2 });
+  await cdp.send('Input.insertText', { text: '' });
+  await ph.waitForTimeout(150);
+  ok(/\|See mk\.$/.test(await last()), `nor does one that is put in empty (${await last()})`);
+  await PH.saved();
+
   // ----- the pen's side button rubs out (a pen as the browser reports one, with its button held) -----
   await PH.menu(); await ph.click(`${scope} [data-act=scratch]`);
   await ph.click('[data-act=scratch-draw]');
@@ -2208,11 +2334,79 @@ const run = async () => {
   await ph.waitForSelector('[data-testid=sheet]', { state: 'detached' });
   await PH.menu(); await ph.click(`${scope} .row:has-text("Help")`); await ph.waitForSelector('.help');
   const help9 = (await ph.textContent('.help')).replace(/\s+/g, ' ');
-  for (const w of ['Home-screen widget', 'Daily reminder', 'only on a day when nothing has been written', 'Handwriting into the script', 'S Pen to text', 'has not been tried on a real phone', 'Windows key and H', 'hold its side button', 'Air Actions'])
+  for (const w of ['Home-screen widget', 'Daily reminder', 'only on a day when nothing has been written', 'words typed and then all deleted again leave the count at nothing', 'Handwriting into the script', 'S Pen to text', 'has not been tried on a real phone', 'Windows key and H', 'hold its side button', 'Air Actions'])
     ok(help9.includes(w), `Help explains: ${w}`);
   ok(!/\bclick/i.test(help9), 'and never says “click”');
   await PH.close();
   await ctx9.close();
+  }
+
+  // ===== ids and colours from a file or from sync are never run as part of the page =====
+  {
+  const ctx10 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide });
+  const xs = await ctx10.newPage();
+  xs.on('pageerror', (e) => errors.push(`ids: ${e}`));
+  xs.on('console', (c) => { if (c.type() === 'error') errors.push(`ids: ${c.text()}`); });
+  const XS = on(xs);
+  await xs.goto(`http://localhost:${PORT}/`);
+  await xs.waitForSelector('[data-testid=script] > .b');
+  await xs.waitForTimeout(300);
+  // A script as a damaged or hand-made backup could leave it in storage: every id and colour tries to break out of its attribute.
+  await xs.evaluate(() => new Promise((res, rej) => {
+    const bad = (n) => `x"><img src=x onerror="window.__xss=${n}">`;
+    const at = '2026-01-01T10:00:00.000Z';
+    const blk = (id, type, text, more = {}) => ({ id, type, text, rev: 1, updatedAt: at, deviceId: 'd', ...more });
+    const script = {
+      v: 2, id: 'ids-draft', title: 'Odd Ids', titlePage: { title: 'Odd Ids', credit: '', author: '', source: '', draft: '', contact: '' }, paper: 'letter', rev: 1, createdAt: at, updatedAt: at,
+      blocks: [
+        blk(bad(1), 'scene', 'INT. VAULT - NIGHT'), blk(bad(2), 'action', 'The door holds.', { revisionSetId: 'r1' }),
+        blk('c1', 'character', 'ANNA', { dualGroup: bad(3), dualSide: 'L' }), blk('d1', 'dialogue', 'Now.', { dualGroup: bad(3), dualSide: 'L' }),
+        blk('c2', 'character', 'BEN', { dualGroup: bad(3), dualSide: 'R' }), blk('d2', 'dialogue', 'Wait.', { dualGroup: bad(3), dualSide: 'R' }),
+      ],
+      scenes: { [bad(1)]: { rev: 1, updatedAt: at, synopsis: 'They try the door.' } },
+      revisions: { sets: [{ id: 'r1', name: 'Blue', color: 'red"><img src=x onerror="window.__xss=4">' }], active: null },
+      pins: [{ id: 'p1', blockId: bad(2), sketchId: 'sk-odd', rev: 1, updatedAt: at }],
+      bookmarks: [{ id: 'bm1', blockId: bad(2), name: 'The door', rev: 1, updatedAt: at }],
+      beats: [], voices: {}, plots: [], cast: {},
+    };
+    const sketch = { id: 'sk-odd', w: 80, h: 60, rev: 1, updatedAt: at, strokes: [{ color: '"/><img src=x onerror="window.__xss=5">', size: 2, pts: [5, 5, 0.5, 40, 30, 0.5] }] };
+    const q = indexedDB.open('scriptwright_v1');
+    q.onerror = () => rej(q.error);
+    q.onsuccess = () => {
+      const tx = q.result.transaction(['scripts', 'meta', 'sketches'], 'readwrite');
+      tx.objectStore('scripts').put(script);
+      tx.objectStore('meta').put({ id: script.id, title: script.title, updatedAt: '2099-01-01T00:00:00.000Z', createdAt: at, words: 9, scenes: 1 });
+      tx.objectStore('sketches').put(sketch);
+      tx.oncomplete = () => { q.result.close(); res(true); };
+      tx.onerror = () => rej(tx.error);
+    };
+  }));
+  await xs.reload();
+  await xs.waitForSelector('[data-testid=script] > .b');
+  await XS.open('Odd Ids');
+  await xs.waitForSelector('.pinmark');
+  await xs.waitForTimeout(600);
+  eq(await XS.lines(), ['scene|INT. VAULT - NIGHT', 'action|The door holds.', 'character|ANNA', 'dialogue|Now.', 'character|BEN', 'dialogue|Wait.'], 'a stored script whose ids are written to break out of the page opens with every line');
+  const odd = await xs.evaluate(() => ({
+    ran: window.__xss ?? null,
+    imgs: document.querySelectorAll('[data-testid=script] img, .marks img').length,
+    ids: [...document.querySelectorAll('[data-testid=script] > .b')].every((e) => /^[\w.:-]{1,64}$/.test(e.dataset.id) && (!e.dataset.dg || /^[\w.:-]{1,64}$/.test(e.dataset.dg))),
+    pin: /^[\w.:-]{1,64}$/.test(document.querySelector('.pinmark')?.dataset.pin ?? ''),
+    pinDrawn: !!document.querySelector('.pinmark svg path'),
+    rev: document.querySelectorAll('.revmark').length,
+    sides: [...document.querySelectorAll('[data-testid=script] > .b[data-dg]')].map((e) => e.dataset.side).join(''),
+  }));
+  eq(odd, { ran: null, imgs: 0, ids: true, pin: true, pinDrawn: true, rev: 1, sides: 'LLRR' }, 'nothing in it was run or added to the page: plain ids, the margin note and the revision mark drawn, the pair still a pair');
+  await xs.screenshot({ path: `${DIR}/94-odd-ids.png` });
+  // It can be written in and saved like any script.
+  await xs.click('[data-testid=script] > .b:nth-child(2)');
+  await xs.keyboard.press('End');
+  await xs.keyboard.type(' Still.');
+  await XS.saved();
+  await xs.reload();
+  await xs.waitForSelector('[data-testid=script] > .b');
+  ok((await XS.lines()).includes('action|The door holds. Still.') && (await xs.evaluate(() => window.__xss ?? null)) === null, 'and it can be written in, saved and opened again');
+  await ctx10.close();
   }
 
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);

@@ -1,10 +1,12 @@
 package com.sirbigsad.scriptwright;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.view.WindowManager;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -66,6 +68,30 @@ public class TodayPlugin extends Plugin {
         Today.armReminder(c);
         if (!on) Today.clearReminder(c);
         call.resolve();
+    }
+
+    /**
+     * While a PIN is set in the app: no screenshots, and a blank card in the list of recent apps.
+     * Kept in the preferences too, so MainActivity can set it before the first frame is drawn.
+     */
+    @PluginMethod
+    public void secure(PluginCall call) {
+        final boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        Today.prefs(getContext()).edit().putBoolean("secure", on).apply();
+        final Activity a = getActivity();
+        if (a == null) {
+            call.resolve();
+            return;
+        }
+        // A window's flags may only be changed on the main thread.
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (on) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                call.resolve();
+            }
+        });
     }
 
     /** Whether Android lets this app show notifications right now. */

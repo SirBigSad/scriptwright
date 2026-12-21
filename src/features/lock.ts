@@ -37,9 +37,30 @@ export async function checkPin(pin: string, stored: string | null): Promise<bool
   } catch { return false; }
 }
 
-/** Whether the app should ask again: it was out of sight for five minutes or more. */
-export function shouldLock(hiddenAt: number | null, nowMs: number): boolean {
-  return hiddenAt !== null && nowMs - hiddenAt >= LOCK_AFTER;
+/**
+ * Whether the app should ask again: it was out of sight for five minutes or more. The clock on the
+ * wall can be set back to make a long time away look short, so a clock that went backwards locks
+ * too, and so does five minutes by the device's own steady count (`steadyAway`, in ms) where it has one.
+ */
+export function shouldLock(hiddenAt: number | null, nowMs: number, steadyAway = 0): boolean {
+  if (hiddenAt === null) return false;
+  return nowMs < hiddenAt || nowMs - hiddenAt >= LOCK_AFTER || steadyAway >= LOCK_AFTER;
+}
+/**
+ * What the device says about the PIN when the app starts. `noted` is the plain yes-or-no kept among
+ * the settings when a PIN is set; `stored` is what the secure storage gave back; `failed` is true
+ * when it could not answer at all.
+ *   'pin'        a PIN is there: lock as usual.
+ *   'none'       no PIN was ever noted and none is stored: no lock.
+ *   'unreadable' a PIN was set but did not come back: the lock stays shut and says what to do.
+ *   'taken-out'  Windows only, and only when Windows itself says the entry is gone: removing the
+ *                entry in Credential Manager is the way back for a forgotten PIN the app describes.
+ */
+export type LockFound = 'pin' | 'none' | 'unreadable' | 'taken-out';
+export function lockFound(o: { noted: boolean; stored: string | null; failed: boolean; windows: boolean }): LockFound {
+  if (o.stored) return 'pin';
+  if (!o.noted) return 'none';
+  return o.windows && !o.failed ? 'taken-out' : 'unreadable';
 }
 /** After five wrong tries in a row, each further try waits: 30 seconds, then a minute, at most five minutes. */
 export function waitAfter(wrong: number): number {

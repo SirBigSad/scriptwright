@@ -68,6 +68,13 @@ describe('ink', () => {
     expect(svg.match(/<path/g)!.length).toBe(2);
     expect(svg).toContain('fill="#1E1B18"');
   });
+  it('a sketch from a file or from sync cannot carry markup into the page', () => {
+    const bad = { w: '1"><script>' as unknown as number, h: 60, strokes: [{ color: '"/><img src=x onerror=alert(1)>', size: 2, pts: [1, 1, 0.5, 9, 9, 0.5] }] };
+    const svg = toSvg(bad);
+    expect(svg).not.toMatch(/<img|<script|onerror/);
+    expect(svg).toContain('viewBox="0 0 1 60"');
+    expect(svg).toContain('fill="#1E1B18"'); // an odd colour is drawn in ink
+  });
 });
 
 const TALKY = 'INT. KITCHEN - DAY\n\nMAYA\n' + 'word '.repeat(165) + '\n';

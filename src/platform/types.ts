@@ -51,6 +51,11 @@ export interface Phone {
   askNotify(): Promise<boolean>;
   /** Switches the daily reminder on or off, at `minutes` after midnight. */
   remind(on: boolean, minutes: number): Promise<void>;
+  /**
+   * While on, Android keeps the app out of screenshots and shows a blank card for it in the list of
+   * recent apps. On while a PIN is set. The phone remembers it, so it holds from the moment the app opens.
+   */
+  secure(on: boolean): void;
 }
 export type SaveResult = 'saved' | 'shared' | 'cancelled';
 export type Buzz = 'tick' | 'click' | 'confirm' | 'reject';
@@ -96,6 +101,12 @@ export interface Platform extends Speech {
    * the Windows Credential Manager on the PC. Null when there is none.
    */
   secret(name: string): Promise<string | null>;
+  /**
+   * The same, for the two places where "could not be read" must not pass for "there is none" (the
+   * lock's PIN, the automatic-backup password): null only when the device says there is none, and
+   * it throws when the device could not say.
+   */
+  secretRead(name: string): Promise<string | null>;
   /** Stores a secret, or forgets it when the value is null. */
   setSecret(name: string, value: string | null): Promise<void>;
   /** Opens a web address in the device's own browser, outside the app. Only http and https addresses. */

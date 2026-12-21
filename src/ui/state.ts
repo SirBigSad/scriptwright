@@ -122,6 +122,10 @@ export interface AppState {
   locked: boolean;
   lockWait: number;
   canFinger: boolean;
+  /** A PIN was set but the device cannot give it back: the lock stays shut and says what to do. */
+  lockBroken: boolean;
+  /** Why the last automatic backup was not written, when the reason is one the writer can act on. */
+  autoSaid: string | null;
   /** How many scripts wait in the bin. */
   binCount: number;
   /** Automatic backups are locked with a password (it is in the secure storage, never here). */
@@ -146,7 +150,7 @@ export interface AppState {
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
   caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
-  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
+  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockBroken: false, autoSaid: null, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

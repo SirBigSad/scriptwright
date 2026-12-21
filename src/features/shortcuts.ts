@@ -31,6 +31,8 @@ export function setShortcut(list: readonly Shortcut[], from: string, to: string)
 }
 
 const TRIGGER = /[\s.,;:!?)\]"”’]/;
+/** Whether this character, typed after a shortcut's letters, sets it off. */
+export const isTrigger = (ch: string): boolean => ch.length > 0 && TRIGGER.test(ch[0]);
 const WORDCHAR = /[\p{L}\p{N}_]/u;
 
 /**

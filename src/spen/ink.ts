@@ -122,6 +122,9 @@ export const isBlank = (s: Pick<Sketch, 'strokes'> | undefined | null): boolean 
 
 /** The sketch as a standalone SVG picture (for a thumbnail, or to save). `ink` is the colour "ink" strokes take. */
 export function toSvg(s: Pick<Sketch, 'w' | 'h' | 'strokes'>, ink = '#1E1B18'): string {
-  const paths = s.strokes.map((k) => `<path d="${outline(k)}" fill="${k.color === 'ink' ? ink : k.color}"/>`).join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${s.w} ${s.h}">${paths}</svg>`;
+  // A sketch can come from a backup file or from sync: only a plain colour and plain numbers go into the picture.
+  const fill = (c: unknown) => (typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : ink);
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 1);
+  const paths = s.strokes.map((k) => `<path d="${outline(k)}" fill="${fill(k.color)}"/>`).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${num(s.w)} ${num(s.h)}">${paths}</svg>`;
 }

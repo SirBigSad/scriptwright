@@ -37,6 +37,25 @@ function touched(s: Script): Script {
     blocks: s.blocks.map((b) => (b.fdx?.raw ? { ...b, fdx: b.fdx.attrs ? { attrs: b.fdx.attrs } : undefined } : b)) };
 }
 
+describe('characters no XML file may hold', () => {
+  it('are left out of a Final Draft file, and every other character goes out as it was written', () => {
+    const fine = 'Here, é, ✓, \u{1F600}, <b> & "quotes".';
+    const s = newScript('Odd', [makeBlock('scene', 'INT. A\u000B - DAY'), makeBlock('action', `A\u0000b\u000Cc\u001Fd\uFFFEe\uDC00f ${fine}`), makeBlock('action', fine)]);
+    s.scenes = { [s.blocks[0].id]: { rev: 1, updatedAt: s.updatedAt, synopsis: 'A\u0007 summary', title: 'Card\u0001' } };
+    s.titlePage.author = 'Sam\u0002 Reed';
+    const out = writeFdx(s);
+     
+    expect(out).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/);
+    expect(() => parseXml(out)).not.toThrow();
+    const back = parseFdx(out);
+    expect(back.blocks.map((b) => b.text)).toEqual(['INT. A - DAY', `Abcdef ${fine}`, fine]);
+    expect(back.scenes[back.blocks[0].id].synopsis).toBe('A summary');
+    // Text with nothing forbidden in it is written exactly as before.
+    const clean = newScript('Clean', [makeBlock('action', `Tab\there. ${fine}`)]);
+    expect(writeFdx(clean)).toContain('Tab\there. Here, é, ✓, \u{1F600}, &lt;b&gt; &amp; "quotes".');
+  });
+});
+
 describe('Final Draft import', () => {
   const s = parseFdx(SRC);
   const types = s.blocks.map((b) => b.type);

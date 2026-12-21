@@ -8,7 +8,8 @@ import { makeBlock as B, newScript } from '../model/ast';
 import type { Block } from '../model/ast';
 import { FORMAT_IDS } from '../model/formats';
 import { isZip } from '../platform/types';
-import { readDocx, titleFromDocx, writeDocx } from './docx';
+import { DOCX_MAX_BYTES, DOCX_MAX_PARAS, readDocx, titleFromDocx, writeDocx } from './docx';
+import { parseXml } from './xml';
 import { makePdf } from './pdf';
 import { blocksFromPdf, linesOf, wordsOfPdf } from './pdfin';
 
@@ -121,6 +122,51 @@ describe('Word files (.docx)', () => {
 
 const font = (n: string) => new Uint8Array(readFileSync(new URL(`../../public/fonts/CourierPrime-${n}.ttf`, import.meta.url)));
 const fonts = { regular: font('Regular'), bold: font('Bold'), italic: font('Italic'), boldItalic: font('BoldItalic') };
+
+describe('Word files that could do harm, and words a file may not hold', () => {
+  const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  const docx = (body: string) => zipSync({ 'word/document.xml': strToU8(`<?xml version="1.0"?><w:document xmlns:w="${W}"><w:body>${body}</w:body></w:document>`) });
+  const p = (t: string) => (t ? `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>` : '<w:p/>');
+
+  it('refuses, in plain words and without unpacking it, a file whose inside is over 30 MB', () => {
+    // Thirty-one megabytes of nothing squeeze into a few kilobytes: small to pick, huge to open.
+    const bomb = zipSync({ 'word/document.xml': new Uint8Array(DOCX_MAX_BYTES + 1024 * 1024) }, { level: 9 });
+    expect(bomb.length).toBeLessThan(200 * 1024);
+    expect(() => readDocx(bomb)).toThrow(/too big to read here \(over 30 MB/);
+    const styles = zipSync({ 'word/document.xml': strToU8('<w:document/>'), 'word/styles.xml': new Uint8Array(DOCX_MAX_BYTES + 1) }, { level: 9 });
+    expect(() => readDocx(styles)).toThrow(/too big to read here/);
+  });
+  it('refuses a file with more than 60,000 paragraphs, and reads one with exactly that many', () => {
+    const many = p('a').repeat(DOCX_MAX_PARAS);
+    expect(readDocx(docx(many)).blocks.length).toBe(DOCX_MAX_PARAS);
+    expect(() => readDocx(docx(many + p('one too many')))).toThrow(/more than 60,000 paragraphs/);
+  }, 60000);
+  it('a long plain file is read in a time that grows with its length, and names are still found by the next line with words', () => {
+    // No styles and no indents: each line is told apart by its words, looking at the next line that has any.
+    const scene = p('INT. ROOM - DAY') + p('') + p('MAYA') + p('') + p('') + p('We are not going back.') + p('') + p('THE END OF IT') + p('') + p('SHOUTED WORDS') + p('');
+    const few = readDocx(docx(scene));
+    expect(read(few.blocks)).toEqual(['scene|INT. ROOM - DAY', 'character|MAYA', 'dialogue|We are not going back.', 'action|THE END OF IT', 'action|SHOUTED WORDS']);
+    // 12,000 empty lines between a name and its speech, 20 times over: the old way looked along them again for every line.
+    const gap = p('').repeat(12000);
+    const t = Date.now();
+    const long = readDocx(docx((p('MAYA') + gap + p('Hello there.') + p('The room is quiet.')).repeat(4) + p('JO') + p('')));
+    expect(read(long.blocks).slice(0, 3)).toEqual(['character|MAYA', 'dialogue|Hello there.', 'action|The room is quiet.']);
+    expect(read(long.blocks).at(-1)).toBe('action|JO'); // capitals with nothing after them are not a name
+    expect(Date.now() - t).toBeLessThan(20000);
+  }, 60000);
+  it('leaves out the characters Word refuses a file for, and nothing else', () => {
+    const odd = 'A\u0000b\u0008c\u000Bd\u000Ce\u001Ff\uFFFEg\uFFFFh\uD800i tab\there é ✓ \u{1F600} end';
+    const s = newScript('Odd\u0001 title', [B('scene', 'INT. A\u000B - DAY'), B('action', odd)]);
+    s.titlePage.author = 'Sam\u0002 Reed';
+    const files = unzipSync(writeDocx(s));
+    const doc = strFromU8(files['word/document.xml']);
+     
+    expect(doc).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/);
+    expect(() => parseXml(doc)).not.toThrow();
+    expect(read(readDocx(writeDocx(s)).blocks)).toEqual(['scene|INT. A - DAY', 'action|Abcdefghi tab here é ✓ \u{1F600} end']);
+    expect(titleFromDocx(readDocx(writeDocx(s)), 'x').titlePage.author).toBe('Sam Reed');
+  });
+});
 
 describe('reading a PDF: side-by-side speeches and emphasis', () => {
   it('two speeches side by side come back as one dual pair, each side whole', async () => {

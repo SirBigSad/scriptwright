@@ -266,13 +266,28 @@ function textOf(p: ReadPara, type: BlockType, own = false): string {
   return text;
 }
 
+/** The most a Word file's inner files may unpack to (a small zip can hold gigabytes: it is refused unread), and the most paragraphs read. */
+export const DOCX_MAX_BYTES = 30 * 1024 * 1024;
+export const DOCX_MAX_PARAS = 60000;
+const TOO_BIG = 'That Word file is too big to read here (over 30 MB once unpacked). Split it into smaller files in Word, or save it as a PDF and open that.';
+const TOO_LONG = 'That Word file has more than 60,000 paragraphs, which is too many to read here. Split it into smaller files in Word first.';
+
 export interface DocxRead { blocks: Block[]; titlePage: Partial<TitlePage>; /** True when the file was written by this app. */ own: boolean }
 
 /** Reads a .docx file's bytes into blocks. Throws with a plain message when it is not a Word file. */
 export function readDocx(bytes: Uint8Array): DocxRead {
   let files: Record<string, Uint8Array>;
-  try { files = unzipSync(bytes, { filter: (f) => f.name === 'word/document.xml' || f.name === 'word/styles.xml' }); }
-  catch { throw new Error('That Word file could not be opened.'); }
+  // The size is read from the zip's own list before anything is unpacked.
+  let tooBig = false;
+  try {
+    files = unzipSync(bytes, { filter: (f) => {
+      if (f.name !== 'word/document.xml' && f.name !== 'word/styles.xml') return false;
+      if (f.originalSize > DOCX_MAX_BYTES) { tooBig = true; return false; }
+      return true;
+    } });
+  } catch { throw new Error('That Word file could not be opened.'); }
+  if (tooBig) throw new Error(TOO_BIG);
+  if (files['word/document.xml'] && files['word/document.xml'].length > DOCX_MAX_BYTES) throw new Error(TOO_BIG);
   const main = files['word/document.xml'];
   if (!main) throw new Error('That file is not a Word document (.docx).');
   let root: XmlNode;
@@ -283,17 +298,18 @@ export function readDocx(bytes: Uint8Array): DocxRead {
 
   // Every paragraph in reading order. A table row of two cells is taken as two speeches side by side.
   const paras: ReadPara[] = [];
+  const push = (r: ReadPara) => { if (paras.length >= DOCX_MAX_PARAS) throw new Error(TOO_LONG); paras.push(r); };
   const take = (n: XmlNode) => {
     for (const c of n.children) {
       if (typeof c === 'string') continue;
       const name = local(c.name);
-      if (name === 'p') paras.push(readPara(c, styles));
+      if (name === 'p') push(readPara(c, styles));
       else if (name === 'tbl') {
         for (const row of subs(c, 'tr')) {
           const cells = subs(row, 'tc');
           const group = cells.length === 2 ? uid() : '';
           cells.forEach((cell, k) => {
-            for (const p of subs(cell, 'p')) { const r = readPara(p, styles); if (group) r.cell = { group, side: k === 0 ? 'L' : 'R' }; paras.push(r); }
+            for (const p of subs(cell, 'p')) { const r = readPara(p, styles); if (group) r.cell = { group, side: k === 0 ? 'L' : 'R' }; push(r); }
           });
         }
       } else if (name === 'sdt' || name === 'sdtContent' || name === 'ins' || name === 'moveTo') take(c);
@@ -318,6 +334,10 @@ export function readDocx(bytes: Uint8Array): DocxRead {
     blocks.push(makeBlock(type, text, p.cell && (type === 'character' || type === 'paren' || type === 'dialogue') ? { dualGroup: p.cell.group, dualSide: p.cell.side } : {}));
   };
   const lastType = () => blocks[blocks.length - 1]?.type;
+
+  // For each paragraph, the next one after it with words in it (worked out once, from the end).
+  const nextWords: number[] = new Array<number>(paras.length).fill(-1);
+  for (let i = paras.length - 1, at = -1; i >= 0; i--) { nextWords[i] = at; if (paras[i].text.trim()) at = i; }
 
   for (let i = 0; i < paras.length; i++) {
     const p = paras[i];
@@ -356,7 +376,7 @@ export function readDocx(bytes: Uint8Array): DocxRead {
     if (!type && p.cell) type = !blocks.length || blocks[blocks.length - 1].dualSide !== p.cell.side || blocks[blocks.length - 1].dualGroup !== p.cell.group ? 'character' : /^\(/.test(t) ? 'paren' : 'dialogue';
     if (!type && /^heading [1-3]$|^title$/.test(p.styleName)) type = 'section';
     if (!type && flat) {
-      const next = paras.slice(i + 1).find((q) => q.text.trim());
+      const next = nextWords[i] >= 0 ? paras[nextWords[i]] : undefined;
       const prev = lastType();
       if (isHeading(t)) type = 'scene';
       else if (isCaps(t) && /TO:$|^FADE (IN|OUT)[.:]?$/.test(t)) type = 'transition';

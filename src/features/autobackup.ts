@@ -41,9 +41,27 @@ export function autoDue(o: { on: boolean; lastAt: string | null; lastMark: strin
 export function autoFiles<T extends { name: string }>(files: readonly T[]): T[] {
   return files.filter((f) => isAutoName(f.name)).sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
 }
-/** The names to remove so that only the newest `keep` stay. */
-export function toPrune(files: readonly { name: string }[], keep = AUTO_KEEP): string[] {
-  return autoFiles(files).slice(Math.max(0, keep)).map((f) => f.name);
+/**
+ * The names to remove so that only the newest `keep` stay. `spare` is the file just written: it is
+ * never removed, even when its name sorts as the oldest (the device's clock was set back).
+ */
+export function toPrune(files: readonly { name: string }[], keep = AUTO_KEEP, spare?: string): string[] {
+  const mine = autoFiles(files);
+  // The spared file takes one of the places, wherever its name falls.
+  const others = spare === undefined ? mine : mine.filter((f) => f.name !== spare);
+  const room = Math.max(0, keep) - (others.length === mine.length ? 0 : 1);
+  return others.slice(Math.max(0, room)).map((f) => f.name);
+}
+
+/**
+ * The password an automatic backup is locked with. `noted` is the plain yes-or-no kept among the
+ * settings when a password is set; `stored` is what the secure storage gave back (null when it gave
+ * nothing, or could not be read). A password that was set but did not come back means no backup may
+ * be written: a plain file in its place could be read by anybody.
+ */
+export function backupPassword(o: { noted: boolean; stored: string | null }): { write: true; password: string | undefined } | { write: false } {
+  if (o.stored) return { write: true, password: o.stored };
+  return o.noted ? { write: false } : { write: true, password: undefined };
 }
 
 /** The folder as this file needs it (the device's own is in src/platform). */
@@ -64,7 +82,7 @@ export async function writeAuto(folder: AutoFolder, text: string, at: Date, keep
   const files = await folder.list();
   // Only if the new file is really there is anything removed.
   if (files.some((f) => f.name === name)) {
-    for (const old of toPrune(files, keep)) {
+    for (const old of toPrune(files, keep, name)) {
       try { await folder.remove(old); removed.push(old); } catch { /* next time */ }
     }
   }

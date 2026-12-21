@@ -155,6 +155,8 @@ export async function createScript(title: string, acts: readonly string[] = [], 
 }
 
 export async function removeScript(id: string): Promise<void> {
+  // The last words typed go into the bin with it: what is put back is the script as it was left.
+  if (app.getState().script?.id === id) await saveNow();
   const st = app.getState();
   if (st.script?.id === id) {
     window.clearTimeout(saveTimer);
