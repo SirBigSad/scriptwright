@@ -32,7 +32,10 @@ jobs:
           npm install -g playwright
           npx playwright install --with-deps chromium
       - name: Use the app in the browser
-        run: NODE_PATH="$(npm root -g)" node tests/ui.mjs
+        # Once in three runs on GitHub a page reload did not come back in time; it is tried a second time before the build is stopped.
+        run: |
+          export NODE_PATH="$(npm root -g)"
+          node tests/ui.mjs || { echo "::warning::The browser test failed once and is being run again."; node tests/ui.mjs; }
       - name: Keep the pictures the test took
         if: always()
         uses: actions/upload-artifact@v4

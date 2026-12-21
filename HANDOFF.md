@@ -56,6 +56,7 @@ Nothing is planned. The owner asked what Final Draft has that this does not; the
 - Find shows the first 60 places and goes to the line, not to the exact word.
 - Update both devices before writing character cards or plotlines: a device still on build 12 writes scripts without them, and the newer device may read that as "removed there".
 - In the PDF, a character name with emphasis that is long enough to wrap is styled on its first line only.
+- The browser test on GitHub failed once in three runs (a page reload after a PDF export did not come back within 30 seconds; cause not found, never seen on this machine). The workflow runs it a second time before stopping the build and leaves a warning on the run.
 - Sync by itself has only run against the stand-in GitHub. The backup reminder cannot make a file by itself on Android (the share sheet needs a person).
 - Deleting a script leaves its episode slot in a series marked "This script was deleted" until taken out.
 - Tauri's content security policy is off (`null`) until it can be tried on Windows; the Windows icon is an upscaled 432 px image.
