@@ -15,6 +15,8 @@ import { exportPlan } from './more';
 import { SyncSheets } from './SyncSheets';
 import { MoreSheets } from '../features/MoreSheets';
 import { StudioSheets } from '../features/StudioSheets';
+import { DeskSheets } from '../features/DeskSheets';
+import { exportReadersCopy } from './desk';
 import { exportRich } from './studio';
 import type { Theme } from './state';
 
@@ -105,6 +107,10 @@ function Files() {
         </div>
       )}
       <div className="btns"><button className="btn primary" disabled={busy} onClick={go} data-act="export-pdf">{busy ? 'Making the PDF…' : 'Save as PDF'}</button></div>
+      <div className="btns">
+        {P.id !== 'comic' && <button className="btn" onClick={() => openSheet('sides')} data-act="export-sides">Sides</button>}
+        <button className="btn" onClick={() => openSheet('print')} data-act="export-print">Header, footer, CONTINUED</button>
+      </div>
       <div className="lbl">The plan, to print</div>
       <div className="btns">
         <button className="btn" onClick={() => void exportPlan('cards')} data-act="plan-cards">Scene cards</button>
@@ -124,6 +130,9 @@ function Files() {
       </button>
       <button className="row" onClick={() => void exportRich('html')} data-act="export-html">
         <span className="grow"><b>Web page (.html)</b><small>Opens in any browser, on any phone.</small></span>
+      </button>
+      <button className="row" onClick={() => void exportReadersCopy()} data-act="export-readers">
+        <span className="grow"><b>Reader’s copy (.html)</b><small>A web page where a reader taps a line and writes notes for you.</small></span>
       </button>
     </Sheet>
   );
@@ -217,6 +226,15 @@ function Help() {
           <tr><td>Check the format</td><td>In the menu. Lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself. It goes by the script’s format: only a screenplay or a sitcom is asked for INT. or EXT., and a comic is checked for empty pages and panels.</td></tr>
           <tr><td>Breakdown</td><td>In the menu, or Needs on a scene's card. Write down what each scene needs (props, wardrobe, vehicles, extras, effects, sound and more). The speaking cast is read from the script. The whole list saves as text or a PDF.</td></tr>
           <tr><td>Go to, bookmarks, notes</td><td>In the menu. Type a scene number, or “page 30”, to go there. A bookmark keeps a named place on the line you are on. Every note in the script is listed, and each can be filed as Fix, Research, Idea, Question or Cut?</td></tr>
+          <tr><td>Pitch and production</td><td>In the menu. One place for the pitch page, the reader’s copy, sides, the stripboard, days and call sheets, locations, research, and the header and footer of the printed page.</td></tr>
+          <tr><td>Pitch page</td><td>Logline, genre, what it feels like, synopsis and treatment, kept with the script and never printed in it. It saves as text or as a PDF: the title, logline, genre, tone and synopsis on one page (in smaller type if needed; the app says so if it still runs over), with the treatment after it if you ask.</td></tr>
+          <tr><td>Reader’s copy</td><td>Export, or Pitch and production. Saves the script as one web page that needs no internet. Your reader taps a line, writes a note, and presses Send my notes, which saves or shares a small file. Open that file with Open a file: each note goes in as a note line under its line, with the reader’s name in front. A line that changed is found by its words; a line that is gone has its note put at the end, which says so. If the script is not on this device, nothing is added and the app says so. Undo takes the notes out. Your own notes are not in the reader’s copy.</td></tr>
+          <tr><td>Sides</td><td>Export, or Pitch and production. A PDF of only the scenes you choose, on their own script pages with the true page numbers; everything else on those pages is left off. Pick a character and their scenes are chosen and their names and speeches highlighted. Not for a graphic novel.</td></tr>
+          <tr><td>Stripboard</td><td>Pitch and production. Every scene as a strip, coloured by inside or outside and day or night, with its length in eighths of a page and who speaks. Drag a strip by its dots, or tap it for Move up, Move down and End the day after this. Scenes below the last dark strip are not in a day yet; the sort buttons move only those. New scenes appear at the end, deleted and omitted ones leave. For a screenplay or a sitcom.</td></tr>
+          <tr><td>Days and call sheets</td><td>Pitch and production. The day-out-of-days table shows who works on which shooting day: S starts, W works, H holds (a day between their work days), F finishes, SF both on one day. It goes by who speaks in each day’s scenes. Each day has a date, a call time and a note that you type, and a call sheet with the day’s scenes, cast, what each scene needs from the breakdown, and the address and contact from the location cards. Both save as a PDF or as text.</td></tr>
+          <tr><td>Locations</td><td>Pitch and production. A card for each place named in a scene heading: address, contact, getting in, when it is free, notes, and the scenes set there. Rename this place changes every heading and moves the card. If you retype a heading yourself, the old card is listed under Cards with no scene now, where you can move it to the new name. The report saves as a PDF or as text.</td></tr>
+          <tr><td>Header, footer and CONTINUED</td><td>Export, or Pitch and production. A line above and below each script page, with the title, date, page, draft or revision filled in, and (CONTINUED) and CONTINUED: where a scene runs over a page. They print in the margins, so the page count never changes; they show in the page view and the PDF. All off until you turn them on. CONTINUED is for a screenplay or a sitcom.</td></tr>
+          <tr><td>Research</td><td>On a scene’s card, or Pitch and production. Links and pictures kept with a scene, never printed. A link opens in your browser. A picture is made smaller and kept on this device and in backup files; pictures do not travel with Sync (links and the pictures’ names do), so on your other device the scene says how many pictures are elsewhere.</td></tr>
           <tr><td>Starting a script</td><td>New script asks for a format, then can start blank or with the acts that kind of script usually has (a feature, a TV hour or half-hour, a short, a play in one to three acts, a sitcom with cold open and tag, a radio episode, a comic issue) already laid out as sections.</td></tr>
           <tr><td>Groups</td><td>A character card has a line for groups, in any words you choose, with commas. Reports, Groups then shows how much of the talk each group gets.</td></tr>
           <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other, or turn on Sync by itself and it runs when the app opens and when you come back to it. If both devices changed different lines of one scene, both changes are kept. If both changed the same line, the newer one goes into the script and the other version of the scene is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
@@ -240,5 +258,5 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
-  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /></>;
+  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /><DeskSheets /></>;
 }

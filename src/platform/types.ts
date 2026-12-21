@@ -56,6 +56,8 @@ export interface Platform extends Speech {
   secret(name: string): Promise<string | null>;
   /** Stores a secret, or forgets it when the value is null. */
   setSecret(name: string, value: string | null): Promise<void>;
+  /** Opens a web address in the device's own browser, outside the app. Only http and https addresses. */
+  openLink(url: string): void;
   /** The files the first Scriptwright left on this device (name → text), read only. Empty when there are none. */
   legacyFiles(): Promise<Record<string, string>>;
 }

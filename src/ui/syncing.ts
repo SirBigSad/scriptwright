@@ -1,12 +1,12 @@
 // The actions of Phase 4: sync with a private GitHub repo, the backup file, bringing in what the
 // first Scriptwright left on this device, and the kept copies. Builds on actions.ts.
 import { now, uid } from '../model/ast';
-import type { Beat, CharCard, Pin, Plot, SceneMeta, Script } from '../model/ast';
+import type { Beat, CharCard, Pin, PlaceCard, Plot, SceneMeta, Script } from '../model/ast';
 import type { BibleEntry, ScratchNote } from '../features/shows';
 import { platform } from '../platform';
 import type { Sketch } from '../spen/ink';
 import {
-  applyLibrary, deleteKept, getSyncState, listKept, loadScript, putKept, putScratch, putShow, putSketch, putSyncState, readLibrary,
+  applyLibrary, deleteKept, getPictures, listPictures, putPicture, getSyncState, listKept, loadScript, putKept, putScratch, putShow, putSketch, putSyncState, readLibrary,
   saveScript, setSyncWaiting, syncWaiting, unmarkDeleted,
 } from '../store/db';
 import { isBackup, isLocked, makeBackup, readBackup } from '../sync/backup';
@@ -105,7 +105,7 @@ const stamp = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 export async function saveBackup(password: string): Promise<void> {
   try {
     await saveNow();
-    const text = await makeBackup(await readLibrary(), app.getState().settings.deviceName, now(), password || undefined);
+    const text = await makeBackup(await readLibrary(), app.getState().settings.deviceName, now(), password || undefined, await listPictures());
     const r = await platform().saveFile(`Scriptwright ${stamp()}.scriptwright-backup.json`, 'application/json', text);
     if (r !== 'cancelled') { setSettings({ lastBackup: now() }); toast(password ? 'Backup saved, locked with your password.' : 'Backup saved.'); }
   } catch (e) { console.error(e); toast('The backup could not be made.'); }
@@ -134,6 +134,11 @@ export async function openBackup(text: string, password?: string): Promise<'done
     return 'bad';
   }
   const n = await mergeIn(r.library, r.device);
+  // Research pictures: the ones this device does not have yet are added; none is ever replaced.
+  if (r.pictures.length) {
+    const have = await getPictures(r.pictures.map((p) => p.id));
+    for (const p of r.pictures) if (!have.has(p.id)) await putPicture(p);
+  }
   app.setState({ lockedFile: null });
   closeSheet();
   toast(`Backup opened: ${n.added ? `${plural(n.added, 'script')} added` : 'no new scripts'}${n.kept ? `, ${plural(n.kept, 'kept copy', 'kept copies')} where it differed from what is here` : ''}.${r.old ? ' Snapshots from the old app are not carried over.' : ''}`);
@@ -245,9 +250,17 @@ export async function restoreKept(k: Kept): Promise<void> {
         }
         if (Object.keys(was).length) await swap({ cast: was }, Object.keys(was).join(', '));
         await saveScript(bump(script, { cast }));
+      } else if (v.places) {
+        const cards = v.places as Record<string, PlaceCard>, was: Record<string, PlaceCard> = {}, places = { ...(script.places ?? {}) };
+        for (const [name, card] of Object.entries(cards)) {
+          if (places[name]) was[name] = places[name];
+          places[name] = { ...card, rev: Math.max(card.rev, places[name]?.rev ?? 0) + 1, updatedAt: at };
+        }
+        if (Object.keys(was).length) await swap({ places: was }, Object.keys(was).join(', '));
+        await saveScript(bump(script, { places }));
       } else {
       const change: Record<string, unknown> = {}, was: Record<string, unknown> = {};
-      for (const f of ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
+      for (const f of ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'schedule', 'print', 'pitch'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
       if (!Object.keys(change).length) { toast('There is nothing in this one that can be put back.'); return; }
       await swap(was, Object.keys(was).join(', '));
       await saveScript(bump(script, change as Partial<Script>));

@@ -19,7 +19,8 @@ export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene'
   | 'ink' | 'shots' | 'read' | 'dictate' | 'timing' | 'radar' | 'scratch'
   | 'sync' | 'kept' | 'unlock'
   | 'snapshots' | 'find' | 'reports' | 'goals' | 'cast' | 'char' | 'plots' | 'news' | 'diary'
-  | 'compare' | 'breakdown' | 'check' | 'marks';
+  | 'compare' | 'breakdown' | 'check' | 'marks'
+  | 'desk' | 'pitch' | 'readers' | 'sides' | 'strips' | 'days' | 'places' | 'place' | 'print' | 'research';
 
 export interface Settings {
   theme: Theme;

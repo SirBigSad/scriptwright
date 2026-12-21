@@ -2,7 +2,7 @@
 // A drawer on a phone, always there on a wide screen.
 import { goToBlock, openScript, openSheet, pickAndImport, removeScript, setDrawer, setView } from './actions';
 import { toggleRef } from './tools';
-import { IconCheck, IconCompare, IconGoto, IconList, IconCast, IconFind, IconGoal, IconPlot, IconReport, IconSnap, IconBug, IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
+import { IconDesk, IconCheck, IconCompare, IconGoto, IconList, IconCast, IconFind, IconGoal, IconPlot, IconReport, IconSnap, IconBug, IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
 import { useApp } from './state';
 import { backupDue } from '../features/stats';
 
@@ -53,6 +53,7 @@ export function Panel() {
       <button className="row" onClick={() => openSheet('compare')} data-act="compare"><IconCompare /><span className="grow"><b>Compare drafts</b><small>What changed since a snapshot or a file</small></span></button>
       <button className="row" onClick={() => openSheet('check')} data-act="check"><IconCheck /><span className="grow"><b>Check the format</b><small>Slips a reader would trip on</small></span></button>
       <button className="row" onClick={() => openSheet('breakdown')} data-act="breakdown"><IconList /><span className="grow"><b>Breakdown</b><small>Props, wardrobe, vehicles… by scene</small></span></button>
+      <button className="row" onClick={() => openSheet('desk')} data-act="desk"><IconDesk /><span className="grow"><b>Pitch and production</b><small>Pitch page, reader’s copy, sides, stripboard, call sheets</small></span></button>
       <button className="row" onClick={() => openSheet('look')}><IconLook /><span className="grow"><b>Look</b><small>Paper, focus fade, typewriter</small></span></button>
 
       <div className="lbl" style={{ marginLeft: 12 }}>Tools</div>

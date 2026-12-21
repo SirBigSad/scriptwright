@@ -117,6 +117,8 @@ export const capacitor: Platform = {
     void StatusBar.setBackgroundColor({ color: background }).catch(() => {});
   },
   onBack(f) { void App.addListener('backButton', () => { if (!f()) void App.minimizeApp(); }); },
+  // No plugin is needed: the Android shell hands any address outside the app to the phone's browser.
+  openLink(url) { if (/^https?:\/\//i.test(url)) window.open(url, '_blank'); },
   // Encrypted with a key held in the Android Keystore; it never leaves the phone and is not in backups.
   async secret(name) { try { return (await SecureStoragePlugin.get({ key: name })).value || null; } catch { return null; } }, // the plugin throws when there is none
   async setSecret(name, value) {

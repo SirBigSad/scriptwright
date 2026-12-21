@@ -6,6 +6,7 @@ import type { Script } from '../model/ast';
 import { tidyScript } from '../model/tidy';
 import type { ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
+import type { Picture } from '../features/research';
 import type { SyncState } from '../sync/engine';
 import { stable } from '../sync/merge';
 import type { Kept, Library } from '../sync/merge';
@@ -28,6 +29,8 @@ interface Schema extends DBSchema {
   syncState: { key: string; value: { id: string; state: SyncState } };
   conflicts: { key: string; value: Kept };
   outbox: { key: string; value: { id: string; at: string } };
+  // Research pictures (version 2 of the database). On this device and in backup files only: never in sync.
+  pictures: { key: string; value: Picture };
 }
 
 export const DB_NAME = 'scriptwright_v1';
@@ -35,13 +38,17 @@ const KEEP_VERSIONS = 3;
 let dbp: Promise<IDBPDatabase<Schema>> | null = null;
 
 function db(): Promise<IDBPDatabase<Schema>> {
-  dbp ??= openDB<Schema>(DB_NAME, 1, {
-    upgrade(d) {
-      d.createObjectStore('scripts', { keyPath: 'id' });
-      d.createObjectStore('meta', { keyPath: 'id' });
-      d.createObjectStore('versions', { keyPath: 'key' }).createIndex('byScript', 'id');
-      d.createObjectStore('settings', { keyPath: 'key' });
-      for (const s of ['shows', 'snapshots', 'scratch', 'sketches', 'syncState', 'conflicts', 'outbox'] as const) d.createObjectStore(s, { keyPath: 'id' });
+  dbp ??= openDB<Schema>(DB_NAME, 2, {
+    upgrade(d, old) {
+      if (old < 1) {
+        d.createObjectStore('scripts', { keyPath: 'id' });
+        d.createObjectStore('meta', { keyPath: 'id' });
+        d.createObjectStore('versions', { keyPath: 'key' }).createIndex('byScript', 'id');
+        d.createObjectStore('settings', { keyPath: 'key' });
+        for (const s of ['shows', 'snapshots', 'scratch', 'sketches', 'syncState', 'conflicts', 'outbox'] as const) d.createObjectStore(s, { keyPath: 'id' });
+      }
+      // Version 2 only adds a store: everything that was there stays as it was.
+      if (old < 2) d.createObjectStore('pictures', { keyPath: 'id' });
     },
   });
   return dbp;
@@ -94,8 +101,11 @@ export async function listVersions(id: string): Promise<{ rev: number; savedAt: 
 
 export async function deleteScript(id: string): Promise<void> {
   const d = await db();
-  const tx = d.transaction(['scripts', 'meta', 'versions', 'snapshots'], 'readwrite');
+  const tx = d.transaction(['scripts', 'meta', 'versions', 'snapshots', 'pictures'], 'readwrite');
   for (const row of await tx.objectStore('snapshots').getAll()) if (row.scriptId === id) await tx.objectStore('snapshots').delete(row.id);
+  // Its research pictures go with it (keys first: the pictures themselves are big).
+  const pics = tx.objectStore('pictures');
+  for (const key of await pics.getAllKeys()) if ((await pics.get(key))?.scriptId === id) await pics.delete(key);
   await tx.objectStore('scripts').delete(id);
   await tx.objectStore('meta').delete(id);
   for (const k of await tx.objectStore('versions').index('byScript').getAllKeys(id)) await tx.objectStore('versions').delete(k);
@@ -219,3 +229,16 @@ export async function getSketches(ids: readonly string[]): Promise<Map<string, S
   return out;
 }
 export async function putSketch(s: Sketch): Promise<void> { await (await db()).put('sketches', s); }
+
+// ---------- research pictures ----------
+// Kept on this device and in backup files; a script holds only their ids. Deleted outright: there is no sync to tell.
+export async function putPicture(p: Picture): Promise<void> { await (await db()).put('pictures', p); }
+export async function getPictures(ids: readonly string[]): Promise<Map<string, Picture>> {
+  const d = await db();
+  const out = new Map<string, Picture>();
+  for (const id of new Set(ids)) { const p = await d.get('pictures', id); if (p) out.set(id, p); }
+  return out;
+}
+export async function deletePicture(id: string): Promise<void> { await (await db()).delete('pictures', id); }
+/** Every picture on this device, for a backup file. */
+export async function listPictures(): Promise<Picture[]> { return (await db()).getAll('pictures'); }

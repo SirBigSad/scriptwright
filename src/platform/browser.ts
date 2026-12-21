@@ -47,6 +47,7 @@ export const browser: Platform = {
     m.content = background;
   },
   onBack() {},
+  openLink(url) { if (/^https?:\/\//i.test(url)) window.open(url, '_blank', 'noopener,noreferrer'); },
   // A plain browser has no safe place of its own: this is for development and the tests only.
   async secret(name) { try { return localStorage.getItem(`sw2.secret.${name}`); } catch { return null; } },
   async setSecret(name, value) { try { if (value === null) localStorage.removeItem(`sw2.secret.${name}`); else localStorage.setItem(`sw2.secret.${name}`, value); } catch { /* storage is off */ } },

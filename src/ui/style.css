@@ -449,3 +449,49 @@ button:disabled { opacity: .35; cursor: default; }
 .change del { background: color-mix(in srgb, var(--terracotta) 30%, transparent); text-decoration: line-through; }
 .chips.small .chip { min-height: 32px; padding: 0 10px; font-size: 12px; }
 .link-line { display: block; width: 100%; min-height: 36px; padding: 2px 0; border: 0; background: none; text-align: left; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ----- pitch and production ----- */
+.sheet-page .margin-line { color: var(--ink-2); }
+.strip-key { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.strip-tone { padding: 3px 9px; border-radius: 8px; border: 1px solid #0003; color: #1E1B18; font-size: 12px; font-weight: 600; }
+.int-day { background: #FFFFFF; } .ext-day { background: #F4DF7C; } .int-night { background: #A9C5E8; } .ext-night { background: #A6D3A0; }
+.strips { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+.strip { border-radius: 10px; border: 1px solid #0003; color: #1E1B18; background: #E6E0D5; }
+.strip.int-day { background: #FFFFFF; } .strip.ext-day { background: #F4DF7C; } .strip.int-night { background: #A9C5E8; } .strip.ext-night { background: #A6D3A0; }
+.strip.daybreak { background: #2B2622; color: #F4ECD8; border-color: #2B2622; }
+.strip-line { display: flex; align-items: stretch; }
+.strip .grip { color: inherit; opacity: .55; height: auto; min-height: 48px; }
+.strip-main { flex: 1; min-width: 0; min-height: 48px; padding: 6px 10px 6px 0; border: 0; background: none; color: inherit; text-align: left; }
+.strip-main b { display: block; font: 700 14px/1.25 "Courier Prime", monospace; overflow-wrap: anywhere; }
+.strip-main b .no { display: inline-block; min-width: 2ch; margin-right: 4px; }
+.strip-main small { display: block; font-size: 12px; opacity: .8; }
+.strip.on { box-shadow: 0 0 0 2px var(--accent); }
+.strip.dragging { opacity: .45; }
+.strip.drop-before { box-shadow: 0 -4px 0 var(--accent); }
+.strip.drop-after { box-shadow: 0 4px 0 var(--accent); }
+.strip-acts { margin: 0; padding: 0 8px 8px; }
+.strip-acts .btn { background: #FFFFFFB0; color: #1E1B18; border-color: #0004; }
+.strip.daybreak .strip-acts .btn { background: #F4ECD8; }
+.strip-acts .btn:disabled { opacity: .45; }
+.dood-wrap { overflow-x: auto; margin-top: 4px; border: 1px solid var(--line); border-radius: 12px; }
+.dood { border-collapse: collapse; font: 14px "Courier Prime", monospace; min-width: 100%; }
+.dood th, .dood td { padding: 8px 10px; text-align: center; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.dood tbody th { text-align: left; position: sticky; left: 0; background: var(--panel); }
+.dood thead th:first-child { text-align: left; }
+.dood td.work { font-weight: 700; background: color-mix(in srgb, var(--sage) 28%, transparent); }
+.dood td.hold { color: var(--ink-2); background: color-mix(in srgb, var(--ochre, #C9A24B) 22%, transparent); }
+.dood tr:last-child th, .dood tr:last-child td { border-bottom: 0; }
+.two { display: flex; gap: 8px; }
+.two > * { flex: 1; min-width: 0; }
+.inline-form select.pick { height: 46px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; }
+.pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.pic { display: flex; flex-direction: column; gap: 6px; }
+.pic.big { grid-column: 1 / -1; }
+.pic-show { padding: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--paper); min-height: 44px; }
+.pic-show img { display: block; width: 100%; height: 120px; object-fit: cover; }
+.pic.big .pic-show img { height: auto; object-fit: contain; }
+.find-hit > .mono small { display: block; font-family: inherit; overflow-wrap: anywhere; }
+.hint .mono { font-family: "Courier Prime", monospace; color: var(--ink); }
+/* Small buttons on the pitch and production sheets are still a full finger tall. */
+.chips.small .chip[data-field], .pic .btn.sm, [data-act=link-drop].btn.sm { min-height: 44px; }
+.chips.small .chip[data-field] { padding: 0 12px; font-size: 13px; }

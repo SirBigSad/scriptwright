@@ -34,6 +34,8 @@ export const tauri: Platform = {
     await writeFile(path, bytes);
     return 'saved';
   },
+  // One small command in src-tauri/src/lib.rs hands the address to Windows, which opens the default browser.
+  openLink(url) { if (/^https?:\/\//i.test(url)) void invoke('open_link', { url }).catch(() => {}); },
   buzz() {},
   bars() {},
   // The Windows Credential Manager, through two small commands in src-tauri/src/lib.rs.

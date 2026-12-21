@@ -176,11 +176,13 @@ export async function refreshFromStore(always = false): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks' | 'schedule' | 'places' | 'print' | 'pitch'>>): void {
   const st = app.getState();
   if (!st.script) return;
   const script = { ...st.script, ...change };
   if (!script.format) delete script.format;
+  // Left out while there is nothing in them, so a script that never used them is stored as it always was.
+  for (const k of ['schedule', 'places', 'print', 'pitch'] as const) if (script[k] === undefined) delete script[k];
   app.setState({ script });
   dirty();
   relayout();
@@ -214,6 +216,8 @@ export function scriptFromFile(file: PickedFile): Script {
 export async function importFile(file: PickedFile): Promise<void> {
   // A backup is not one script: it is merged into everything here (src/ui/syncing.ts).
   if (!file.bytes && (await hooks.backupFile(file.text))) return;
+  // A reader's notes go into the script they were written on (src/ui/desk.ts).
+  if (!file.bytes && (await hooks.notesFile(file.text))) return;
   try {
     const s = file.bytes ? await hooks.pdfFile(file) : scriptFromFile(file);
     await saveScript(s);
@@ -506,6 +510,8 @@ export function setPagesLocked(on: boolean): void {
 export const hooks = {
   stopRead: () => {}, bootTools: async () => {}, bootSync: async () => {}, backupFile: async (_text: string): Promise<boolean> => false,
   wrote: (_before: readonly Block[], _after: readonly Block[]) => {}, bootMore: async (_firstRun: boolean) => {},
+  /** Filled in by src/ui/desk.ts: a reader's notes file. Answers true when the file was one (whether or not its script is here). */
+  notesFile: async (_text: string): Promise<boolean> => false,
   /** Filled in by src/ui/studio.ts: a PDF into a script. */
   pdfFile: async (_file: PickedFile): Promise<Script> => { throw new Error('That file could not be read.'); },
 };

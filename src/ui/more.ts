@@ -40,11 +40,11 @@ let uncounted = false;
 /** Makes an older copy the script again. The script as it is now is kept as a snapshot first, and undo works. */
 export async function goBackTo(copy: Script, label: string): Promise<void> {
   await takeSnapshot(`Before going back to “${label}”`, true);
-  const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks } = copy;
+  const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch } = copy;
   // Going back is not a day's writing (or un-writing).
   uncounted = true;
   setRevision(revisions.active);
-  updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks });
+  updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch });
   apply(copy.blocks.slice());
   closeSheet();
   toast('The script is as it was then. How it was a moment ago is kept as a snapshot.');

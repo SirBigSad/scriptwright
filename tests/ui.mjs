@@ -1371,6 +1371,342 @@ const run = async () => {
   ok((await pill())[0] === 'Page', 'a script keeps its format over a restart');
   await ctx6.close();
 
+  // ===== pitch and production: pitch page, reader's copy, sides, stripboard, days, locations, margins, research =====
+  const ctx7 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  await ctx7.route('**/example.org/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>tea</title>about tea' }));
+  const dk = await ctx7.newPage();
+  dk.on('pageerror', (e) => errors.push(`desk: ${e}`));
+  dk.on('console', (c) => { if (c.type() === 'error') errors.push(`desk: ${c.text()}`); });
+  dk.on('dialog', (g) => g.accept());
+  const D = on(dk);
+  const dText = (sel) => dk.textContent(sel);
+  const dToast = (re) => dk.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-testid=toast]')?.textContent ?? ''), re.source);
+  const dGet = async (sel) => { const [g] = await Promise.all([dk.waitForEvent('download'), dk.click(sel)]); const file = join(tmpdir(), `sw-dk-${Date.now()}-${g.suggestedFilename()}`); await g.saveAs(file); return { name: g.suggestedFilename(), file, bytes: readFileSync(file) }; };
+  const dOpen = async (file) => { await D.menu(); const [ch] = await Promise.all([dk.waitForEvent('filechooser'), dk.click(`${scope} [data-act=import]`)]); await ch.setFiles(file); };
+  const desk = async (act) => {
+    if (await dk.$('[data-testid=sheet]')) await D.close();
+    await D.menu(); await dk.click(`${scope} [data-act=desk]`); await dk.waitForSelector('[data-act=desk-pitch]'); await dk.waitForTimeout(320);
+    if (act) { await dk.click(`[data-act=${act}]`); await dk.waitForTimeout(250); }
+  };
+  /** The buttons and fields on the open sheet that are too small for a finger. */
+  const tooSmall = () => dk.$$eval('[data-testid=sheet] button, [data-testid=sheet] select', (els) => els.map((e) => ({ r: e.getBoundingClientRect(), n: e.dataset.act || e.dataset.testid || e.dataset.field || e.textContent.slice(0, 20) })).filter((x) => x.r.width > 0 && (x.r.height < 43.5 || x.r.width < 43.5)).map((x) => `${x.n} ${Math.round(x.r.width)}x${Math.round(x.r.height)}`));
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  /** The words on each page of a PDF. */
+  const pdfText = async (bytes) => {
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: true, verbosity: 0 }).promise;
+    const out = [];
+    for (let p = 1; p <= doc.numPages; p++) out.push((await (await doc.getPage(p)).getTextContent()).items.map((x) => x.str).join(' ').replace(/\s+/g, ' '));
+    return out;
+  };
+  await dk.goto(`http://localhost:${PORT}/`);
+  await dk.waitForSelector('[data-testid=script] > .b');
+  await dk.waitForTimeout(400);
+
+  // A script of five scenes in three places; the first is long enough to run over a page.
+  const kLong = Array.from({ length: 22 }, (_, k) => `The kettle is filled and set down, time number ${k + 1}.\n\nMAYA\nNot yet.\n`).join('\n');
+  const kettle = join(tmpdir(), `sw-kettle-${Date.now()}.fountain`);
+  writeFileSync(kettle, `Title: Kettle\nAuthor: A. Writer\n\nINT. KITCHEN - DAY\n\n${kLong}\nJO\nIs it "done" yet? <b>Now</b>?\n\nEXT. HARBOUR - NIGHT\n\nBoats knock together.\n\nJO\nCold out.\n\nSAM\nAlways is.\n\nINT. KITCHEN - NIGHT\n\nMAYA\nAt last.\n\nEXT. HARBOUR - DAY\n\nSAM\nMorning.\n\nINT. OFFICE - DAY\n\nJO\nI quit.\n`);
+  await dOpen(kettle);
+  await dk.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Kettle');
+  await D.saved();
+  const kLines = await D.lines();
+  const kHeads = () => D.lines().then((l) => l.filter((x) => x.startsWith('scene|')).map((x) => x.slice(6)));
+  eq(await kHeads(), ['INT. KITCHEN - DAY', 'EXT. HARBOUR - NIGHT', 'INT. KITCHEN - NIGHT', 'EXT. HARBOUR - DAY', 'INT. OFFICE - DAY'], 'a script of five scenes is in for the production tests');
+
+  // The way in: one row in the menu, one sheet of rows.
+  await desk();
+  eq(await dk.$$eval('[data-testid=sheet] .row[data-act]', (els) => els.map((e) => e.dataset.act)), ['desk-pitch', 'desk-readers', 'desk-sides', 'desk-strips', 'desk-days', 'desk-places', 'desk-breakdown', 'desk-research', 'desk-print'], 'the menu has one row, Pitch and production, that opens every production tool');
+  await dk.screenshot({ path: `${DIR}/64-desk.png` });
+  eq(await tooSmall(), [], 'every row there is big enough for a finger');
+
+  // ----- the pitch page -----
+  await dk.click('[data-act=desk-pitch]');
+  await dk.fill('[data-testid=pitch-logline]', 'A woman waits for a kettle that will not boil.');
+  await dk.fill('[data-testid=pitch-genre]', 'Drama');
+  await dk.fill('[data-testid=pitch-synopsis]', 'Maya fills the kettle.\n\nJo leaves for the harbour.');
+  await dk.fill('[data-testid=pitch-treatment]', 'The long telling of it.');
+  await dk.screenshot({ path: `${DIR}/65-pitch.png` });
+  const pTxt = (await dGet('[data-act=pitch-text]')).bytes.toString('utf8');
+  ok(pTxt.startsWith('KETTLE\nWritten by A. Writer\n\nLOGLINE\nA woman waits for a kettle that will not boil.\n\nGENRE\nDrama\n\nSYNOPSIS\nMaya fills the kettle.\n\nJo leaves for the harbour.') && !pTxt.includes('The long telling'), 'the pitch page saves as text: title, logline, genre, synopsis, and no treatment unless asked');
+  const pPdf = await dGet('[data-act=pitch-pdf]');
+  const pPages = await pdfText(pPdf.bytes);
+  ok(pPdf.name === 'Kettle pitch.pdf' && pPages.length === 1 && /KETTLE.*LOGLINE.*A woman waits.*GENRE.*Drama.*SYNOPSIS.*Jo leaves/.test(pPages[0]), 'and as a one-page PDF');
+  writeFileSync(join(DIR, 'pitch.pdf'), pPdf.bytes);
+  await D.close();
+  await D.saved();
+  await dk.waitForTimeout(400);
+  await dk.reload();
+  await dk.waitForSelector('[data-testid=script] > .b');
+  await desk('desk-pitch');
+  eq(await dk.inputValue('[data-testid=pitch-logline]'), 'A woman waits for a kettle that will not boil.', 'the pitch is kept with the script over a restart');
+
+  // ----- the reader's copy, and the notes coming back -----
+  await desk('desk-readers');
+  const copy = await dGet('[data-act=readers-save]');
+  const copyHtml = copy.bytes.toString('utf8');
+  ok(copy.name === "Kettle (reader's copy).html" && copyHtml.includes('Is it &quot;done&quot; yet? &lt;b&gt;Now&lt;/b&gt;?') && (copyHtml.match(/<\/script>/g) || []).length === 1, 'the reader’s copy is one web page with every line escaped');
+  await D.close();
+  const rd = await ctx7.newPage();
+  rd.on('pageerror', (e) => errors.push(`reader: ${e}`));
+  await rd.goto(`file://${copy.file}`);
+  eq(await rd.$$eval('main p[data-id]', (els) => els.length), kLines.length, 'a reader opens it with no app and no internet: every line is there');
+  await rd.click('p.dialogue:has-text("Cold out.")');
+  await rd.fill('.box textarea', 'Would he say more here? "Cold" is thin.');
+  await rd.click('.box button.go');
+  await rd.click('p.scene:has-text("INT. OFFICE - DAY")');
+  await rd.fill('.box textarea', 'Where is this office?');
+  await rd.click('.box button.go');
+  await rd.fill('#who', 'Robin');
+  await rd.fill('#all', 'I wanted the kettle to boil.');
+  eq(await rd.textContent('#count'), '3 notes', 'the reader taps a line, writes a note, and the page counts them');
+  await rd.screenshot({ path: `${DIR}/66-readers-copy.png` });
+  const [nd] = await Promise.all([rd.waitForEvent('download'), rd.click('#send')]);
+  const notesFile = join(tmpdir(), `sw-notes-${Date.now()}.txt`);
+  await nd.saveAs(notesFile);
+  const notesJson = JSON.parse(readFileSync(notesFile, 'utf8'));
+  ok(nd.suggestedFilename() === 'Kettle - notes from Robin.txt' && notesJson.kind === 'reader-notes' && notesJson.reader === 'Robin' && notesJson.notes.length === 3 && notesJson.notes[0].line === 'Cold out.' && !!notesJson.notes[0].blockId, 'Send my notes saves a small notes file: the reader, the lines, the notes');
+  await rd.reload();
+  eq(await rd.textContent('#count'), '3 notes', 'the reader’s notes are still on the page if they come back to it later');
+  await rd.close();
+
+  // The writer changes one noted line and cuts nothing; the notes still find their lines.
+  await dOpen(notesFile);
+  await dToast(/3 notes from Robin added/);
+  const withNotes = await D.lines();
+  const at = (t) => withNotes.indexOf(t);
+  ok(withNotes[at('dialogue|Cold out.') + 1] === 'note|Robin: Would he say more here? "Cold" is thin.' && withNotes[at('scene|INT. OFFICE - DAY') + 1] === 'note|Robin: Where is this office?' && withNotes[withNotes.length - 1] === 'note|Robin, on the whole script: I wanted the kettle to boil.', 'opening the notes file puts each note under its line, with the reader’s name');
+  await dk.screenshot({ path: `${DIR}/67-notes-back.png` });
+  await dOpen(notesFile);
+  await dToast(/already in the script/);
+  eq((await D.lines()).length, withNotes.length, 'opening the same notes twice adds nothing');
+  await dk.click('[data-testid=script] > .b');
+  await dk.click('[data-testid=pill] [data-act=undo]');
+  await dk.waitForFunction((n) => document.querySelectorAll('[data-testid=script] > .b').length === n, kLines.length);
+  eq(await D.lines(), kLines, 'one Undo takes every note out again');
+  const strange = join(tmpdir(), `sw-notes-other-${Date.now()}.txt`);
+  writeFileSync(strange, JSON.stringify({ ...notesJson, scriptId: 'not-here', title: 'Someone Else' }));
+  await dOpen(strange);
+  await dToast(/That script is not on this device, so nothing was added/);
+  eq(await D.lines(), kLines, 'notes on a script that is not on this device are refused in plain words');
+  // Notes found by a line's words, and a note whose line is gone.
+  const moved = join(tmpdir(), `sw-notes-moved-${Date.now()}.txt`);
+  writeFileSync(moved, JSON.stringify({ ...notesJson, notes: [{ blockId: 'gone-1', line: 'Always is.', note: 'Good.' }, { blockId: 'gone-2', line: 'A line that was cut.', note: 'I liked this.' }] }));
+  await dOpen(moved);
+  await dToast(/2 notes from Robin added, 1 found by its line’s words, 1 at the end because its line is gone/);
+  const movedLines = await D.lines();
+  ok(movedLines[movedLines.indexOf('dialogue|Always is.') + 1] === 'note|Robin: Good.' && /^note\|Robin, on a line that is no longer in the script \(“A line that was cut\.”\): I liked this\.$/.test(movedLines[movedLines.length - 1]), 'a note finds its line by its words, and a note whose line is gone goes at the end and says so');
+  await dk.click('[data-testid=script] > .b');
+  await dk.click('[data-testid=pill] [data-act=undo]');
+  await dk.waitForFunction((n) => document.querySelectorAll('[data-testid=script] > .b').length === n, kLines.length);
+  await D.saved();
+
+  // ----- sides -----
+  await desk('desk-sides');
+  await dk.selectOption('[data-testid=sides-who]', 'JO');
+  eq(await dk.$$eval('[data-testid=sides-scenes] .row.checked b', (els) => els.map((e) => e.textContent)), ['INT. KITCHEN - DAY', 'EXT. HARBOUR - NIGHT', 'INT. OFFICE - DAY'], 'choosing a character picks every scene they speak in');
+  await dk.click('[data-testid=sides-scenes] .row:has-text("INT. KITCHEN - DAY")');
+  await dk.screenshot({ path: `${DIR}/68-sides.png` });
+  eq(await tooSmall(), [], 'the sides sheet has no control too small for a finger');
+  const sides = await dGet('[data-act=sides-save]');
+  const sidesPages = await pdfText(sides.bytes);
+  const sidesAll = sidesPages.join('\n');
+  ok(sides.name === 'Kettle sides JO.pdf' && sidesAll.includes('EXT. HARBOUR - NIGHT') && sidesAll.includes('INT. OFFICE - DAY') && !sidesAll.includes('INT. KITCHEN') && !sidesAll.includes('Morning.') && sidesAll.includes('SIDES: JO - Kettle'), 'the sides PDF holds only the chosen scenes');
+  writeFileSync(join(DIR, 'sides.pdf'), sides.bytes);
+  await D.close();
+
+  // ----- the stripboard -----
+  await desk('desk-strips');
+  const strips = () => dk.$$eval('[data-testid=strips] [data-strip]', (els) => els.map((e) => e.dataset.strip));
+  eq(await strips(), ['1', '2', '3', '4', '5'], 'the stripboard starts in script order');
+  ok((await dText('[data-testid=strip-count]')).startsWith('5 scenes · 0 shooting days · 5 not in a day yet'), 'and says how many scenes are not in a day yet');
+  ok(await dk.$eval('[data-strip="1"]', (e) => e.classList.contains('int-day')) && await dk.$eval('[data-strip="2"]', (e) => e.classList.contains('ext-night')), 'a strip is coloured by inside or outside, day or night');
+  ok(/Inside · day · [\d /]+ pages? · MAYA, JO/i.test(await dText('[data-strip="1"] .strip-main')), 'and shows its length in eighths and its cast');
+  await dk.click('[data-act=strip-sort-place]');
+  eq(await strips(), ['1', '3', '2', '4', '5'], 'Sort by place brings each place’s scenes together');
+  await dk.click('[data-strip="3"] .strip-main');
+  await dk.click('[data-act=strip-day-end]');
+  eq(await strips(), ['1', '3', 'day', '2', '4', '5'], 'End the day after this puts a day’s end under the strip');
+  await dk.click('[data-strip="4"] .strip-main');
+  await dk.click('[data-act=strip-day-end]');
+  await dk.click('[data-act=strip-down]');
+  eq(await strips(), ['1', '3', 'day', '2', 'day', '4', '5'], 'Move down moves a strip past the next one');
+  await dk.click('[data-act=strip-up]');
+  eq(await strips(), ['1', '3', 'day', '2', '4', 'day', '5'], 'and Move up brings it back');
+  // Drag scene 5 by its dots to above scene 2.
+  await dk.$eval('[data-strip="5"]', (e) => e.scrollIntoView({ block: 'center' }));
+  await dk.waitForTimeout(150);
+  const sg = await (await dk.$('[data-strip="5"] [data-grip]')).boundingBox();
+  const st = await (await dk.$('[data-strip="2"]')).boundingBox();
+  await dk.mouse.move(sg.x + sg.width / 2, sg.y + sg.height / 2);
+  await dk.mouse.down();
+  await dk.mouse.move(st.x + 30, st.y + 6, { steps: 8 });
+  await dk.mouse.up();
+  await dk.waitForTimeout(250);
+  eq(await strips(), ['1', '3', 'day', '5', '2', '4', 'day'], 'dragging a strip by its dots moves it into another day');
+  ok((await dText('[data-testid=strip-count]')).startsWith('5 scenes · 2 shooting days · 0 not in a day yet'), 'the board counts its shooting days');
+  await dk.$eval('[data-testid=sheet] .strips', (e) => e.scrollIntoView({ block: 'start' }));
+  await dk.waitForTimeout(150);
+  await dk.screenshot({ path: `${DIR}/69-stripboard.png` });
+  eq(await tooSmall(), [], 'nor the stripboard');
+
+  // ----- day out of days and call sheets -----
+  await dk.click('[data-act=strip-days]');
+  await dk.waitForSelector('[data-testid=dood]');
+  eq(await dk.$$eval('[data-testid=dood] tbody tr', (rows) => rows.map((r) => [...r.children].map((c) => c.textContent).join('|'))), ['JO|S|F|2|0', 'MAYA|SF||1|0', 'SAM||SF|1|0'], 'day out of days: who starts, works and finishes on which day');
+  ok((await dText('[data-testid=dood-key]')).includes('SF = starts and finishes') && (await dText('[data-testid=dood-key]')).includes('who speaks'), 'with a key to the letters');
+  await dk.fill('[data-day="1"] [data-testid=day-date]', 'Mon 3 May');
+  await dk.fill('[data-day="1"] [data-testid=day-call]', '7:00');
+  await dk.fill('[data-day="1"] [data-testid=day-note]', 'Bring coats.');
+  await dk.screenshot({ path: `${DIR}/70-days.png` });
+  eq(await tooSmall(), [], 'nor the days sheet');
+  const callTxt = (await dGet('[data-day="1"] [data-act=call-text]')).bytes.toString('utf8');
+  ok(/CALL SHEET/.test(callTxt) && /Day 1 of 2/.test(callTxt) && callTxt.includes('Mon 3 May') && callTxt.includes('7:00') && callTxt.includes('Bring coats.') && callTxt.includes('INT. KITCHEN - DAY') && callTxt.includes('INT. KITCHEN - NIGHT') && !callTxt.includes('HARBOUR') && callTxt.includes('Cast: MAYA, JO') && !callTxt.includes('SAM'), 'a call sheet lists the day’s date, call time, scenes and cast');
+  const callPdf = await dGet('[data-day="1"] [data-act=call-pdf]');
+  const callPages = await pdfText(callPdf.bytes);
+  ok(callPdf.name === 'Kettle call sheet day 1.pdf' && callPages.length === 1 && callPages[0].includes('Mon 3 May') && callPages[0].includes('INT. KITCHEN - NIGHT'), 'and saves as a PDF');
+  writeFileSync(join(DIR, 'callsheet.pdf'), callPdf.bytes);
+  const allCalls = await dGet('[data-act=calls-pdf]');
+  eq((await pdfText(allCalls.bytes)).length, 2, 'every day’s call sheet in one PDF starts each day on its own page');
+  const doodPdf = await dGet('[data-act=dood-pdf]');
+  ok((await pdfText(doodPdf.bytes)).join(' ').includes('MAYA') && doodPdf.name === 'Kettle day out of days.pdf', 'the day-out-of-days table saves as a PDF');
+  writeFileSync(join(DIR, 'dood.pdf'), doodPdf.bytes);
+  ok((await dGet('[data-act=dood-text]')).bytes.toString('utf8').includes('S = starts (first day of work)'), 'and as text, with the key');
+  await D.close();
+
+  // ----- location cards -----
+  await desk('desk-places');
+  eq(await dk.$$eval('[data-testid=place-list] .entry b', (els) => els.map((e) => e.textContent)), ['HARBOUR', 'KITCHEN', 'OFFICE'], 'Locations lists every place named in a heading');
+  await dk.click('[data-testid=place-list] .entry:has-text("OFFICE")');
+  await dk.fill('[data-testid=place-address]', '4 Quay Road');
+  await dk.fill('[data-testid=place-contact]', 'The harbour master');
+  await dk.click('[data-act=place-back]');
+  await dk.click('[data-testid=place-list] .entry:has-text("KITCHEN")');
+  await dk.fill('[data-testid=place-address]', '12 Mill Lane');
+  await dk.fill('[data-testid=place-notes]', 'Low ceiling.');
+  eq(await dk.$$eval('[data-testid=place-scenes] .entry b', (els) => els.map((e) => e.textContent)), ['1. INT. KITCHEN - DAY', '3. INT. KITCHEN - NIGHT'], 'a location card lists the scenes set there');
+  await dk.screenshot({ path: `${DIR}/71-place.png` });
+  eq(await tooSmall(), [], 'nor a location card');
+  await dk.fill('[data-testid=place-rename]', 'galley');
+  await dk.click('[data-act=place-rename-go]');
+  await dk.waitForFunction(() => document.querySelector('[data-testid=sheet] h2, [data-testid=sheet] header')?.textContent.includes('GALLEY'));
+  eq(await dk.inputValue('[data-testid=place-address]'), '12 Mill Lane', 'renaming a place takes its card along');
+  await D.close();
+  eq((await kHeads()).filter((h) => h.includes('GALLEY')), ['INT. GALLEY - DAY', 'INT. GALLEY - NIGHT'], 'and changes every heading set there');
+  // A heading changed some other way: the card is kept and shown, and can be moved to the new name.
+  await D.menu(); await dk.click(`${scope} [data-act=find]`); await dk.waitForSelector('[data-testid=find-q]');
+  await dk.fill('[data-testid=find-q]', 'OFFICE');
+  await dk.fill('[data-testid=find-to]', 'STUDY');
+  await dk.click('[data-act=replace-all]');
+  await D.close();
+  await desk('desk-places');
+  eq(await dk.$$eval('[data-testid=place-orphans] .entry b', (els) => els.map((e) => e.textContent)), ['OFFICE'], 'a card whose place is in no heading any more is kept and listed, not lost');
+  await dk.screenshot({ path: `${DIR}/72-places.png` });
+  await dk.click('[data-testid=place-orphans] .entry');
+  await dk.waitForSelector('[data-testid=place-orphan]');
+  await dk.selectOption('[data-testid=place-move-to]', 'STUDY');
+  await dk.click('[data-act=place-move]');
+  await dk.waitForSelector('[data-testid=place-scenes]');
+  eq(await dk.inputValue('[data-testid=place-address]'), '4 Quay Road', 'and moves to the place’s new name');
+  await dk.click('[data-act=place-back]');
+  ok(!(await dk.$('[data-testid=place-orphans]')), 'leaving no card behind');
+  const placesTxt = (await dGet('[data-act=places-text]')).bytes.toString('utf8');
+  ok(placesTxt.includes('GALLEY') && placesTxt.includes('12 Mill Lane') && placesTxt.includes('Low ceiling.') && placesTxt.includes('STUDY') && placesTxt.includes('4 Quay Road'), 'the locations report has each place’s card and scenes');
+  ok((await pdfText((await dGet('[data-act=places-pdf]')).bytes)).join(' ').includes('12 Mill Lane'), 'and saves as a PDF');
+  // The call sheet picks the address up.
+  await desk('desk-days');
+  ok((await dGet('[data-day="1"] [data-act=call-text]')).bytes.toString('utf8').includes('12 Mill Lane'), 'a call sheet gives the address from the location card');
+  await D.close();
+
+  // ----- header, footer and CONTINUED -----
+  const pageCount = async () => { await dk.click('[data-act=pages]'); await dk.waitForSelector('[data-testid=page-view] .sheet-page'); return (await dk.$$('[data-testid=page-view] .sheet-page')).length; };
+  const kBefore = await pageCount();
+  const rowsBefore = await dk.$$eval('.sheet-page .r:not(.margin-line)', (els) => els.map((e) => e.textContent));
+  ok(kBefore >= 2 && !(await dk.$('[data-margin]')), 'nothing is in the margins until it is turned on');
+  await D.menu(); await dk.click(`${scope} .row:has-text("Export")`); await dk.waitForSelector('[data-act=export-pdf]');
+  const plainPdf = await dGet('[data-act=export-pdf]');
+  await desk('desk-print');
+  await dk.click('[data-testid=sheet] .row[role=switch]:has-text("CONTINUED")');
+  await dk.click('[data-field=print-header-title]');
+  await dk.fill('[data-testid=print-footer]', 'Draft of {date} · page {page}');
+  await dk.click('[data-testid=print-header]');
+  ok((await dText('[data-testid=print-header-sample]')).includes('Kettle'), 'the sheet shows how the header will read');
+  await dk.screenshot({ path: `${DIR}/73-print.png` });
+  eq(await tooSmall(), [], 'nor the margins sheet');
+  await D.close();
+  eq(await pageCount(), kBefore, 'the page count is the same with a header, a footer and CONTINUED on');
+  eq(await dk.$$eval('.sheet-page .r:not(.margin-line)', (els) => els.map((e) => e.textContent)), rowsBefore, 'and every line is where it was');
+  const marg = await dk.$$eval('.sheet-page', (pgs) => pgs.map((p) => Object.fromEntries([...p.querySelectorAll('[data-margin]')].map((e) => [e.dataset.margin, e.textContent]))));
+  ok(marg[0].header === 'Kettle' && /^Draft of .+ · page 1$/.test(marg[0].footer) && marg[0].bottom === '(CONTINUED)' && !marg[0].top && marg[1].top === 'CONTINUED:' && /page 2$/.test(marg[1].footer), 'the page view shows them in the margins: (CONTINUED) where the first scene runs over, CONTINUED: at the top of the next page');
+  ok(await dk.$$eval('.sheet-page', (pgs) => pgs.every((p) => { const b = p.getBoundingClientRect(); return [...p.querySelectorAll('[data-margin]')].every((e) => { const r = e.getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom + 1 && r.right <= b.right + 1; }); })), 'and they stay inside the page');
+  await dk.screenshot({ path: `${DIR}/74-margins.png` });
+  await D.menu(); await dk.click(`${scope} .row:has-text("Export")`); await dk.waitForSelector('[data-act=export-pdf]');
+  const margPdf = await dGet('[data-act=export-pdf]');
+  const margPages = await pdfText(margPdf.bytes), plainPages = await pdfText(plainPdf.bytes);
+  ok(margPages.length === plainPages.length && !plainPages.join(' ').includes('CONTINUED') && margPages.join(' ').includes('(CONTINUED)') && margPages.join(' ').includes('CONTINUED:') && /Draft of .+ · page 2/.test(margPages.join(' ')), 'the PDF prints them too, on the same number of pages');
+  writeFileSync(join(DIR, 'margins.pdf'), margPdf.bytes);
+  await dk.click('[data-act=write]');
+
+  // ----- research on a scene -----
+  await desk('desk-research');
+  await dk.click('[data-testid=research-scenes] .entry:has-text("EXT. HARBOUR - NIGHT")');
+  await dk.fill('[data-testid=link-url]', 'example.org/tea');
+  await dk.fill('[data-testid=link-title]', 'How tea is made');
+  await dk.click('[data-act=link-add]');
+  await dk.waitForSelector('[data-testid=link-list] [data-act=link-open]');
+  ok((await dText('[data-testid=link-list]')).includes('How tea is made') && (await dText('[data-testid=link-list]')).includes('https://example.org/tea'), 'a link is kept with the scene, with https put in front');
+  const [pop] = await Promise.all([ctx7.waitForEvent('page'), dk.click('[data-act=link-open]')]);
+  await pop.waitForURL('https://example.org/tea');
+  ok(true, 'tapping the link opens it in the browser');
+  await pop.close();
+  const bigPng = join(tmpdir(), `sw-pic-${Date.now()}.png`);
+  writeFileSync(bigPng, Buffer.from((await dk.evaluate(() => { const c = document.createElement('canvas'); c.width = 2000; c.height = 1000; const g = c.getContext('2d'); g.fillStyle = '#2b6'; g.fillRect(0, 0, 2000, 1000); g.fillStyle = '#fff'; g.font = '200px sans-serif'; g.fillText('HARBOUR', 400, 560); return c.toDataURL('image/png'); })).split(',')[1], 'base64'));
+  await dk.setInputFiles('[data-testid=pic-file]', bigPng);
+  await dk.waitForSelector('[data-testid=pic-list] img');
+  const picIs = await dk.$eval('[data-testid=pic-list] img', (i) => i.decode().then(() => ({ w: i.naturalWidth, h: i.naturalHeight, jpeg: i.src.startsWith('data:image/jpeg') })));
+  eq(picIs, { w: 1280, h: 640, jpeg: true }, 'a picture is made smaller (1280 on its longest side) and kept as a JPEG');
+  ok((await dText('[data-testid=pic-note]')).includes('do not travel with Sync'), 'the sheet says plainly that pictures stay on this device and in backups');
+  await dk.$eval('[data-testid=pic-list]', (e) => e.scrollIntoView({ block: 'center' }));
+  await dk.waitForTimeout(200);
+  await dk.screenshot({ path: `${DIR}/75-research.png` });
+  eq(await tooSmall(), [], 'nor the research sheet');
+  await dk.click('[data-act=research-card]');
+  await dk.waitForSelector('[data-act=scene-research]');
+  ok((await dText('[data-act=scene-research]')).includes('2'), 'the scene card has a Research button that counts what is kept');
+  await D.close();
+  await D.saved();
+  await dk.waitForTimeout(500);
+  await dk.reload();
+  await dk.waitForSelector('[data-testid=script] > .b');
+  await desk('desk-research');
+  ok((await dText('[data-testid=research-scenes] .entry:has-text("EXT. HARBOUR - NIGHT")')).includes('1 link · 1 picture'), 'links and pictures are still with the scene after a restart');
+  await dk.click('[data-testid=research-scenes] .entry:has-text("EXT. HARBOUR - NIGHT")');
+  await dk.waitForSelector('[data-testid=pic-list] img');
+  await dk.click('[data-act=pic-drop]');
+  await dk.waitForSelector('[data-testid=pic-list] img', { state: 'detached' });
+  await dk.click('[data-act=link-drop]');
+  await dk.waitForSelector('[data-act=link-open]', { state: 'detached' });
+  ok(true, 'a picture and a link can be removed');
+  await D.close();
+  // Research never prints.
+  await D.menu(); await dk.click(`${scope} .row:has-text("Export")`); await dk.waitForSelector('[data-act=export-sides]');
+  ok(!!(await dk.$('[data-act=export-print]')) && !!(await dk.$('[data-act=export-readers]')), 'Export also leads to sides, the reader’s copy and the margins');
+  await D.close();
+
+  // ----- a format without INT. and EXT.: what makes no sense is not offered, and says why -----
+  await D.menu(); await dk.click(`${scope} [data-act=new]`);
+  await dk.fill('[data-testid=new-title]', 'Desk Comic');
+  await dk.selectOption('[data-testid=new-format]', 'comic');
+  await dk.click('[data-testid=sheet] button[type=submit]');
+  await dk.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Desk Comic');
+  await desk();
+  eq(await dk.$$eval('[data-testid=sheet] .row[data-act]', (els) => els.map((e) => e.dataset.act)), ['desk-pitch', 'desk-readers', 'desk-breakdown', 'desk-research', 'desk-print'], 'a graphic novel is offered only the tools that fit it');
+  ok((await dText('[data-testid=desk-format-note]')).includes('graphic novel'), 'and is told why the others are not there');
+  await dk.screenshot({ path: `${DIR}/76-desk-comic.png` });
+  await dk.click('[data-act=desk-print]');
+  ok(!!(await dk.$('[data-testid=print-format-note]')) && !(await dk.$('[data-testid=sheet] .row[role=switch]')), 'CONTINUED is not offered for it; a header and a footer are');
+  await D.close();
+  await ctx7.close();
+
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
 };

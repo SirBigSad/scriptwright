@@ -2,7 +2,7 @@
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
 import { tidyFormat } from './formats';
-import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark } from './ast';
+import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark, Pitch, PlaceCard, PrintSet, Schedule, Strip } from './ast';
 
 type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -110,6 +110,14 @@ export function tidyScript(raw: unknown): Script {
         const items = m.items.filter(isObj).filter((x) => str(x.name).trim() && str(x.cat)).map((x) => ({ id: str(x.id) || uid(), cat: str(x.cat), name: str(x.name).trim() }));
         if (items.length) sm.items = items;
       }
+      if (Array.isArray(m.links)) {
+        const links = m.links.filter(isObj).filter((x) => str(x.url).trim()).map((x) => ({ id: str(x.id) || uid(), url: str(x.url).trim(), title: str(x.title) }));
+        if (links.length) sm.links = links;
+      }
+      if (Array.isArray(m.pics)) {
+        const pics = m.pics.filter(isObj).filter((x) => str(x.id)).map((x) => ({ id: str(x.id), name: str(x.name) }));
+        if (pics.length) sm.pics = pics;
+      }
       scenes[id] = sm;
     }
   }
@@ -175,6 +183,39 @@ export function tidyScript(raw: unknown): Script {
   };
   const format = tidyFormat(p.format);
   if (format) s.format = format;
+  // The stripboard: a scene once, only while it is in the script; a day break once.
+  if (isObj(p.schedule) && Array.isArray(p.schedule.strips)) {
+    const sc = p.schedule, had = new Set<string>(), strips: Strip[] = [];
+    for (const x of (sc.strips as unknown[]).filter(isObj)) {
+      const id = str(x.id);
+      if (!id || had.has(id) || (x.day !== true && !ids.has(id))) continue;
+      had.add(id);
+      strips.push(x.day === true ? { id, day: true } : { id });
+    }
+    const days: Schedule['days'] = {};
+    if (isObj(sc.days)) for (const [id, d] of Object.entries(sc.days)) if (isObj(d) && strips.some((x) => x.day && x.id === id)) days[id] = { date: str(d.date), call: str(d.call), note: str(d.note) };
+    if (strips.length) s.schedule = { strips, days, rev: typeof sc.rev === 'number' ? sc.rev : 1, updatedAt: str(sc.updatedAt) || t };
+  }
+  if (isObj(p.places)) {
+    const places: Record<string, PlaceCard> = {};
+    for (const [name, c] of Object.entries(p.places)) {
+      if (!isObj(c) || !name.trim()) continue;
+      places[name.trim().toUpperCase()] = { address: str(c.address), contact: str(c.contact), access: str(c.access), hours: str(c.hours), notes: str(c.notes), rev: typeof c.rev === 'number' ? c.rev : 1, updatedAt: str(c.updatedAt) || t };
+    }
+    if (Object.keys(places).length) s.places = places;
+  }
+  if (isObj(p.print)) {
+    const pr: PrintSet = {};
+    if (p.print.contd === true) pr.contd = true;
+    if (str(p.print.header).trim()) pr.header = str(p.print.header);
+    if (str(p.print.footer).trim()) pr.footer = str(p.print.footer);
+    if (Object.keys(pr).length) s.print = pr;
+  }
+  if (isObj(p.pitch)) {
+    const q = p.pitch;
+    const pitch: Pitch = { logline: str(q.logline), genre: str(q.genre), tone: str(q.tone), synopsis: str(q.synopsis), treatment: str(q.treatment), rev: typeof q.rev === 'number' ? q.rev : 1, updatedAt: str(q.updatedAt) || t };
+    if (pitch.logline || pitch.genre || pitch.tone || pitch.synopsis || pitch.treatment) s.pitch = pitch;
+  }
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
   if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? x : null));

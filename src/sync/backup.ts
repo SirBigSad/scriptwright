@@ -3,6 +3,8 @@
 import { tidyScript } from '../model/tidy';
 import type { ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
+import { tidyPicture } from '../features/research';
+import type { Picture } from '../features/research';
 import { fromLegacy } from './legacy';
 import { emptyLibrary } from './merge';
 import type { Library } from './merge';
@@ -40,8 +42,9 @@ export function tidyLibrary(raw: unknown): Library {
 }
 
 /** The text of a backup file. With a password it is locked: unreadable without it, and there is no way to reset it. */
-export async function makeBackup(library: Library, device: string, at: string, password?: string): Promise<string> {
-  const plain = JSON.stringify({ app: 'scriptwright', kind: 'backup', v: 2, at, device, library });
+export async function makeBackup(library: Library, device: string, at: string, password?: string, pictures: readonly Picture[] = []): Promise<string> {
+  // Research pictures ride beside the library: they are not merged, only added where they are missing.
+  const plain = JSON.stringify({ app: 'scriptwright', kind: 'backup', v: 2, at, device, library, ...(pictures.length ? { pictures } : {}) });
   if (!password) return plain;
   const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await key(password, salt, ITER), new TextEncoder().encode(plain));
@@ -66,7 +69,7 @@ export type BackupError = 'locked' | 'wrong' | 'bad';
  * Reads a backup. Throws Error('locked') when it needs a password and none was given,
  * Error('wrong') for a wrong password (or a damaged locked file), Error('bad') for anything else.
  */
-export async function readBackup(text: string, password?: string): Promise<{ library: Library; device: string; old: boolean }> {
+export async function readBackup(text: string, password?: string): Promise<{ library: Library; device: string; old: boolean; pictures: Picture[] }> {
   let j: unknown;
   try { j = JSON.parse(text); } catch { throw new Error('bad'); }
   if (!isObj(j)) throw new Error('bad');
@@ -80,7 +83,7 @@ export async function readBackup(text: string, password?: string): Promise<{ lib
     } catch { throw new Error('wrong'); }
     return readBackup(plain);
   }
-  if (j.app === 'scriptwright' && j.kind === 'backup') return { library: tidyLibrary(j.library), device: typeof j.device === 'string' && j.device ? j.device : 'Backup file', old: false };
-  if (j.scriptwright === 1 && Array.isArray(j.projects)) return { library: fromLegacy(j.projects, Array.isArray(j.shows) ? j.shows : []), device: 'Old backup', old: true };
+  if (j.app === 'scriptwright' && j.kind === 'backup') return { library: tidyLibrary(j.library), device: typeof j.device === 'string' && j.device ? j.device : 'Backup file', old: false, pictures: (Array.isArray(j.pictures) ? j.pictures : []).map(tidyPicture).filter((p): p is Picture => !!p) };
+  if (j.scriptwright === 1 && Array.isArray(j.projects)) return { library: fromLegacy(j.projects, Array.isArray(j.shows) ? j.shows : []), device: 'Old backup', old: true, pictures: [] };
   throw new Error('bad');
 }
