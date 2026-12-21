@@ -5,6 +5,7 @@ import { PDFDocument, rgb } from 'pdf-lib';
 import type { Paper } from '../model/ast';
 import { PAPER } from '../pagination/paginate';
 import type { PrintCard } from '../features/reports';
+import type { PitchPage } from '../features/pitch';
 import { hex, safe, wrapText } from './pdf';
 import type { PdfFonts } from './pdf';
 
@@ -75,4 +76,35 @@ export async function cardsPdf(title: string, cards: readonly PrintCard[], fonts
   }
   if (!doc.getPageCount()) doc.addPage([W, H]);
   return doc.save({ useObjectStreams: false });
+}
+
+/**
+ * The pitch on paper: the title and who wrote it in the middle, then each part under its name.
+ * Set in 12 pt; if that runs over one page it is set in 10 pt, and only then does it run on.
+ */
+export async function pitchPdf(page: PitchPage, fonts: PdfFonts, paper: Paper): Promise<{ bytes: Uint8Array; pages: number }> {
+  const { doc, regular, bold } = await open(page.title, fonts);
+  const W = PAPER[paper].w * IN, H = PAPER[paper].h * IN;
+  type Line = { text: string; bold?: boolean; center?: boolean };
+  const lay = (size: number) => {
+    const ch = size * 0.6, lead = size + 2, width = Math.floor((W - 2 * IN) / ch), perPage = Math.floor((H - 2 * IN) / lead);
+    const lines: Line[] = [{ text: page.title.toUpperCase(), bold: true, center: true }];
+    if (page.by.length) lines.push({ text: '' }, ...page.by.map((text) => ({ text, center: true })));
+    for (const p of page.parts) {
+      lines.push({ text: '' }, { text: '' }, { text: p.label.toUpperCase(), bold: true });
+      for (const para of p.text.split(/\n\s*\n/)) lines.push({ text: '' }, ...wrapText(para.replace(/\s*\n\s*/g, ' ').trim(), width).map((text) => ({ text })));
+    }
+    return { size, ch, lead, perPage, lines };
+  };
+  let L = lay(12);
+  if (L.lines.length > L.perPage) L = lay(10);
+  for (let p = 0; p * L.perPage < L.lines.length; p++) {
+    const pg = doc.addPage([W, H]);
+    L.lines.slice(p * L.perPage, (p + 1) * L.perPage).forEach((l, k) => {
+      const font = l.bold ? bold : regular;
+      const t = safe(font, l.text);
+      if (t.trim()) pg.drawText(t, { x: l.center ? (W - t.length * L.ch) / 2 : IN, y: H - IN - (k + 1) * L.lead + 3, size: L.size, font, color: INK });
+    });
+  }
+  return { bytes: await doc.save({ useObjectStreams: false }), pages: doc.getPageCount() };
 }

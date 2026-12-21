@@ -2,6 +2,7 @@
 // merging a take, revisions and locks.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Block, SceneMeta } from '../model/ast';
+import { profileOf } from '../model/formats';
 import { changeCount, sceneDiff, wordDiff } from '../features/diff';
 import { revisionCounts, scenesLocked } from '../features/production';
 import {
@@ -100,6 +101,7 @@ function SceneCard({ id }: { id: string }) {
         <button className="btn" onClick={() => openSheet('takes', id)} data-act="scene-takes">Takes{m?.takes?.length ? ` (${m.takes.length})` : ''}</button>
         <button className="btn" onClick={() => openSheet('shots', id)} data-act="scene-shots">Shots{m?.shots?.length ? ` (${m.shots.length})` : ''}</button>
         <button className="btn" onClick={() => openSheet('breakdown', id)} data-act="scene-breakdown">Needs{m?.items?.length ? ` (${m.items.length})` : ''}</button>
+        <button className="btn" onClick={() => openSheet('research', id)} data-act="scene-research">Research{(m?.links?.length ?? 0) + (m?.pics?.length ?? 0) ? ` (${(m?.links?.length ?? 0) + (m?.pics?.length ?? 0)})` : ''}</button>
         <button className="btn" disabled={k <= 0} onClick={() => nudgeScene(id, -1)}>Move earlier</button>
         <button className="btn" disabled={k < 0 || k >= scenes.length - 1} onClick={() => nudgeScene(id, 1)}>Move later</button>
       </div>
@@ -261,7 +263,7 @@ function Production() {
     <Sheet title="Revisions and locks">
       <p className="hint">For a script that is already out with other people. Lock it so numbers stay put, then mark what changes with a colour.</p>
       <div className="lbl">Locks</div>
-      <Toggle label="Lock scene numbers" hint="Every scene keeps its number. A new scene gets a letter, like 12A." on={scenesLocked(blocks)} set={setScenesLocked} />
+      {profileOf(script.format).sceneNumbers && <Toggle label="Lock scene numbers" hint="Every scene keeps its number. A new scene gets a letter, like 12A." on={scenesLocked(blocks)} set={setScenesLocked} />}
       <Toggle label="Lock pages" hint="Every page keeps its number. New writing runs onto A-pages, like 12A." on={!!script.lockedPages} set={setPagesLocked} />
       <div className="lbl">Revision colour</div>
       <p className="hint" data-testid="rev-state">{active ? `${active.name} revision is running. Every line you change gets a * in the margin.` : 'No revision is running. Changes are not marked.'}</p>

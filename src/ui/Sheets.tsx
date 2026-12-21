@@ -1,26 +1,50 @@
 // The sheets that slide up from the bottom: Look, Export, Title page, New script, Help.
 // The planning and production sheets are in src/planning/PlanSheets.tsx.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TitlePage } from '../model/ast';
 import { ToolSheets } from '../features/ToolSheets';
 import { PlanSheets } from '../planning/PlanSheets';
 import { revisionCounts } from '../features/production';
-import { closeSheet, openSheet, createScript, exportPdf, exportScript, setPaper, setSettings, setTitlePage } from './actions';
+import { FORMAT_IDS, PROFILES, profileOf } from '../model/formats';
+import type { FormatId } from '../model/formats';
+import { TEXT_SIZES, closeSheet, openSheet, createScript, exportPdf, exportScript, setFormat, setPaper, setSettings, setTitlePage } from './actions';
 import { IconClose } from './icons';
 import { useApp } from './state';
 import { exportPlan } from './more';
 import { SyncSheets } from './SyncSheets';
 import { MoreSheets } from '../features/MoreSheets';
 import { StudioSheets } from '../features/StudioSheets';
+import { DeskSheets } from '../features/DeskSheets';
+import { exportReadersCopy } from './desk';
 import { exportRich } from './studio';
+import { KitSheets } from '../features/KitSheets';
+import { exportDocx } from './kit';
 import type { Theme } from './state';
 
+/**
+ * A sheet is a dialog: when it opens, the keyboard's place moves into it (unless a field inside
+ * asked for it already), Escape closes it, and afterwards the place goes back to the button that
+ * opened it. The phone's Back button closes it too (onBack in actions.ts).
+ */
 export function Sheet({ title, children }: { title: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const el = box.current;
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeSheet(); } };
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('keydown', key);
+      // Back to where it was, but never into the page itself: on a phone that would raise the keyboard.
+      if (before && before.isConnected && before !== document.body && !before.isContentEditable && !before.closest('[contenteditable="true"]')) before.focus({ preventScroll: true });
+    };
+  }, []);
   return (
     <>
       <div className="scrim" onClick={closeSheet} />
-      <div className="sheet" role="dialog" aria-label={title} data-testid="sheet">
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box} data-testid="sheet">
         <header><h2>{title}</h2><button className="icon-btn" aria-label="Close" onClick={closeSheet}><IconClose /></button></header>
         <div className="content">{children}</div>
       </div>
@@ -40,11 +64,13 @@ const THEMES: { id: Theme; name: string; bg: string; ink: string }[] = [
   { id: 'linen', name: 'Soft Linen', bg: '#FAF7F0', ink: '#1E1B18' },
   { id: 'sepia', name: 'Warm Sepia', bg: '#F4ECD8', ink: '#2C2218' },
   { id: 'black', name: 'True Black Ink', bg: '#000000', ink: '#E4DFD7' },
+  { id: 'contrast', name: 'High contrast', bg: '#FFFFFF', ink: '#000000' },
 ];
 
 function Look() {
   const s = useApp((st) => st.settings);
   const paper = useApp((st) => st.script?.paper ?? 'letter');
+  const P = profileOf(useApp((st) => st.script?.format));
   return (
     <Sheet title="Look">
       <div className="lbl">Paper</div>
@@ -54,6 +80,12 @@ function Look() {
             onClick={() => setSettings({ theme: t.id })} data-theme={t.id}>{t.name}</button>
         ))}
       </div>
+      <p className="hint">High contrast is black on white with stronger lines and no faded text.</p>
+      <div className="lbl">Text size</div>
+      <div className="seg" role="group" aria-label="Text size" data-testid="text-size">
+        {TEXT_SIZES.map((n) => <button key={n} className={s.textSize === n ? 'on' : ''} aria-pressed={s.textSize === n} onClick={() => setSettings({ textSize: n })} data-size={n}>{n === 100 ? 'Normal' : `${n}%`}</button>)}
+      </div>
+      <p className="hint">Makes the words of the app and of the page you write in larger. The page view and the PDF stay as they print: 12 point Courier. On this device only.</p>
       <div className="lbl">Writing</div>
       <Toggle label="Focus fade" hint="Everything but the line you are writing steps back." on={s.focusFade} set={(v) => setSettings({ focusFade: v })} />
       <Toggle label="Typewriter" hint="The line you are writing stays at one height." on={s.typewriter} set={(v) => setSettings({ typewriter: v })} />
@@ -62,6 +94,11 @@ function Look() {
         <button className={paper === 'letter' ? 'on' : ''} onClick={() => setPaper('letter')}>US Letter</button>
         <button className={paper === 'a4' ? 'on' : ''} onClick={() => setPaper('a4')}>A4</button>
       </div>
+      <div className="lbl">Format of this script</div>
+      <label className="field"><span>What kind of script it is</span>
+        <select value={P.id} onChange={(e) => setFormat(e.target.value as FormatId)} data-testid="look-format">{FORMAT_IDS.map((id) => <option key={id} value={id}>{PROFILES[id].name}</option>)}</select>
+      </label>
+      <p className="hint" data-testid="look-format-about">{P.about} Changing the format keeps every line: only what the lines are called and how the page is set out changes.</p>
     </Sheet>
   );
 }
@@ -71,6 +108,7 @@ function Files() {
   const marked = revisionCounts(blocks).size > 0;
   const hasInk = useApp((s) => (s.script?.pins.length ?? 0) > 0);
   const hasShots = useApp((s) => Object.values(s.script?.scenes ?? {}).some((m) => m.shots?.length));
+  const P = profileOf(useApp((s) => s.script?.format));
   const [ink, setInk] = useState(true);
   const [shots, setShots] = useState(false);
   const [titlePage, setTitle] = useState(true);
@@ -84,7 +122,7 @@ function Files() {
     <Sheet title="Export">
       <div className="lbl">PDF</div>
       <Toggle label="Title page" hint="First page, from the Title page sheet." on={titlePage} set={setTitle} />
-      <Toggle label="Scene numbers" hint="In both margins, beside each heading." on={sceneNumbers} set={setNumbers} />
+      {P.sceneNumbers && <Toggle label="Scene numbers" hint="In both margins, beside each heading." on={sceneNumbers} set={setNumbers} />}
       {marked && <Toggle label="Revised pages only" hint="Just the pages that carry a revision mark." on={revisedOnly} set={setRevised} />}
       {hasInk && <Toggle label="Margin ink" hint="Your hand-drawn notes, beside their lines." on={ink} set={setInk} />}
       {hasShots && <Toggle label="Shot lists" hint="On pages of their own, after the script." on={shots} set={setShots} />}
@@ -96,6 +134,10 @@ function Files() {
         </div>
       )}
       <div className="btns"><button className="btn primary" disabled={busy} onClick={go} data-act="export-pdf">{busy ? 'Making the PDF…' : 'Save as PDF'}</button></div>
+      <div className="btns">
+        {P.id !== 'comic' && <button className="btn" onClick={() => openSheet('sides')} data-act="export-sides">Sides</button>}
+        <button className="btn" onClick={() => openSheet('print')} data-act="export-print">Header, footer, CONTINUED</button>
+      </div>
       <div className="lbl">The plan, to print</div>
       <div className="btns">
         <button className="btn" onClick={() => void exportPlan('cards')} data-act="plan-cards">Scene cards</button>
@@ -103,17 +145,24 @@ function Files() {
         <button className="btn" onClick={() => void exportPlan('outline')} data-act="plan-outline">Outline</button>
       </div>
       <div className="lbl">Other formats</div>
+      {P.fileNote && <p className="hint" data-testid="export-format-note">The files below have no {P.name.toLowerCase()} layout of their own. Final Draft and Fountain know only screenplays: there this script opens with {P.fileNote}. Every word is in the file. The Word file, the word-processor file and the web page are set out as a {P.name.toLowerCase()}.</p>}
       <button className="row" onClick={() => void exportScript('fdx')} data-act="export-fdx">
         <span className="grow"><b>Final Draft (.fdx)</b><small>Opens in Final Draft and most screenwriting apps.</small></span>
       </button>
       <button className="row" onClick={() => void exportScript('fountain')} data-act="export-fountain">
         <span className="grow"><b>Fountain (.fountain)</b><small>Plain text that any editor can read.</small></span>
       </button>
+      <button className="row" onClick={() => void exportDocx()} data-act="export-docx">
+        <span className="grow"><b>Word (.docx)</b><small>A Word file, with each kind of line as a named style. Scriptwright can open it again.</small></span>
+      </button>
       <button className="row" onClick={() => void exportRich('rtf')} data-act="export-rtf">
-        <span className="grow"><b>Word-processor file (.rtf)</b><small>Opens in Word, Google Docs, Pages and LibreOffice.</small></span>
+        <span className="grow"><b>Word-processor file (.rtf)</b><small>For older word processors. Opens in Word, Google Docs, Pages and LibreOffice.</small></span>
       </button>
       <button className="row" onClick={() => void exportRich('html')} data-act="export-html">
         <span className="grow"><b>Web page (.html)</b><small>Opens in any browser, on any phone.</small></span>
+      </button>
+      <button className="row" onClick={() => void exportReadersCopy()} data-act="export-readers">
+        <span className="grow"><b>Reader’s copy (.html)</b><small>A web page where a reader taps a line and writes notes for you.</small></span>
       </button>
     </Sheet>
   );
@@ -142,22 +191,23 @@ function Title() {
   );
 }
 
-/** What a new script can start with: the acts its kind of script is usually written in. */
-const STARTERS: { id: string; name: string; acts: string[] }[] = [
-  { id: 'blank', name: 'A blank page', acts: [] },
-  { id: 'film', name: 'Feature film: three acts', acts: ['Act One', 'Act Two', 'Act Three'] },
-  { id: 'hour', name: 'One-hour TV: teaser and four acts', acts: ['Teaser', 'Act One', 'Act Two', 'Act Three', 'Act Four'] },
-  { id: 'half', name: 'Half-hour TV: cold open, three acts, tag', acts: ['Cold Open', 'Act One', 'Act Two', 'Act Three', 'Tag'] },
-  { id: 'short', name: 'Short film: beginning, middle, end', acts: ['Beginning', 'Middle', 'End'] },
-];
-
+/**
+ * What a new script can start with: its format, and the acts its kind of script is usually written
+ * in. Each format's starters are in its profile (`starters` in src/model/formats.ts).
+ */
 function NewScript() {
   const [title, setTitle] = useState('');
+  const [format, setFormat] = useState<FormatId>('screenplay');
   const [start, setStart] = useState('blank');
+  const STARTERS = PROFILES[format].starters;
   return (
     <Sheet title="New script">
-      <form onSubmit={(e) => { e.preventDefault(); void createScript(title, STARTERS.find((s) => s.id === start)?.acts); }}>
+      <form onSubmit={(e) => { e.preventDefault(); void createScript(title, STARTERS.find((s) => s.id === start)?.acts, format); }}>
         <label className="field"><span>Title</span><input autoFocus value={title} placeholder="Untitled" onChange={(e) => setTitle(e.target.value)} data-testid="new-title" /></label>
+        <label className="field"><span>Format</span>
+          <select value={format} onChange={(e) => { setFormat(e.target.value as FormatId); setStart('blank'); }} data-testid="new-format">{FORMAT_IDS.map((id) => <option key={id} value={id}>{PROFILES[id].name}</option>)}</select>
+        </label>
+        <p className="hint" data-testid="new-format-about">{PROFILES[format].about}</p>
         <label className="field"><span>Start with</span>
           <select value={start} onChange={(e) => setStart(e.target.value)} data-testid="new-start">{STARTERS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </label>
@@ -176,22 +226,24 @@ function Help() {
           <tr><td><kbd>Enter</kbd></td><td>The next element: a heading leads to action, a name to what they say. On an empty line it steps back to action.</td></tr>
           <tr><td><kbd>Tab</kbd></td><td>Action becomes a character name. In a speech it adds a parenthetical. <kbd>Shift+Tab</kbd> goes the other way.</td></tr>
           <tr><td>Type <kbd>INT.</kbd> or <kbd>EXT.</kbd></td><td>The line becomes a scene heading. Places and times of day you used before are offered above the pill.</td></tr>
-          <tr><td>Dual dialogue</td><td>Put the caret in a speech and tap the two-column button. It pairs with the speech before it, side by side.</td></tr>
+          <tr><td>Formats</td><td>A script can be a screenplay, a stage play, a multi-camera sitcom, a radio show or a graphic novel. Pick one in New script, or change it later in Look: every line is kept, only what the lines are called and how the page is set out changes. Stage play: acts and scenes centred, names centred, speeches the full width, stage directions set in, in brackets and slanted. Sitcom: speeches double-spaced, action in capitals, headings underlined, every act and scene on a new page. Radio show: the name at the left with the speech beside it, every speech and sound numbered down each page, sound and music on underlined lines. Graphic novel: PAGE and PANEL headings are counted for you and count again when you move things; a description, then numbered balloons, with CAPTION and SFX offered as names. The pill, the page view, the PDF, the word-processor file, the web page, the checker and the reports all follow the format. Scenes in a stage play or radio show are numbered for you too; type the word yourself (“SCENE 2, later”) and the line is left as you typed it.</td></tr>
+          <tr><td>Dual dialogue</td><td>Put the caret in a speech and tap the two-column button. It pairs with the speech before it, side by side. Screenplays only: in the other formats the button is not there, and a pair made earlier prints one speech after the other.</td></tr>
           <tr><td>Page view</td><td>The page button at the top shows the script as it prints, with page breaks, (MORE) and (CONT'D). Tap a line to write there.</td></tr>
           <tr><td>Cards, beats, outline, map</td><td>The cards button at the top shows the script as index cards. Drag a card by its dots to move the scene; tap it for its colour, what happens, and its beat. Beats are the big moments; start from a story template or write your own. The map shows how long each scene is and where the beats fall.</td></tr>
           <tr><td>Takes</td><td>The Takes button on the pill keeps another wording of a line, or the whole scene as it is now, beside the script. Later you can compare, switch, or merge place by place. Whatever you leave is kept.</td></tr>
           <tr><td>Revisions and locks</td><td>In the menu. Lock scene numbers and pages once the script is out, so new work becomes 12A, and the next one after it 12B. Start a revision colour and every changed line gets a <kbd>*</kbd> in the margin, on screen, in the PDF and in Final Draft files.</td></tr>
-          <tr><td>PDF</td><td>Export makes a PDF in Courier Prime with a title page, scene numbers, an optional watermark, or only the revised pages. Bold, italic and underline print as they are marked. It can add your margin ink beside its lines and the shot lists at the end. The same sheet prints the scene cards, the beats or the outline.</td></tr>
+          <tr><td>PDF</td><td>Export makes a PDF in Courier Prime with a title page, scene numbers, an optional watermark, or only the revised pages. Bold, italic and underline print as they are marked. It can add your margin ink beside its lines and the shot lists at the end. The same sheet prints the scene cards, the beats or the outline. The top bar counts the script’s own pages; the PDF has one more sheet when it starts with a title page, and the message after saving says so.</td></tr>
           <tr><td>Snapshots</td><td>In the menu. Keep a named copy of the whole script before a big change, and go back to it any time; the script as it was is kept first, and undo works. The three saves before the newest are listed there too. Snapshots stay on the device they were made on.</td></tr>
           <tr><td>Find and replace</td><td>In the menu, or <kbd>Ctrl+F</kbd>. Finds words through the whole script, replaces one or all, and renames a character in every cue and every mention.</td></tr>
           <tr><td>Characters</td><td>In the menu. A card for each character: role, age, job, goal, conflict, voice and notes. Pin a card and it stays in the reference drawer under Cast.</td></tr>
           <tr><td>Plotlines</td><td>In the menu. Name the stories that run through the script, then put scenes on them from a scene’s card. They show as tags on the cards and as rows on the map.</td></tr>
           <tr><td>Reports</td><td>In the menu. Who speaks how much, where the scenes are set, and a scene list with pages and lengths, to save as a PDF or as text.</td></tr>
-          <tr><td>Writing goals</td><td>In the menu. Words written today on this device, a daily goal if you want one, and how many days in a row you have met it.</td></tr>
-          <tr><td>S Pen and ink</td><td>The ink button on the pill pins a hand-drawn note to the line you are on; it shows in the margin. Shots can each have a drawn frame, and the scratchpad takes handwriting. Once the pen has touched a drawing, only the pen draws, so your hand can rest. The pen's button rubs out.</td></tr>
+          <tr><td>Writing goals</td><td>In the menu. Words written today on this device, a daily goal if you want one, and how many days in a row you have met it. In the phone app the same numbers can sit on the home screen, and a reminder can ask once a day: see Home-screen widget and Daily reminder below.</td></tr>
+          <tr><td>S Pen and ink</td><td>The ink button on the pill pins a hand-drawn note to the line you are on; it shows in the margin. Shots can each have a drawn frame, and the scratchpad takes handwriting. Once the pen has touched a drawing, only the pen draws, so your hand can rest. Turn the pen round, or hold its side button while you draw, and it rubs out. Air Actions (waving the pen) and writing on a dark screen are not in this app: Samsung keeps them to apps built with its own kit. Holding the button and dragging over the script is left to the phone, which uses it to select text.</td></tr>
+          <tr><td>Handwriting into the script</td><td>This is the phone’s feature, not the app’s: a Galaxy can turn what you write with the S Pen into typed letters in any text box, and the script page is one. Turn it on in the phone’s Settings, Advanced features, S Pen, S Pen to text. Then write with the pen on the line you are in, or tap the handwriting button on the Samsung keyboard and write there. The app takes the letters like typing, so Enter, Tab and the pill work as usual. It has not been tried on a real phone yet; Try this build has a step for it.</td></tr>
           <tr><td>Scratchpad</td><td>In the menu. A place for ideas that are not in any script yet, typed or written by hand. A note can be put into the script when it is ready.</td></tr>
           <tr><td>Table read</td><td>In the menu. The script read aloud, each character in a voice, pitch and speed you can choose. The line being read is marked.</td></tr>
-          <tr><td>Dictate</td><td>In the menu. Say “scene heading”, “action”, “character Maya”, then the words; they become formatted lines. Where the app cannot listen itself, use your keyboard's microphone in the same box.</td></tr>
+          <tr><td>Dictate</td><td>In the menu. Say “scene heading”, “action”, “character Maya”, then the words; they become formatted lines. Where the app cannot listen itself, use your keyboard's microphone in the same box. The Windows app cannot listen by itself; Windows can: press the Windows key and H together and speak, and Windows types what it hears into that box, or straight into the script.</td></tr>
           <tr><td>Timing</td><td>In the menu. An estimate of the running time by scene and act, and a stopwatch to time a read-through scene by scene.</td></tr>
           <tr><td>Continuity</td><td>In the menu. Who first appears where, the story's days, tags like <kbd>#lighter</kbd> written in notes followed from set-up to callback, and things that may not add up.</td></tr>
           <tr><td>Shot list</td><td>On a scene's card: framing, movement, lens and a drawn frame for each shot.</td></tr>
@@ -199,21 +251,42 @@ function Help() {
           <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats, this scene's takes or your pinned character cards open beside the page.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
-          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, PDF and backups. Export writes Final Draft, Fountain, PDF, a word-processor file (.rtf, for Word and Google Docs) and a web page. A Final Draft file keeps everything it came with.</td></tr>
-          <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Bold, italics and side-by-side dialogue do not come through.</td></tr>
+          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, Word (.docx), PDF and backups. Export writes Final Draft, Fountain, PDF, Word (.docx), a word-processor file (.rtf) and a web page. A Final Draft file keeps everything it came with. Final Draft and Fountain files know only screenplays: a script in another format goes out with the same lines under their screenplay names, and comes back as a screenplay until you set its format again in Look.</td></tr>
+          <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Two speeches side by side come back as dual dialogue, and bold and italic words come back marked, when the PDF names its fonts in the usual way. Underlining is drawn as a line in a PDF, not kept with the words, so it does not come back.</td></tr>
+          <tr><td>Word files</td><td>Export, Word (.docx) saves the script as a Word file in Courier, with each kind of line as a named style, dual dialogue side by side, and bold, italic and underline kept. Open a file reads a .docx: one this app wrote comes back line for line; any other Word file is read by its style names, then by how far in each line starts, so look it over afterwards. Notes and one-line summaries are not put in a Word file. A stage play, sitcom, radio show or graphic novel comes back as a screenplay with its counted headings typed in; set the format again in Look. Old .doc files cannot be read: save them as .docx in Word first.</td></tr>
           <tr><td>Compare drafts</td><td>In the menu. Pick a snapshot, an earlier save or a file, and see every line changed, added or removed since, scene by scene. Each one can be put back on its own; that is one step of undo.</td></tr>
-          <tr><td>Check the format</td><td>In the menu. Lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself.</td></tr>
+          <tr><td>Check the format</td><td>In the menu. Lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself. It goes by the script’s format: only a screenplay or a sitcom is asked for INT. or EXT., and a comic is checked for empty pages and panels.</td></tr>
           <tr><td>Breakdown</td><td>In the menu, or Needs on a scene's card. Write down what each scene needs (props, wardrobe, vehicles, extras, effects, sound and more). The speaking cast is read from the script. The whole list saves as text or a PDF.</td></tr>
           <tr><td>Go to, bookmarks, notes</td><td>In the menu. Type a scene number, or “page 30”, to go there. A bookmark keeps a named place on the line you are on. Every note in the script is listed, and each can be filed as Fix, Research, Idea, Question or Cut?</td></tr>
-          <tr><td>Starting a script</td><td>New script can start blank, or with the acts of a feature, a one-hour or half-hour TV episode or a short already laid out as sections.</td></tr>
+          <tr><td>Pitch and production</td><td>In the menu. One place for the pitch page, the reader’s copy, sides, the stripboard, days and call sheets, locations, research, and the header and footer of the printed page.</td></tr>
+          <tr><td>Pitch page</td><td>Logline, genre, what it feels like, synopsis and treatment, kept with the script and never printed in it. It saves as text or as a PDF: the title, logline, genre, tone and synopsis on one page (in smaller type if needed; the app says so if it still runs over), with the treatment after it if you ask.</td></tr>
+          <tr><td>Reader’s copy</td><td>Export, or Pitch and production. Saves the script as one web page that needs no internet. Your reader taps a line, writes a note, and presses Send my notes, which saves or shares a small file. Open that file with Open a file: each note goes in as a note line under its line, with the reader’s name in front. A line that changed is found by its words; a line that is gone has its note put at the end, which says so. If the script is not on this device, nothing is added and the app says so. Undo takes the notes out. Your own notes are not in the reader’s copy.</td></tr>
+          <tr><td>Sides</td><td>Export, or Pitch and production. A PDF of only the scenes you choose, on their own script pages with the true page numbers; everything else on those pages is left off. Pick a character and their scenes are chosen and their names and speeches highlighted. Not for a graphic novel.</td></tr>
+          <tr><td>Stripboard</td><td>Pitch and production. Every scene as a strip, coloured by inside or outside and day or night, with its length in eighths of a page and who speaks. Drag a strip by its dots, or tap it for Move up, Move down and End the day after this. Scenes below the last dark strip are not in a day yet; the sort buttons move only those. New scenes appear at the end, deleted and omitted ones leave. For a screenplay or a sitcom.</td></tr>
+          <tr><td>Days and call sheets</td><td>Pitch and production. The day-out-of-days table shows who works on which shooting day: S starts, W works, H holds (a day between their work days), F finishes, SF both on one day. It goes by who speaks in each day’s scenes. Each day has a date, a call time and a note that you type, and a call sheet with the day’s scenes, cast, what each scene needs from the breakdown, and the address and contact from the location cards. Both save as a PDF or as text.</td></tr>
+          <tr><td>Locations</td><td>Pitch and production. A card for each place named in a scene heading: address, contact, getting in, when it is free, notes, and the scenes set there. Rename this place changes every heading and moves the card. If you retype a heading yourself, the old card is listed under Cards with no scene now, where you can move it to the new name. The report saves as a PDF or as text.</td></tr>
+          <tr><td>Header, footer and CONTINUED</td><td>Export, or Pitch and production. A line above and below each script page, with the title, date, page, draft or revision filled in, and (CONTINUED) and CONTINUED: where a scene runs over a page. They print in the margins, so the page count never changes; they show in the page view and the PDF. All off until you turn them on. CONTINUED is for a screenplay or a sitcom.</td></tr>
+          <tr><td>Research</td><td>On a scene’s card, or Pitch and production. Links and pictures kept with a scene, never printed. A link opens in your browser. A picture is made smaller and kept on this device and in backup files; pictures do not travel with Sync (links and the pictures’ names do), so on your other device the scene says how many pictures are elsewhere.</td></tr>
+          <tr><td>Starting a script</td><td>New script asks for a format, then can start blank or with the acts that kind of script usually has (a feature, a TV hour or half-hour, a short, a play in one to three acts, a sitcom with cold open and tag, a radio episode, a comic issue) already laid out as sections.</td></tr>
           <tr><td>Groups</td><td>A character card has a line for groups, in any words you choose, with commas. Reports, Groups then shows how much of the talk each group gets.</td></tr>
           <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other, or turn on Sync by itself and it runs when the app opens and when you come back to it. If both devices changed different lines of one scene, both changes are kept. If both changed the same line, the newer one goes into the script and the other version of the scene is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
           <tr><td>Backup</td><td>Save a backup makes one file with everything, with a password if you want one. There is no way to reset a forgotten password. Open a backup adds what is in it to what is here. Backups from the old Scriptwright open too.</td></tr>
-          <tr><td>Backup reminder</td><td>If nothing has left this device for two weeks (no backup file and no sync), the app says so once a week, and the menu shows it. It never makes a backup file by itself.</td></tr>
+          <tr><td>Backup reminder</td><td>If nothing has left this device for two weeks (no backup file and no sync), the app says so once a week, and the menu shows it. It makes a backup file by itself only if you turn on Automatic backups in Settings.</td></tr>
+          <tr><td>Settings</td><td>In the menu. The lock, automatic backups, the bin, the writing sprint, the daily reminder (phone app), text shortcuts, the notice about new builds, and Try this build.</td></tr>
+          <tr><td>Home-screen widget</td><td>The phone app only. Hold an empty spot on the home screen, choose Widgets, then Scriptwright. It shows the words written today on this phone, the goal if you set one, and the streak; tapping it opens the app. It is drawn again whenever words are counted and just after midnight, when a new day starts at no words. A streak is shown only while yesterday or today was written. If the phone was asleep at midnight it can take up to half an hour to turn over.</td></tr>
+          <tr><td>Daily reminder</td><td>Settings, in the phone app only. Off until you turn it on. Pick a time, and once a day at about that time the phone shows a notification, but only on a day when nothing has been written on this phone yet. It goes by the day’s count of words, so words typed and then all deleted again leave the count at nothing and the reminder still comes. Tapping it opens the app. Android may bring it a few minutes late to save the battery. The first time, Android asks whether Scriptwright may show notifications; if the answer is no, the switch goes back off and says how to allow them. Nothing is sent anywhere: the phone does this by itself.</td></tr>
+          <tr><td>Automatic backups</td><td>Settings, in the phone app and the Windows app. Off until you turn it on. Then at most once a day, and only when something changed, the app writes one backup file with every script into its own folder (Documents, Scriptwright) and keeps the newest ten. The sheet lists them; tap one to open it, which adds what is in it to what is here. You can give them a password; it is kept in the device’s secure storage and nowhere else. If the device cannot give that password back, no backup is written rather than one anybody could read, and the sheet says so. After the app has been removed and put on again, backup files from before may not be listed, though they are still in the folder: open one with Open a file. The files stay on the device, so they do not help if the device is lost: sync, or copy a backup elsewhere. A browser gives the app no folder, so there the switch is not shown.</td></tr>
+          <tr><td>Bin</td><td>Settings. A deleted script waits in the bin for 30 days, on this device only; put it back or delete it for good. What has waited 30 days is removed when the app next starts. With sync, deleting a script here deletes it on your other devices at the next sync, unless it was changed there since; a script that sync deletes on a device waits in that device’s bin. Put one back and the next sync brings it back everywhere. If the same script is here again already (a sync brought it back), the bin’s copy comes back as a script of its own, so nothing is written over.</td></tr>
+          <tr><td>Lock</td><td>Settings. A PIN of four to eight digits, asked when the app opens and when you come back after five minutes away. In the phone app your fingerprint can stand in for it. The lock keeps other people out of the app; it does not encrypt, so the scripts stay stored on the device as before, and backup files and sync are not covered by it. Only a scrambled form of the PIN is kept, in the device’s secure storage. If the device cannot read the PIN back, the app stays locked and says what to do; it never opens by itself. While a PIN is set, the app is hidden behind a plain cover the moment it goes out of sight, and in the phone app screenshots are off and the list of recent apps shows a blank card. The sheet says what to do about a forgotten PIN on your device before you set one: on Windows, remove the Scriptwright “lock-pin” entry in Credential Manager; on a phone, your fingerprint if you switched it on, otherwise clearing the app’s storage, which also removes the scripts on the phone.</td></tr>
+          <tr><td>Writing sprint</td><td>Settings, or Tools in the menu. Pick a number of minutes and write. A small clock counts down at the top; tap it to see the words so far or to stop. At the end the app says how many words you wrote. Words are counted when the script saves, the same way as your writing goal. The last 30 sprints are listed, on this device only.</td></tr>
+          <tr><td>Text shortcuts</td><td>Settings. A few letters that become a phrase: type them, then a space or a punctuation mark. They only fire when the letters stand alone, never inside a word, and one undo brings the letters back. They can be switched off. Kept on this device only: not in sync, not in a backup.</td></tr>
+          <tr><td>Text size and contrast</td><td>Look. Text size makes the words of the app and of the page you write in up to half again as large; the page view and the PDF stay as they print. High contrast is black on white with stronger lines. Sheets can be closed with <kbd>Esc</kbd> or the phone’s Back button, and every button has a name a screen reader can say.</td></tr>
+          <tr><td>New builds</td><td>Settings, Tell me about new builds. Off unless you turn it on. Then, at most once a day, the app asks GitHub’s public address for the newest Scriptwright release (api.github.com/repos/SirBigSad/scriptwright/releases/latest). Nothing about you or your scripts is sent; like any web request, GitHub sees the internet address it came from. If a newer build is out, a row in the menu opens its page. The app never installs anything itself.</td></tr>
+          <tr><td>Try this build</td><td>Settings. A checklist of things to try on your device, the new ones first. Mark each Works, Wrong or Skip, with a note when it is wrong. Share results saves it as plain text, with the build and the device and nothing from your scripts.</td></tr>
           <tr><td>Problems</td><td>In the menu. If something goes wrong inside the app, it is written down with the names of the last buttons pressed, never with your writing. You can save or share the list as a text file, or clear it.</td></tr>
           <tr><td>Old scripts</td><td>Scripts written with the first Scriptwright on this phone are copied in the first time this one starts. Bring in scripts from the old app, under Sync and backup, does it again by hand. Its plotlines and character cards come with each script, and a series keeps its facts and relationships in the bible. Its snapshots are not carried over.</td></tr>
         </tbody></table>
-        <p>Your scripts are saved on this device as you write. Nothing is sent anywhere unless you set up sync, and then only to your own private repo when you press Sync.</p>
+        <p>Your scripts are saved on this device as you write. Nothing is sent anywhere unless you set up sync, and then only to your own private repo when you press Sync. The one other request the app can make is the look for a new build, and only if you turn that on in Settings.</p>
         <div className="btns"><button className="btn" onClick={() => openSheet('news')} data-act="news">What’s new in this build</button></div>
         <p style={{ fontSize: 12 }}>Scriptwright 2 · build {__BUILD__}</p>
       </div>
@@ -228,5 +301,5 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
-  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /></>;
+  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /><DeskSheets /><KitSheets /></>;
 }

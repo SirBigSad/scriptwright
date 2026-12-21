@@ -4,15 +4,19 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Block, BlockType } from '../model/ast';
 import type { PageLayout } from '../pagination/paginate';
 import type { SceneRow } from '../model/rules';
+import { autoHeads, isPrinted } from '../model/formats';
 import { toSvg } from '../spen/ink';
 import { editor, openSheet } from '../ui/actions';
 import { loadSketches } from '../ui/tools';
 import { useApp } from '../ui/state';
 
-const PLACEHOLDER: Partial<Record<BlockType, string>> = {
-  scene: 'INT. PLACE - DAY', action: 'What we see.', character: 'NAME', paren: '(how)', dialogue: 'What they say.',
-  transition: 'CUT TO:', shot: 'CLOSE ON', note: 'A note to yourself. Never printed.', section: 'Act or sequence', synopsis: 'What happens here.',
-};
+// The hints for the printed kinds of line come from the script's format (model/formats.ts).
+const PLACEHOLDER: Partial<Record<BlockType, string>> = { note: 'A note to yourself. Never printed.', synopsis: 'What happens here.' };
+
+// Everything put into the marks' HTML is escaped: ids and colours come from files and from sync.
+const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+/** A colour as it may stand in a style: a hex colour, or nothing. */
+const safeColor = (c: string | undefined) => (c && /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : 'inherit');
 
 function setAttr(el: Element, name: string, value: string | null): void {
   if (value === null) { if (el.hasAttribute(name)) el.removeAttribute(name); }
@@ -41,7 +45,12 @@ function layoutDual(root: HTMLElement): void {
 }
 
 function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout: PageLayout, scenes: SceneRow[], colors: Map<string, string>, pins: Map<string, string>): void {
-  const numbers = new Map(scenes.map((s) => [s.id, s.n]));
+  const P = layout.profile;
+  const numbers = new Map(P.sceneNumbers ? scenes.map((s) => [s.id, s.n]) : []);
+  // Headings the format counts by itself (PAGE ONE, PANEL 2) are shown before whatever the writer adds.
+  const heads = autoHeads(blocks, P);
+  setAttr(root, 'data-fmt', P.id);
+  root.classList.toggle('nodual', !P.dual);
   const els = root.children;
   const n = Math.min(els.length, blocks.length);
   for (let i = 0; i < n; i++) {
@@ -49,11 +58,14 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     if (el.getAttribute('data-id') !== b.id) continue; // the page is ahead of the model for a moment
     setAttr(el, 'data-n', b.type === 'scene' ? numbers.get(b.id) ?? null : null);
     setAttr(el, 'data-contd', b.type === 'character' && layout.contd.has(b.id) ? '1' : null);
-    setAttr(el, 'data-ph', b.text ? null : PLACEHOLDER[b.type] ?? null);
+    const head = heads.get(b.id);
+    setAttr(el, 'data-pre', head ? (b.text.trim() ? `${head}: ` : head) : null);
+    setAttr(el, 'data-ph', b.text || head ? null : (b.type === 'section' || isPrinted(P, b.type) ? P.el[b.type as 'scene'].hint : PLACEHOLDER[b.type]) || null);
     setAttr(el, 'data-omit', b.omitted ? '1' : null);
     setAttr(el, 'data-takes', b.takes?.length ? String(b.takes.length) : null);
   }
-  layoutDual(root);
+  if (P.dual) layoutDual(root);
+  else for (const el of root.querySelectorAll<HTMLElement>('.b[style]')) el.style.cssText = '';
   // Page breaks: a line above the block that starts a page, or a small tag where a page begins inside one.
   let html = '';
   const at = new Map(blocks.map((b, i) => [b.id, i]));
@@ -65,7 +77,7 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     if (!el || page < 2 || !label || done.has(page)) return;
     done.add(page);
     const y = inside ? el.offsetTop + el.offsetHeight : el.offsetTop - 10;
-    html += `<div class="pgmark${inside ? ' in' : ''}" style="top:${root.offsetTop + y}px"><span>${inside ? '↓ ' : ''}${label}</span></div>`;
+    html += `<div class="pgmark${inside ? ' in' : ''}" style="top:${root.offsetTop + y}px"><span>${inside ? '↓ ' : ''}${esc(label)}</span></div>`;
   };
   for (const pg of layout.pages) {
     const first = pg.rows.find((r) => r.kind !== 'blank');
@@ -76,13 +88,13 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
   for (let i = 0; i < n; i++) {
     const b = blocks[i], el = els[i] as HTMLElement;
     if (!b.revisionSetId || el.getAttribute('data-id') !== b.id) continue;
-    html += `<div class="revmark" style="top:${root.offsetTop + el.offsetTop}px;color:${colors.get(b.revisionSetId) ?? 'inherit'}">*</div>`;
+    html += `<div class="revmark" style="top:${root.offsetTop + el.offsetTop}px;color:${safeColor(colors.get(b.revisionSetId))}">*</div>`;
   }
   // Margin ink: a small picture of the hand-drawn note beside its line. Tap it to open the drawing.
   for (let i = 0; i < n && pins.size; i++) {
     const svg = pins.get(blocks[i].id), el = els[i] as HTMLElement;
     if (svg === undefined || el.getAttribute('data-id') !== blocks[i].id) continue;
-    html += `<button class="pinmark" data-pin="${blocks[i].id}" aria-label="Open the margin note" style="top:${root.offsetTop + el.offsetTop}px">${svg}</button>`;
+    html += `<button class="pinmark" data-pin="${esc(blocks[i].id)}" aria-label="Open the margin note" style="top:${root.offsetTop + el.offsetTop}px">${svg}</button>`;
   }
   if (marks.innerHTML !== html) marks.innerHTML = html;
 }

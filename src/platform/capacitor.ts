@@ -1,6 +1,6 @@
 // Android, through Capacitor.
 import { App } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 import { Share } from '@capacitor/share';
@@ -8,9 +8,30 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 import { SecureStoragePlugin } from 'capacitor-secure-storage-plugin';
 import { picked } from './types';
-import type { PickedFile, Platform, VoiceInfo } from './types';
+import type { Folder, KeptFile, Phone, PickedFile, Platform, TodayData, VoiceInfo } from './types';
+
+// The app's own Android plugin (android/app/src/main/java/.../TodayPlugin.java): the home-screen
+// widget and the daily reminder. Only numbers and dates go through it, never a word of a script.
+interface TodayPlugin {
+  set(data: TodayData): Promise<void>;
+  reminder(o: { on: boolean; hour: number; minute: number }): Promise<void>;
+  allowed(): Promise<{ allowed: boolean }>;
+  ask(): Promise<{ allowed: boolean }>;
+  secure(o: { on: boolean }): Promise<void>;
+}
+const Today = registerPlugin<TodayPlugin>('Today');
+const phone: Phone = {
+  // A widget that could not be drawn is no reason to trouble the writer: it is drawn again at the next count.
+  today(data) { void Today.set(data).catch(() => {}); },
+  async notifyAllowed() { try { return (await Today.allowed()).allowed; } catch { return false; } },
+  async askNotify() { try { return (await Today.ask()).allowed; } catch { return false; } },
+  async remind(on, minutes) { await Today.reminder({ on, hour: Math.floor(minutes / 60), minute: minutes % 60 }); },
+  // An older shell without this method simply does nothing: the lock itself does not depend on it.
+  secure(on) { void Today.secure({ on }).catch(() => {}); },
+};
 
 // The phone's voices, as the text-to-speech plugin lists them. It wants a voice by its place in this list.
 let ttsVoices: Promise<{ voiceURI: string; name: string; lang: string }[]> | null = null;
@@ -42,6 +63,52 @@ async function fromUrl(url: string | undefined): Promise<PickedFile | null> {
     return picked(/\.[a-z]{2,10}$/i.test(tail) ? tail : '', bytes);
   } catch { return null; }
 }
+
+// Automatic backups. First choice: Documents/Scriptwright on the phone's shared storage, which the
+// writer can see in My Files and which stays when the app is removed. From Android 13 an app may
+// write files of its own there without a permission. Where that is refused (Android 12 and older
+// without the storage permission, which this app does not ask for), the app's own files folder is
+// used instead: no permission is ever needed there, but it goes when the app is uninstalled.
+const HOME = 'Scriptwright';
+let home: Directory | null = null;
+const plainName = (name: string) => name.replace(/[\\/]/g, '');
+async function homeDir(): Promise<Directory> {
+  if (home) return home;
+  for (const directory of [Directory.Documents, Directory.External]) {
+    try {
+      await Filesystem.mkdir({ path: HOME, directory, recursive: true }).catch(() => { /* it is there already */ });
+      // A name of its own each time: a probe an earlier install left behind belongs to that install,
+      // and Android would refuse to write over it, which must not read as "no folder here".
+      const probe = `${HOME}/.probe-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      await Filesystem.writeFile({ path: probe, data: '1', directory, encoding: Encoding.UTF8 });
+      await Filesystem.deleteFile({ path: probe, directory }).catch(() => {});
+      home = directory;
+      return directory;
+    } catch { /* try the next place */ }
+  }
+  throw new Error('no-folder');
+}
+const backups: Folder = {
+  async where() {
+    return (await homeDir()) === Directory.Documents
+      ? 'the Documents folder of this phone, in a folder called Scriptwright (My Files, Internal storage, Documents, Scriptwright)'
+      : 'this app’s own files folder on the phone (Android, data, com.sirbigsad.scriptwright, files, Scriptwright). It is removed with the app, so copy a backup somewhere else now and then';
+  },
+  async list() {
+    const directory = await homeDir();
+    let files;
+    try { files = (await Filesystem.readdir({ path: HOME, directory })).files; } catch { return []; }
+    return files.filter((f) => f.type === 'file').map((f): KeptFile => ({ name: f.name, at: f.mtime || 0, size: f.size || 0 }));
+  },
+  async read(name) {
+    const r = await Filesystem.readFile({ path: `${HOME}/${plainName(name)}`, directory: await homeDir(), encoding: Encoding.UTF8 });
+    return typeof r.data === 'string' ? r.data : await r.data.text();
+  },
+  async write(name, text) {
+    await Filesystem.writeFile({ path: `${HOME}/${plainName(name)}`, data: text, directory: await homeDir(), encoding: Encoding.UTF8, recursive: true });
+  },
+  async remove(name) { await Filesystem.deleteFile({ path: `${HOME}/${plainName(name)}`, directory: await homeDir() }); },
+};
 
 export const capacitor: Platform = {
   async voices(): Promise<VoiceInfo[]> {
@@ -117,8 +184,30 @@ export const capacitor: Platform = {
     void StatusBar.setBackgroundColor({ color: background }).catch(() => {});
   },
   onBack(f) { void App.addListener('backButton', () => { if (!f()) void App.minimizeApp(); }); },
+  backups,
+  phone,
+  // The phone's own fingerprint (or face) check. It only answers yes or no; the app never sees the print.
+  fingerprint: {
+    async available() { try { return (await NativeBiometric.isAvailable({ useFallback: false })).isAvailable; } catch { return false; } },
+    async ask(reason) {
+      try { await NativeBiometric.verifyIdentity({ title: 'Scriptwright', reason, negativeButtonText: 'Use the PIN', maxAttempts: 3 }); return true; }
+      catch { return false; }
+    },
+  },
+  // No plugin is needed: the Android shell hands any address outside the app to the phone's browser.
+  openLink(url) { if (/^https?:\/\//i.test(url)) window.open(url, '_blank'); },
   // Encrypted with a key held in the Android Keystore; it never leaves the phone and is not in backups.
   async secret(name) { try { return (await SecureStoragePlugin.get({ key: name })).value || null; } catch { return null; } }, // the plugin throws when there is none
+  // The plugin throws the same way for "there is none" and for "the Keystore could not be read",
+  // so its list of names is asked: only a name that is not on the list is truly not there.
+  async secretRead(name) {
+    try { return (await SecureStoragePlugin.get({ key: name })).value || null; }
+    catch (e) {
+      const names = (await SecureStoragePlugin.keys()).value;
+      if (Array.isArray(names) && !names.includes(name)) return null;
+      throw e instanceof Error ? e : new Error('The secure storage could not be read');
+    }
+  },
   async setSecret(name, value) {
     if (value === null) { try { await SecureStoragePlugin.remove({ key: name }); } catch { /* there was none */ } }
     else await SecureStoragePlugin.set({ key: name, value });

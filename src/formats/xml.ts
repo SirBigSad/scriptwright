@@ -23,8 +23,15 @@ export function decode(s: string): string {
   });
 }
 
+// Characters no XML file may hold, however they are written: the control characters other than tab
+// and the two line ends, U+FFFE and U+FFFF, and half of a surrogate pair. Word and Final Draft refuse
+// a file with one in it. They reach a script by pasting (a "vertical tab" from Word, a form feed from a PDF).
+const FORBIDDEN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+/** The text without the characters a file may not hold. Every other character is left exactly as it is. */
+export const xmlSafe = (s: string): string => s.replace(FORBIDDEN, '');
+
 export function encode(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return xmlSafe(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 export function encodeAttr(s: string): string {
   return encode(s).replace(/"/g, '&quot;');

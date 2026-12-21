@@ -1,0 +1,412 @@
+// Word files (.docx) out and in. A .docx is a zip of XML files; the zip work is done by fflate.
+// This file is fetched only when a Word file is asked for or opened (keep it out of static imports).
+//
+// Out: Courier, the paper and margins of the script, one paragraph style for each kind of line
+// with the indents of the script's format (src/model/formats.ts). Capitals are a style ("all
+// caps"), not retyped letters, so the words go out exactly as they were written.
+// In: each paragraph is read with its style, indent and alignment and becomes a block. A file this
+// app wrote comes back line for line; any other Word file is read the way a PDF is: a known style
+// name first, then how far in the line starts, then what the words look like.
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { emptyTitlePage, makeBlock, uid } from '../model/ast';
+import type { Block, BlockType, Script, TitlePage } from '../model/ast';
+import { TEXT_LEFT, autoHeads, profileOf } from '../model/formats';
+import type { El, PrintedType } from '../model/formats';
+import { LAYOUT, PAPER } from '../pagination/paginate';
+import { fromRuns, joinRuns, toRuns } from './emphasis';
+import type { Run } from './emphasis';
+import { encode, parseXml } from './xml';
+import type { XmlNode } from './xml';
+
+const tw = (inches: number) => Math.round(inches * 1440);
+const CENTERED = /^>\s*([\s\S]*?)\s*<$/;
+const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+
+/** The style of each kind of line: its id in the file, and the name Word shows. */
+const STYLE: Record<PrintedType, [string, string]> = {
+  scene: ['SWScene', 'Scene Heading'], action: ['SWAction', 'Action'], character: ['SWCharacter', 'Character'], paren: ['SWParen', 'Parenthetical'],
+  dialogue: ['SWDialogue', 'Dialogue'], transition: ['SWTransition', 'Transition'], shot: ['SWShot', 'Shot'], section: ['SWSection', 'Section'],
+};
+const BY_ID = new Map<string, BlockType>(Object.entries(STYLE).map(([t, [id]]) => [id, t as BlockType]));
+const TITLE_STYLES = ['SWTitle', 'SWCredit', 'SWAuthor', 'SWSource', 'SWDraft', 'SWContact'] as const;
+
+// ---------- out ----------
+function runsXml(runs: readonly Run[]): string {
+  return runs.map((r) => {
+    if (!r.text) return '';
+    const props = `${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}`;
+    const body = r.text.split(/(\n|\t)/).map((part) => (part === '\n' ? '<w:br/>' : part === '\t' ? '<w:tab/>' : part ? `<w:t xml:space="preserve">${encode(part)}</w:t>` : '')).join('');
+    return `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${body}</w:r>`;
+  }).join('');
+}
+const para = (style: string, inner: string, extra = '') => `<w:p><w:pPr><w:pStyle w:val="${style}"/>${extra}</w:pPr>${inner}</w:p>`;
+
+function styleXml(id: string, name: string, el: El, right: number): string {
+  const left = el.align ? 0 : tw(el.left - TEXT_LEFT);
+  const rightInd = el.align ? 0 : Math.max(0, tw(right - el.left - el.width / 10));
+  const keep = id === 'SWScene' || id === 'SWSection' || id === 'SWCharacter' || id === 'SWParen';
+  return `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="SWBase"/><w:pPr>${keep ? '<w:keepNext/>' : ''}${el.newPage ? '<w:pageBreakBefore/>' : ''}`
+    + `<w:spacing w:before="${el.before * 240}" w:after="0" w:line="${el.double ? 480 : 240}" w:lineRule="exact"/><w:ind w:left="${left}" w:right="${rightInd}"/>${el.align ? `<w:jc w:val="${el.align}"/>` : ''}</w:pPr>`
+    + `<w:rPr>${el.bold ? '<w:b/>' : ''}${el.italic ? '<w:i/>' : ''}${el.caps ? '<w:caps/>' : ''}${el.underline ? '<w:u w:val="single"/>' : ''}</w:rPr></w:style>`;
+}
+
+/** The script as the bytes of a .docx file. Notes and synopses are left out, as they are in print. */
+export function writeDocx(script: Script): Uint8Array {
+  const P = profileOf(script.format);
+  const paper = PAPER[script.paper];
+  const right = Math.min(LAYOUT.right, paper.w - 1);
+  const heads = autoHeads(script.blocks, P);
+  const body: string[] = [];
+
+  const tp = script.titlePage;
+  const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (tp.title.trim() || tp.author.trim()) {
+    body.push(para('SWTitle', runsXml([{ text: tp.title.trim() || script.title }])));
+    for (const [style, text] of [['SWCredit', tp.credit], ['SWAuthor', tp.author], ['SWSource', tp.source], ['SWDraft', tp.draft], ['SWContact', tp.contact]] as const)
+      for (const l of lines(text)) body.push(para(style, runsXml([{ text: l }])));
+    body.push('<w:p><w:pPr><w:pStyle w:val="SWBreak"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>');
+  }
+
+  const words = (b: Block): Run[] => {
+    let text = b.text.replace(/\[\[[\s\S]*?\]\]/g, '');
+    if (b.type === 'character') text = text.replace(/\s*\^\s*$/, '');
+    if (b.type === 'section') text = text.replace(/^#+\s*/, '');
+    return toRuns(text);
+  };
+  const blocks = script.blocks;
+  let omitted = false;
+  /** The name waiting for its speech, in formats that print it beside the speech. */
+  let who: Run[] | null = null;
+  const alone = () => { if (who) { body.push(para(STYLE.character[0], runsXml(who))); who = null; } };
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.type === 'scene') omitted = !!b.omitted;
+    if (b.type !== 'paren' && b.type !== 'dialogue' && b.type !== 'note') alone();
+    if (b.type === 'note' || b.type === 'synopsis') continue;
+    if (b.type === 'pageBreak') { body.push('<w:p><w:pPr><w:pStyle w:val="SWBreak"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>'); continue; }
+    if (b.type === 'scene' && b.omitted) { body.push(para(STYLE.scene[0], runsXml([{ text: 'OMITTED' }]))); continue; }
+    if (omitted && b.type !== 'section') continue;
+    // Two speeches side by side: a table of two columns with no lines round it.
+    if (P.dual && b.dualGroup && b.dualSide === 'L' && b.type === 'character') {
+      let k = i;
+      const side = (s: 'L' | 'R') => { const out: Block[] = []; while (k < blocks.length && blocks[k].dualGroup === b.dualGroup && blocks[k].dualSide === s) out.push(blocks[k++]); return out; };
+      const L = side('L'), R = side('R');
+      if (L.length && R.length) {
+        const half = Math.floor(tw(right - TEXT_LEFT) / 2);
+        const cell = (list: Block[]) => `<w:tc><w:tcPr><w:tcW w:w="${half}" w:type="dxa"/></w:tcPr>${list.map((x) => para(STYLE[x.type as PrintedType][0], runsXml(words(x)), `<w:ind w:left="${x.type === 'character' ? tw(1) : x.type === 'paren' ? tw(0.5) : 0}" w:right="${tw(0.1)}"/>`)).join('') || '<w:p/>'}</w:tc>`;
+        body.push(`<w:tbl><w:tblPr><w:tblW w:w="${half * 2}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${half}"/><w:gridCol w:w="${half}"/></w:tblGrid><w:tr>${cell(L)}${cell(R)}</w:tr></w:tbl>`);
+        i = k - 1;
+        continue;
+      }
+    }
+    const centered = b.type === 'action' && CENTERED.test(b.text);
+    let runs = centered ? toRuns(b.text.replace(CENTERED, '$1')) : words(b);
+    const head = heads.get(b.id);
+    if (head) runs = runs.some((r) => r.text.trim()) ? [{ text: `${head}: ` }, ...runs] : [{ text: head }];
+    if (!runs.some((r) => r.text.trim())) continue;
+    const el = P.el[b.type as PrintedType];
+    if (P.beside && b.type === 'character') { who = [...runs, { text: ':' }]; continue; }
+    if (el.parens && !centered && !/^\(.*\)$/s.test(runs.map((r) => r.text).join(''))) runs = [{ text: '(' }, ...runs, { text: ')' }];
+    if (centered) { body.push(para('SWCentered', runsXml(runs))); continue; }
+    if (who) {
+      // The name at the left, a tab, then the speech hanging beside it.
+      const speech = tw(P.el.dialogue.left - TEXT_LEFT), name = tw(P.el.character.left - TEXT_LEFT);
+      body.push(para('SWCue', `${runsXml(who)}<w:r><w:tab/></w:r>${runsXml(runs)}`, `<w:tabs><w:tab w:val="left" w:pos="${speech}"/></w:tabs><w:ind w:left="${speech}" w:hanging="${speech - name}"/>`));
+      who = null;
+      continue;
+    }
+    body.push(para(STYLE[b.type as PrintedType][0], runsXml(runs)));
+  }
+  alone();
+
+  const font = '<w:rFonts w:ascii="Courier Prime" w:hAnsi="Courier Prime" w:cs="Courier New" w:eastAsia="Courier New"/>';
+  const plainStyle = (id: string, name: string, pPr: string, rPr = '') => `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="SWBase"/><w:pPr>${pPr}</w:pPr><w:rPr>${rPr}</w:rPr></w:style>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:styles xmlns:w="${W_NS}"><w:docDefaults><w:rPrDefault><w:rPr>${font}<w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="exact"/></w:pPr></w:pPrDefault></w:docDefaults>
+<w:style w:type="paragraph" w:default="1" w:styleId="SWBase"><w:name w:val="Normal"/><w:rPr>${font}<w:sz w:val="24"/></w:rPr></w:style>
+${(Object.keys(STYLE) as PrintedType[]).map((t) => styleXml(STYLE[t][0], STYLE[t][1], P.el[t], right)).join('\n')}
+${plainStyle('SWCentered', 'Centered', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')}
+${plainStyle('SWCue', 'Cue', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>')}
+${plainStyle('SWBreak', 'Page Break', '')}
+${plainStyle('SWTitle', 'Script Title', '<w:spacing w:before="3600" w:after="240" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:b/><w:caps/><w:u w:val="single"/>')}
+${(['SWCredit', 'SWAuthor', 'SWSource'] as const).map((id) => plainStyle(id, `Script ${id.slice(2)}`, '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')).join('\n')}
+${plainStyle('SWDraft', 'Script Draft', '<w:spacing w:before="2880" w:after="0" w:line="240" w:lineRule="exact"/>')}
+${plainStyle('SWContact', 'Script Contact', '')}
+</w:styles>`;
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="${W_NS}"><w:body>${body.join('')}<w:sectPr><w:pgSz w:w="${tw(paper.w)}" w:h="${tw(paper.h)}"/><w:pgMar w:top="${tw(1)}" w:right="${tw(paper.w - right)}" w:bottom="${tw(1)}" w:left="${tw(1.5)}" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const types = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+  const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+  return zipSync({
+    '[Content_Types].xml': strToU8(types), '_rels/.rels': strToU8(rels),
+    'word/document.xml': strToU8(doc), 'word/styles.xml': strToU8(styles), 'word/_rels/document.xml.rels': strToU8(docRels),
+  }, { level: 6 });
+}
+
+// ---------- in ----------
+const local = (name: string) => name.slice(name.indexOf(':') + 1);
+const sub = (n: XmlNode | undefined, name: string): XmlNode | undefined => n && n.children.find((c): c is XmlNode => typeof c !== 'string' && local(c.name) === name);
+const subs = (n: XmlNode, name: string): XmlNode[] => n.children.filter((c): c is XmlNode => typeof c !== 'string' && local(c.name) === name);
+const attr = (n: XmlNode | undefined, name: string): string | undefined => {
+  if (!n) return undefined;
+  for (const [k, v] of Object.entries(n.attrs)) if (local(k) === name) return v;
+  return undefined;
+};
+/** An on/off property: present means on, unless it says 0, false or none. */
+const flag = (n: XmlNode | undefined): boolean | undefined => (n ? !/^(0|false|off|none)$/i.test(attr(n, 'val') ?? '1') : undefined);
+
+interface StyleInfo { name: string; basedOn?: string; left?: number; jc?: string; bold?: boolean; italic?: boolean; underline?: boolean; caps?: boolean }
+interface ReadPara {
+  runs: Run[]; text: string; style: string; styleName: string;
+  /** Twips in from the left margin. */
+  left: number; jc: string; pageBreak: boolean; caps: boolean;
+  /** The cell of a two-column table row it stood in. */
+  cell?: { group: string; side: 'L' | 'R' };
+}
+
+function readStyles(xml: string | undefined): Map<string, StyleInfo> {
+  const out = new Map<string, StyleInfo>();
+  if (!xml) return out;
+  let root: XmlNode;
+  try { root = parseXml(xml); } catch { return out; }
+  for (const s of subs(root, 'style')) {
+    const id = attr(s, 'styleId');
+    if (!id || (attr(s, 'type') ?? 'paragraph') !== 'paragraph') continue;
+    const pPr = sub(s, 'pPr'), rPr = sub(s, 'rPr'), ind = sub(pPr, 'ind');
+    const left = attr(ind, 'left') ?? attr(ind, 'start');
+    out.set(id, {
+      name: attr(sub(s, 'name'), 'val') ?? id, basedOn: attr(sub(s, 'basedOn'), 'val'),
+      left: left !== undefined && Number.isFinite(+left) ? +left : undefined, jc: attr(sub(pPr, 'jc'), 'val'),
+      bold: flag(sub(rPr, 'b')), italic: flag(sub(rPr, 'i')), underline: flag(sub(rPr, 'u')), caps: flag(sub(rPr, 'caps')),
+    });
+  }
+  return out;
+}
+/** A style's own setting, or the one of the style it is based on. */
+function inherited<K extends keyof StyleInfo>(styles: Map<string, StyleInfo>, id: string, key: K): StyleInfo[K] | undefined {
+  for (let k = 0, at: string | undefined = id; at && k < 12; k++) {
+    const s = styles.get(at);
+    if (!s) return undefined;
+    if (s[key] !== undefined) return s[key];
+    at = s.basedOn;
+  }
+  return undefined;
+}
+
+function readPara(p: XmlNode, styles: Map<string, StyleInfo>): ReadPara {
+  const pPr = sub(p, 'pPr');
+  const style = attr(sub(pPr, 'pStyle'), 'val') ?? '';
+  const ind = sub(pPr, 'ind');
+  const leftAttr = attr(ind, 'left') ?? attr(ind, 'start');
+  const left = leftAttr !== undefined && Number.isFinite(+leftAttr) ? +leftAttr : inherited(styles, style, 'left') ?? 0;
+  const jc = attr(sub(pPr, 'jc'), 'val') ?? inherited(styles, style, 'jc') ?? 'left';
+  const base = { bold: !!inherited(styles, style, 'bold'), italic: !!inherited(styles, style, 'italic'), underline: !!inherited(styles, style, 'underline') };
+  const runs: Run[] = [];
+  let pageBreak = false;
+  const caps = !!inherited(styles, style, 'caps');
+  const walk = (n: XmlNode) => {
+    for (const c of n.children) {
+      if (typeof c === 'string') continue;
+      const name = local(c.name);
+      // Words struck out by "track changes" are not part of the script any more.
+      if (name === 'del' || name === 'moveFrom' || name === 'pPr') continue;
+      if (name !== 'r') { walk(c); continue; }
+      const rPr = sub(c, 'rPr');
+      // What the style already does is not emphasis: only what this run adds.
+      const run: Run = { text: '' };
+      const b = flag(sub(rPr, 'b')), it = flag(sub(rPr, 'i')), u = flag(sub(rPr, 'u'));
+      if (b && !base.bold) run.bold = true;
+      if (it && !base.italic) run.italic = true;
+      if (u && !base.underline) run.underline = true;
+      const runCaps = flag(sub(rPr, 'caps'));
+      for (const t of c.children) {
+        if (typeof t === 'string') continue;
+        const tn = local(t.name);
+        if (tn === 't') { const s = t.children.filter((x): x is string => typeof x === 'string').join(''); run.text += runCaps ? s.toUpperCase() : s; }
+        else if (tn === 'tab') run.text += '\t';
+        else if (tn === 'br' || tn === 'cr') { if (attr(t, 'type') === 'page') pageBreak = true; else run.text += '\n'; }
+        else if (tn === 'noBreakHyphen') run.text += '-';
+      }
+      if (run.text) runs.push(run);
+    }
+  };
+  walk(p);
+  return { runs, text: runs.map((r) => r.text).join(''), style, styleName: (styles.get(style)?.name ?? style).toLowerCase(), left, jc, pageBreak, caps };
+}
+
+/** What a style's name says the line is, in a file some other program wrote. */
+function byName(name: string): BlockType | null {
+  if (/scene|slug/.test(name)) return 'scene';
+  if (/paren/.test(name)) return 'paren';
+  if (/character|speaker|cue/.test(name)) return 'character';
+  if (/dialog|speech/.test(name)) return 'dialogue';
+  if (/transition/.test(name)) return 'transition';
+  if (/\bshot\b/.test(name)) return 'shot';
+  if (/action|description|general|stage dir/.test(name)) return 'action';
+  return null;
+}
+const isHeading = (t: string) => /^(INT\.?\/EXT\.?|INT\/EXT\.?|I\/E\.?|INT\.?|EXT\.?|EST\.?)[ .]/i.test(t);
+const isCaps = (t: string) => /\p{L}/u.test(t) && t === t.toUpperCase();
+
+/** Emphasis that covers a whole heading, name or transition is how the line was set, not a mark. */
+function textOf(p: ReadPara, type: BlockType, own = false): string {
+  let runs = p.runs.map((r) => ({ ...r, text: r.text.replace(/\t/g, ' ') }));
+  const whole = (k: 'bold' | 'italic' | 'underline') => runs.filter((r) => r.text.trim()).every((r) => r[k]);
+  if (type === 'scene' || type === 'character' || type === 'transition' || type === 'shot' || type === 'section') {
+    for (const k of ['bold', 'italic', 'underline'] as const) if (whole(k)) runs = runs.map((r) => { const c = { ...r }; delete c[k]; return c; });
+  }
+  let text = fromRuns(joinRuns(runs)).replace(/[ \t]+\n/g, '\n').trim();
+  // In a file from elsewhere, capitals set as a style are the only place the capitals are. In a file
+  // this app wrote they are how the format prints the line, and the words stay as they were typed.
+  if (p.caps && !own && (type === 'action' || type === 'dialogue' || type === 'paren')) text = text.toUpperCase();
+  return text;
+}
+
+/** The most a Word file's inner files may unpack to (a small zip can hold gigabytes: it is refused unread), and the most paragraphs read. */
+export const DOCX_MAX_BYTES = 30 * 1024 * 1024;
+export const DOCX_MAX_PARAS = 60000;
+const TOO_BIG = 'That Word file is too big to read here (over 30 MB once unpacked). Split it into smaller files in Word, or save it as a PDF and open that.';
+const TOO_LONG = 'That Word file has more than 60,000 paragraphs, which is too many to read here. Split it into smaller files in Word first.';
+
+export interface DocxRead { blocks: Block[]; titlePage: Partial<TitlePage>; /** True when the file was written by this app. */ own: boolean }
+
+/** Reads a .docx file's bytes into blocks. Throws with a plain message when it is not a Word file. */
+export function readDocx(bytes: Uint8Array): DocxRead {
+  let files: Record<string, Uint8Array>;
+  // The size is read from the zip's own list before anything is unpacked.
+  let tooBig = false;
+  try {
+    files = unzipSync(bytes, { filter: (f) => {
+      if (f.name !== 'word/document.xml' && f.name !== 'word/styles.xml') return false;
+      if (f.originalSize > DOCX_MAX_BYTES) { tooBig = true; return false; }
+      return true;
+    } });
+  } catch { throw new Error('That Word file could not be opened.'); }
+  if (tooBig) throw new Error(TOO_BIG);
+  if (files['word/document.xml'] && files['word/document.xml'].length > DOCX_MAX_BYTES) throw new Error(TOO_BIG);
+  const main = files['word/document.xml'];
+  if (!main) throw new Error('That file is not a Word document (.docx).');
+  let root: XmlNode;
+  try { root = parseXml(strFromU8(main)); } catch { throw new Error('That Word file could not be read.'); }
+  const styles = readStyles(files['word/styles.xml'] ? strFromU8(files['word/styles.xml']) : undefined);
+  const bodyNode = sub(root, 'body');
+  if (!bodyNode) throw new Error('That Word file could not be read.');
+
+  // Every paragraph in reading order. A table row of two cells is taken as two speeches side by side.
+  const paras: ReadPara[] = [];
+  const push = (r: ReadPara) => { if (paras.length >= DOCX_MAX_PARAS) throw new Error(TOO_LONG); paras.push(r); };
+  const take = (n: XmlNode) => {
+    for (const c of n.children) {
+      if (typeof c === 'string') continue;
+      const name = local(c.name);
+      if (name === 'p') push(readPara(c, styles));
+      else if (name === 'tbl') {
+        for (const row of subs(c, 'tr')) {
+          const cells = subs(row, 'tc');
+          const group = cells.length === 2 ? uid() : '';
+          cells.forEach((cell, k) => {
+            for (const p of subs(cell, 'p')) { const r = readPara(p, styles); if (group) r.cell = { group, side: k === 0 ? 'L' : 'R' }; push(r); }
+          });
+        }
+      } else if (name === 'sdt' || name === 'sdtContent' || name === 'ins' || name === 'moveTo') take(c);
+    }
+  };
+  take(bodyNode);
+
+  const own = paras.some((p) => BY_ID.has(p.style));
+  const titlePage: Partial<TitlePage> = {};
+  const blocks: Block[] = [];
+
+  // The left edge of the writing in a file from elsewhere: the smallest indent a fair share of the lines start at.
+  const count = new Map<number, number>();
+  let total = 0;
+  for (const p of paras) if (p.text.trim().length >= 4 && !p.cell && p.jc !== 'center' && p.jc !== 'right') { const k = Math.round(p.left / 72) * 72; count.set(k, (count.get(k) ?? 0) + 1); total++; }
+  const edge = [...count.entries()].filter(([, n]) => n >= Math.max(1, total * 0.04)).sort((a, b) => a[0] - b[0])[0]?.[0] ?? 0;
+  // With no indents and no styles to go by, only the words are left to tell the lines apart.
+  const flat = !own && count.size <= 1 && !paras.some((p) => byName(p.styleName));
+
+  const add = (type: BlockType, p: ReadPara, text = textOf(p, type, own)) => {
+    if (type !== 'pageBreak' && !text) return;
+    blocks.push(makeBlock(type, text, p.cell && (type === 'character' || type === 'paren' || type === 'dialogue') ? { dualGroup: p.cell.group, dualSide: p.cell.side } : {}));
+  };
+  const lastType = () => blocks[blocks.length - 1]?.type;
+
+  // For each paragraph, the next one after it with words in it (worked out once, from the end).
+  const nextWords: number[] = new Array<number>(paras.length).fill(-1);
+  for (let i = paras.length - 1, at = -1; i >= 0; i--) { nextWords[i] = at; if (paras[i].text.trim()) at = i; }
+
+  for (let i = 0; i < paras.length; i++) {
+    const p = paras[i];
+    const t = p.text.replace(/\t/g, ' ').trim();
+    if (p.pageBreak && !t) {
+      // The break after a title page is the title page's own; any other one is the writer's.
+      if (own && blocks.length === 0) continue;
+      if (blocks.length) blocks.push(makeBlock('pageBreak', ''));
+      continue;
+    }
+    if (!t) continue;
+    // ----- a file this app wrote: the style says exactly what the line is -----
+    if (own) {
+      const ti = (TITLE_STYLES as readonly string[]).indexOf(p.style);
+      if (ti >= 0) {
+        const key = (['title', 'credit', 'author', 'source', 'draft', 'contact'] as const)[ti];
+        titlePage[key] = titlePage[key] && key !== 'title' && key !== 'credit' ? `${titlePage[key]}\n${t}` : t;
+        continue;
+      }
+      if (p.style === 'SWCentered') { add('action', p, `> ${textOf(p, 'action', own)} <`); continue; }
+      if (p.style === 'SWCue') {
+        // "NAME:<tab>speech" back into a name and what is said.
+        const cut = p.runs.findIndex((r) => r.text.includes('\t'));
+        const whoRuns = cut < 0 ? [] : p.runs.slice(0, cut), said = cut < 0 ? p.runs : p.runs.slice(cut + 1);
+        const whoText = fromRuns(whoRuns).trim().replace(/:$/, '');
+        if (whoText) blocks.push(makeBlock('character', whoText));
+        const saidText = fromRuns(said).trim();
+        if (saidText) blocks.push(makeBlock(/^\(.*\)$/s.test(saidText) ? 'paren' : 'dialogue', saidText));
+        continue;
+      }
+      const type = BY_ID.get(p.style);
+      if (type) { add(type, p); continue; }
+    }
+    // ----- any other Word file -----
+    let type = byName(p.styleName);
+    if (!type && p.cell) type = !blocks.length || blocks[blocks.length - 1].dualSide !== p.cell.side || blocks[blocks.length - 1].dualGroup !== p.cell.group ? 'character' : /^\(/.test(t) ? 'paren' : 'dialogue';
+    if (!type && /^heading [1-3]$|^title$/.test(p.styleName)) type = 'section';
+    if (!type && flat) {
+      const next = nextWords[i] >= 0 ? paras[nextWords[i]] : undefined;
+      const prev = lastType();
+      if (isHeading(t)) type = 'scene';
+      else if (isCaps(t) && /TO:$|^FADE (IN|OUT)[.:]?$/.test(t)) type = 'transition';
+      else if (/^\(/.test(t) && (prev === 'character' || prev === 'dialogue')) type = 'paren';
+      else if (prev === 'character' || prev === 'paren') type = 'dialogue';
+      else if (isCaps(t) && t.length <= 40 && !/[.!?]$/.test(t) && next && !isCaps(next.text.trim()) && p.jc !== 'right') type = 'character';
+      else type = 'action';
+    }
+    if (!type) {
+      const off = (p.left - edge) / 1440;
+      if (p.jc === 'right') type = 'transition';
+      else if (p.jc === 'center') type = isCaps(t) && t.length <= 40 && !isHeading(t) ? 'character' : 'action';
+      else if (off < 0.45) type = isHeading(t) ? 'scene' : isCaps(t) && /TO:$/.test(t) ? 'transition' : 'action';
+      else if (off < 1.35) type = 'dialogue';
+      else if (off < 1.95) type = /^\(/.test(t) ? 'paren' : 'dialogue';
+      else if (off < 3.2) type = /^\(/.test(t) ? 'paren' : 'character';
+      else type = 'transition';
+      // A speech needs a name over it: set-in lines with no name above them are quoted action.
+      if ((type === 'dialogue' || type === 'paren') && lastType() !== 'character' && lastType() !== 'dialogue' && lastType() !== 'paren') type = 'action';
+    }
+    if (type === 'action' && p.jc === 'center' && !own) { add('action', p, `> ${textOf(p, 'action', own)} <`); continue; }
+    if (type === 'character') { add(type, p, textOf(p, type, own).replace(/\s*\(CONT['’]D\)\s*$/i, '')); continue; }
+    add(type, p);
+  }
+  while (blocks.length && blocks[blocks.length - 1].type === 'pageBreak') blocks.pop();
+  return { blocks, titlePage, own };
+}
+
+/** A whole script from a Word file. */
+export function titleFromDocx(read: DocxRead, fallback: string): { title: string; titlePage: TitlePage } {
+  const title = (read.titlePage.title ?? '').replace(/[*_]/g, '').trim() || fallback;
+  return { title, titlePage: { ...emptyTitlePage(title), credit: '', ...read.titlePage, title } };
+}

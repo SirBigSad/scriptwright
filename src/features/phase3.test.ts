@@ -33,6 +33,11 @@ describe('ink', () => {
     expect(isEraser({ pointerType: 'pen', button: 5, buttons: 32 })).toBe(true);
     expect(isEraser({ pointerType: 'pen', button: 0, buttons: 1 })).toBe(false);
     expect(isEraser({ pointerType: 'touch', button: 5, buttons: 32 })).toBe(false);
+    // The pen's side button, as a browser reports it: button 2 as it goes down, bit 2 while it is held.
+    expect(isEraser({ pointerType: 'pen', button: 2, buttons: 2 })).toBe(true);
+    expect(isEraser({ pointerType: 'pen', button: -1, buttons: 3 })).toBe(true);
+    // A mouse's right button is not a pen's: it does not rub out.
+    expect(isEraser({ pointerType: 'mouse', button: 2, buttons: 2 })).toBe(false);
   });
   it('drops points that add nothing to a line and keeps the corners', () => {
     const line: number[] = [];
@@ -62,6 +67,13 @@ describe('ink', () => {
     expect(svg).toContain('viewBox="0 0 80 60"');
     expect(svg.match(/<path/g)!.length).toBe(2);
     expect(svg).toContain('fill="#1E1B18"');
+  });
+  it('a sketch from a file or from sync cannot carry markup into the page', () => {
+    const bad = { w: '1"><script>' as unknown as number, h: 60, strokes: [{ color: '"/><img src=x onerror=alert(1)>', size: 2, pts: [1, 1, 0.5, 9, 9, 0.5] }] };
+    const svg = toSvg(bad);
+    expect(svg).not.toMatch(/<img|<script|onerror/);
+    expect(svg).toContain('viewBox="0 0 1 60"');
+    expect(svg).toContain('fill="#1E1B18"'); // an odd colour is drawn in ink
   });
 });
 

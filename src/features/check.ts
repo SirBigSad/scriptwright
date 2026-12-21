@@ -1,5 +1,7 @@
 // The format checker: reads the script for the slips a reader or a production office would trip on. Pure.
 import type { Block } from '../model/ast';
+import { SCREENPLAY, label } from '../model/formats';
+import type { Profile } from '../model/formats';
 import { charName, heading } from '../model/rules';
 
 export interface Issue { blockId: string; i: number; kind: string; what: string }
@@ -7,7 +9,11 @@ export interface Issue { blockId: string; i: number; kind: string; what: string 
 const TIMES = /\b(DAY|NIGHT|MORNING|EVENING|DAWN|DUSK|NOON|AFTERNOON|LATER|CONTINUOUS|SAME|SUNSET|SUNRISE|MIDNIGHT|MOMENTS LATER)\b/;
 
 /** Everything that looks wrong, in script order. An empty list means a clean script. */
-export function checkFormat(blocks: readonly Block[]): Issue[] {
+export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY): Issue[] {
+  const plainFormat = P === SCREENPLAY;
+  const one = P.unit[0];
+  // What an empty line of each kind is called here ("An empty balloon line").
+  const called = (b: Block): string => (plainFormat ? (b.type === 'paren' ? 'parenthetical' : b.type) : label(P, b.type).toLowerCase());
   const out: Issue[] = [];
   const say = (i: number, kind: string, what: string) => out.push({ blockId: blocks[i].id, i, kind, what });
   // Notes and page breaks are not printed: the lines either side of them are neighbours.
@@ -15,16 +21,21 @@ export function checkFormat(blocks: readonly Block[]): Issue[] {
   shown.forEach(({ b, i }, k) => {
     const prev = shown[k - 1]?.b, next = shown[k + 1]?.b;
     const text = b.text.trim();
-    if (!text) { if (b.type !== 'action' || (prev && next)) say(i, 'empty', b.type === 'scene' ? 'A scene heading with nothing written' : `An empty ${b.type === 'paren' ? 'parenthetical' : b.type} line`); return; }
+    // A heading the app counts (PAGE ONE, PANEL 2, SCENE 3) is complete with nothing typed.
+    const counted = (b.type === 'scene' || b.type === 'shot') && !!P.auto[b.type];
+    if (!text && !counted) { if (b.type !== 'action' || (prev && next)) say(i, 'empty', b.type === 'scene' ? 'A scene heading with nothing written' : `An empty ${called(b)} line`); return; }
     if (b.type === 'scene') {
       const h = heading(text);
       if (!b.omitted) {
-        if (!h.pre) say(i, 'heading', 'A scene heading that does not start with INT. or EXT.');
+        if (!P.intExt) { /* headings here are not written INT. PLACE - TIME */ }
+        else if (!h.pre) say(i, 'heading', 'A scene heading that does not start with INT. or EXT.');
         else if (!h.place) say(i, 'heading', 'A scene heading with no place');
         else if (!h.time) say(i, 'heading', 'A scene heading with no time of day (as in “- DAY”)');
         else if (!TIMES.test(h.time)) say(i, 'heading', `An unusual time of day: “${h.time}”`);
-        if (!next || next.type === 'scene') say(i, 'empty-scene', 'A scene with nothing in it');
+        if (!next || next.type === 'scene') say(i, 'empty-scene', one === 'page' ? 'A page with nothing on it' : 'A scene with nothing in it');
       }
+    } else if (b.type === 'shot' && P.auto.shot) {
+      if (!next || next.type === 'shot' || next.type === 'scene') say(i, 'empty-panel', 'A panel with nothing in it');
     } else if (b.type === 'character') {
       if (!charName(text)) say(i, 'cue', 'A character line with no name');
       if (!next || (next.type !== 'dialogue' && next.type !== 'paren')) say(i, 'cue', 'A character name with nothing said under it');
@@ -34,9 +45,9 @@ export function checkFormat(blocks: readonly Block[]): Issue[] {
       if (!prev || (prev.type !== 'character' && prev.type !== 'dialogue')) say(i, 'paren', 'A parenthetical outside a speech');
       else if (prev.type === 'character' && (!next || next.type !== 'dialogue')) say(i, 'paren', 'A parenthetical with nothing said after it');
     } else if (b.type === 'transition') {
-      if (!/(:|OUT\.?|IN|BLACK\.?)$/i.test(text)) say(i, 'transition', 'A transition that does not end like “CUT TO:”');
+      if (P.intExt && !/(:|OUT\.?|IN|BLACK\.?)$/i.test(text)) say(i, 'transition', 'A transition that does not end like “CUT TO:”');
     } else if (b.type === 'action') {
-      if (/^(INT|EXT|INT\.?\/EXT|I\/E)[. ]/i.test(text) && text === text.toUpperCase()) say(i, 'heading', 'This reads like a scene heading but is an action line');
+      if (P.intExt && /^(INT|EXT|INT\.?\/EXT|I\/E)[. ]/i.test(text) && text === text.toUpperCase()) say(i, 'heading', 'This reads like a scene heading but is an action line');
     }
     if (/ {2,}/.test(text.replace(/[.?!:] {2}/g, ''))) say(i, 'spaces', 'Two spaces in a row');
     if (b.type !== 'transition' && /\*[\p{L}\d]|[\p{L}\d]\*/u.test(text.replace(/\*{3,}/g, '').replace(/\*\*(\S(.*?\S)?)\*\*/g, '$1').replace(/\*(\S(.*?\S)?)\*/g, '$1'))) say(i, 'emphasis', 'A * with no partner: emphasis that is opened and not closed');

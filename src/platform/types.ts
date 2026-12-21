@@ -1,14 +1,61 @@
 // Everything the app needs from the device, behind one interface. Nothing outside src/platform/
 // imports Capacitor or Tauri.
-/** A file the writer picked. `bytes` is there only for a PDF, which is not text. */
+/** A file the writer picked. `bytes` is there only for a file that is not text: a PDF, or a Word file (a zip). */
 export interface PickedFile { name: string; text: string; bytes?: Uint8Array }
 
-/** A picked file from its bytes: read as text, and kept as bytes too when it is a PDF. */
+/** Whether these bytes start like a zip, which is what a Word file (.docx) is. */
+export const isZip = (bytes: Uint8Array | undefined): boolean => !!bytes && bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+
+/** A picked file from its bytes: read as text, or kept as bytes when it is a PDF or a zip. */
 export function picked(name: string, bytes: Uint8Array): PickedFile {
+  if (isZip(bytes)) return { name, text: '', bytes };
   // "%PDF" near the start (a few bytes may come before it).
   let pdf = false;
   for (let i = 0; i < Math.min(bytes.length - 4, 1024) && !pdf; i++) pdf = bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46;
   return pdf ? { name, text: '', bytes } : { name, text: new TextDecoder('utf-8').decode(bytes) };
+}
+
+/** A file in the folder the app keeps by itself. `at` is when it was last written (ms), 0 when the device does not say. */
+export interface KeptFile { name: string; at: number; size: number }
+/**
+ * A folder the app may write to without asking each time: where automatic backups go. Not every
+ * device has one (a browser does not).
+ */
+export interface Folder {
+  /** Where the files are, in words the writer can follow on their device. */
+  where(): Promise<string>;
+  list(): Promise<KeptFile[]>;
+  read(name: string): Promise<string>;
+  write(name: string, text: string): Promise<void>;
+  remove(name: string): Promise<void>;
+}
+/** The device's fingerprint (or face) check, where it has one. */
+export interface Fingerprint {
+  /** Whether a fingerprint or face is set up on this device right now. */
+  available(): Promise<boolean>;
+  /** Shows the device's own check. True when it was passed. */
+  ask(reason: string): Promise<boolean>;
+}
+/** Today's writing, as handed to the phone's home-screen widget. Worked out in src/features/today.ts. */
+export interface TodayData { day: string; words: number; goal: number; streak: number; streakEnd: string; wrote: boolean }
+/**
+ * What only the phone has: a home-screen widget and a notification at a set time each day. The phone
+ * keeps the numbers with their date and decides by itself, at the time, whether to say anything.
+ */
+export interface Phone {
+  /** Hands today's numbers to the widget (and to the reminder, which stays quiet on a day with writing). */
+  today(data: TodayData): void;
+  /** Whether Android lets the app show notifications right now. */
+  notifyAllowed(): Promise<boolean>;
+  /** Asks the writer for that leave (Android 13 and later show their own question). True when it is given. */
+  askNotify(): Promise<boolean>;
+  /** Switches the daily reminder on or off, at `minutes` after midnight. */
+  remind(on: boolean, minutes: number): Promise<void>;
+  /**
+   * While on, Android keeps the app out of screenshots and shows a blank card for it in the list of
+   * recent apps. On while a PIN is set. The phone remembers it, so it holds from the moment the app opens.
+   */
+  secure(on: boolean): void;
 }
 export type SaveResult = 'saved' | 'shared' | 'cancelled';
 export type Buzz = 'tick' | 'click' | 'confirm' | 'reject';
@@ -54,8 +101,22 @@ export interface Platform extends Speech {
    * the Windows Credential Manager on the PC. Null when there is none.
    */
   secret(name: string): Promise<string | null>;
+  /**
+   * The same, for the two places where "could not be read" must not pass for "there is none" (the
+   * lock's PIN, the automatic-backup password): null only when the device says there is none, and
+   * it throws when the device could not say.
+   */
+  secretRead(name: string): Promise<string | null>;
   /** Stores a secret, or forgets it when the value is null. */
   setSecret(name: string, value: string | null): Promise<void>;
+  /** Opens a web address in the device's own browser, outside the app. Only http and https addresses. */
+  openLink(url: string): void;
+  /** The folder for automatic backups, or null where the app has no folder of its own to write to. */
+  backups: Folder | null;
+  /** The device's fingerprint check, or null where there is none the app can use. */
+  fingerprint: Fingerprint | null;
+  /** The home-screen widget and the daily reminder: the phone app only, null everywhere else. */
+  phone: Phone | null;
   /** The files the first Scriptwright left on this device (name → text), read only. Empty when there are none. */
   legacyFiles(): Promise<Record<string, string>>;
 }

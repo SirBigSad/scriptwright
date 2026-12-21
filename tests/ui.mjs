@@ -6,6 +6,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeHub } from './fakehub.mjs';
@@ -17,11 +18,30 @@ catch { ({ chromium } = createRequire(join(process.env.NODE_PATH || '/usr/lib/no
 
 const W = +(process.env.W || 412), H = +(process.env.H || 915);
 const DIR = process.env.SHOTS_DIR || 'tests/shots';
-const PORT = +(process.env.PORT || 4173 + (W % 50));
+/** Whether nothing is listening on this port, on either kind of local address. */
+const portFree = async (port) => {
+  for (const host of ['127.0.0.1', '::1']) {
+    const free = await new Promise((done) => {
+      const probe = createServer();
+      probe.once('error', (e) => done(e.code === 'EADDRNOTAVAIL' || e.code === 'EAFNOSUPPORT'));
+      probe.listen(port, host, () => probe.close(() => done(true)));
+    });
+    if (!free) return false;
+  }
+  return true;
+};
+// A run straight after another used to stop with "The preview server did not start": Vite refuses to
+// start a second preview of one project while it still sees the first (the last run's server, in the
+// moment it takes to stop). So the server is started with --bypass-lock, on the next free port.
+const WANT = +(process.env.PORT || 4173 + (W % 50));
+let PORT = WANT;
+while (PORT < WANT + 40 && !(await portFree(PORT))) PORT++;
 const wide = W >= 900;
 mkdirSync(DIR, { recursive: true });
 
-const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
+const server = spawn('node_modules/.bin/vite', ['preview', '--port', String(PORT), '--strictPort', '--bypass-lock'], { stdio: 'ignore' });
+let serverGone = null;
+server.on('exit', (code) => { serverGone = code ?? 1; });
 const stop = () => { try { server.kill(); } catch { /* gone */ } };
 process.on('exit', stop);
 
@@ -30,7 +50,8 @@ const ok = (cond, what) => { if (cond) console.log('  ok  ' + what); else { fail
 const eq = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what}${JSON.stringify(a) === JSON.stringify(b) ? '' : `\n       got  ${JSON.stringify(a)}\n       want ${JSON.stringify(b)}`}`);
 
 async function waitForServer() {
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 120; i++) {
+    if (serverGone !== null) throw new Error(`The preview server stopped by itself (code ${serverGone}) on port ${PORT}. Run pnpm build first.`);
     try { if ((await fetch(`http://localhost:${PORT}/`)).ok) return; } catch { /* not up yet */ }
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -1265,6 +1286,1128 @@ const run = async () => {
   await s.screenshot({ path: `${DIR}/53-groups.png` });
   await S.close();
   await ctx5.close();
+
+  // ===== script formats: stage play, sitcom, radio show, graphic novel =====
+  const ctx6 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  const f = await ctx6.newPage();
+  f.on('pageerror', (e) => errors.push(`formats: ${e}`));
+  f.on('console', (c) => { if (c.type() === 'error') errors.push(`formats: ${c.text()}`); });
+  const F = on(f);
+  await f.goto(`http://localhost:${PORT}/`);
+  await f.waitForSelector('[data-testid=script] > .b');
+  await f.waitForTimeout(400);
+  const pill = () => f.$$eval('[data-testid=pill] [data-el]', (els) => els.map((e) => e.textContent));
+  const printedRows = () => f.$$eval('.sheet-page .r', (els) => els.map((e) => e.textContent));
+  const type = async (keys) => { for (const k of keys) { if (k === '\n') await f.keyboard.press('Enter'); else if (k === '\t') await f.keyboard.press('Tab'); else await f.keyboard.type(k); } };
+  /** A new script in a format: its starter, what is typed into its first scene, then the page view and a PDF. */
+  const tryFormat = async (id, name, start, keys, n) => {
+    await F.menu(); await f.click(`${scope} [data-act=new]`);
+    await f.fill('[data-testid=new-title]', name);
+    await f.selectOption('[data-testid=new-format]', id);
+    if (start) await f.selectOption('[data-testid=new-start]', start);
+    await f.screenshot({ path: `${DIR}/${n}-new-${id}.png` });
+    await f.click('[data-testid=sheet] button[type=submit]');
+    await f.waitForFunction((t) => document.querySelector('[data-testid=title]')?.textContent === t, name);
+    await f.waitForFunction((want) => document.querySelector('[data-testid=script]')?.dataset.fmt === want, id);
+    await f.click('[data-testid=script] > .b[data-t=scene]');
+    await type(keys);
+    await F.saved();
+    await f.waitForTimeout(300);
+    await f.screenshot({ path: `${DIR}/${n}-${id}-write.png` });
+    const written = await F.lines();
+    const labels = await pill();
+    const pre = await f.$$eval('[data-testid=script] > .b[data-pre]', (els) => els.map((e) => e.dataset.pre));
+    await f.click('[data-act=pages]');
+    await f.waitForSelector('[data-testid=page-view] .sheet-page');
+    await f.waitForTimeout(250);
+    const rows = await printedRows();
+    const sheets = (await f.$$('.sheet-page')).length;
+    await f.screenshot({ path: `${DIR}/${n + 1}-${id}-page.png` });
+    await F.menu(); await f.click(`${scope} .row:has-text("Export")`); await f.waitForSelector('[data-act=export-pdf]');
+    const note = await f.textContent('[data-testid=export-format-note]');
+    const [d] = await Promise.all([f.waitForEvent('download'), f.click('[data-act=export-pdf]')]);
+    const file = join(tmpdir(), `sw-fmt-${id}-${Date.now()}.pdf`);
+    await d.saveAs(file);
+    const pdf = readFileSync(file);
+    if (process.env.KEEP_PDF) writeFileSync(join(process.env.KEEP_PDF, `${id}.pdf`), pdf);
+    await f.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+    await f.click('[data-act=write]');
+    await f.waitForSelector('[data-testid=write-view]', { state: 'visible' });
+    return { written, labels, pre, rows, sheets, note, pdf: pdf.subarray(0, 5).toString() === '%PDF-' };
+  };
+
+  const comic = await tryFormat('comic', 'Lamp Comic', '', ['\n', '\n', 'A lighthouse at dusk.', '\n', '\t', 'caption', '\n', 'The lamp had been dark for a year.', '\n', 'Maya', '\n', 'Not tonight.', '\n', '\n', '\n', 'wide'], 54);
+  eq(comic.labels, ['Page', 'Describe', 'Speaker', 'Kind', 'Balloon', 'Transition', 'Panel'], 'a graphic novel names the pill its own way: Page, Panel, Balloon');
+  eq(comic.written, ['scene|', 'shot|', 'action|A lighthouse at dusk.', 'character|caption', 'dialogue|The lamp had been dark for a year.', 'character|Maya', 'dialogue|Not tonight.', 'shot|wide'], 'Enter walks a comic script: page, panel, description, then balloon after balloon, and back to a new panel');
+  eq(comic.pre, ['PAGE ONE', 'PANEL 1', 'PANEL 2: '], 'PAGE and PANEL headings are counted in the writing view');
+  ok(['PAGE ONE', 'PANEL 1', 'A lighthouse at dusk.', '1.', 'CAPTION:', 'The lamp had been dark for a year.', '2.', 'MAYA:', 'Not tonight.', 'PANEL 2: WIDE'].every((t) => comic.rows.includes(t)), 'the page view prints the comic script: counted headings, names beside numbered balloons');
+  ok(comic.pdf && /scene heading/.test(comic.note) && /PANEL/.test(comic.note), 'a comic script saves as a PDF, and Export says what a Final Draft reader will see');
+  // The checker and the reports speak of pages and panels.
+  await F.menu(); await f.click(`${scope} [data-act=check]`); await f.waitForSelector('[data-testid=check-count]');
+  const comicCheck = await f.textContent('[data-testid=sheet]');
+  ok(!/INT\. or EXT\./.test(comicCheck) && /A panel with nothing in it/.test(comicCheck), 'the checker does not ask a comic for INT. or EXT., and finds the empty panel');
+  await F.close();
+  await F.menu(); await f.click(`${scope} [data-act=reports]`); await f.waitForSelector('[data-testid=report-totals]');
+  ok(/1 page · 2 panels \(most on one page: 2\)/.test(await f.textContent('[data-testid=report-totals]')), 'Reports count the pages and panels of a comic');
+  await f.click('[data-tab=report-scenes]');
+  ok(/PAGE ONE.*2 panels · 2 balloons · 10 words/.test(await f.textContent('[data-testid=report]')), 'and list each page with its panels, balloons and words');
+  await f.screenshot({ path: `${DIR}/56-comic-report.png` });
+  await F.close();
+
+  const radio = await tryFormat('radio', 'Lamp Radio', '', ['Kitchen. Morning.', '\n', '\t', 'Maya', '\n', 'You are late.', '\n', '\n', 'sound: a kettle boils', '\n', 'Jo', '\n', 'The bus was early.'], 57);
+  eq(radio.labels, ['Scene', 'Direction', 'Character', 'Paren', 'Speech', 'Transition', 'Sound'], 'a radio show has Speech and Sound on the pill');
+  eq(radio.written, ['scene|Kitchen. Morning.', 'character|Maya', 'dialogue|You are late.', 'shot|sound: a kettle boils', 'character|Jo', 'dialogue|The bus was early.'], 'Enter walks a radio script from speech to speech, and an empty name becomes a sound line');
+  ok(['SCENE 1: KITCHEN. MORNING.', '1.', 'MAYA:', 'You are late.', '2.', 'SOUND: A KETTLE BOILS', '3.', 'JO:', 'The bus was early.'].every((t) => radio.rows.includes(t)), 'the page view prints the radio script: names at the left, cues numbered, sound in capitals');
+  ok(radio.pdf, 'a radio script saves as a PDF');
+
+  const stage = await tryFormat('stage', 'Lamp Play', 'two', ['\n', 'A kitchen. Maya stirs a pot.', '\n', '\t', 'Maya', '\n', 'You are late.', '\n', 'Jo', '\n', 'The bus was early.'], 59);
+  eq(stage.labels, ['Scene', 'Direction', 'Character', 'Aside', 'Dialogue', 'Lights', 'Setting'], 'a stage play has Direction, Lights and Setting on the pill');
+  eq(stage.written, ['section|Act One', 'scene|', 'action|A kitchen. Maya stirs a pot.', 'character|Maya', 'dialogue|You are late.', 'character|Jo', 'dialogue|The bus was early.', 'section|Act Two', 'scene|'], 'a two-act play starts with its acts, and Enter goes from speech to speech');
+  ok(['ACT ONE', 'SCENE 1', '(A kitchen. Maya stirs a pot.)', 'MAYA', 'You are late.', 'ACT TWO'].every((t) => stage.rows.includes(t)) && stage.sheets === 2, 'the page view prints acts and scenes, brackets the stage direction, and starts act two on a new page');
+  ok(stage.pdf, 'a stage play saves as a PDF');
+
+  const sitcom = await tryFormat('sitcom', 'Lamp Sitcom', 'two', ['INT. KITCHEN - DAY', '\n', 'Maya stirs a pot.', '\n', '\t', 'Maya', '\n', 'You are late, and the soup is cold, and I have had it up to here with buses.'], 61);
+  eq(sitcom.labels, ['Scene', 'Action', 'Character', 'Paren', 'Dialogue', 'Transition', 'Shot'], 'a sitcom keeps the screenplay names on the pill');
+  ok(['COLD OPEN', 'INT. KITCHEN - DAY', 'MAYA STIRS A POT.', 'MAYA', 'ACT ONE', 'ACT TWO', 'TAG'].every((t) => sitcom.rows.includes(t)) && sitcom.sheets === 4, 'the page view prints sitcom action in capitals and every act on a new page');
+  ok(sitcom.pdf, 'a sitcom saves as a PDF');
+  ok(!(await f.$('[data-testid=pill] [data-act=dual]')), 'the dual dialogue button is not shown where the format has no dual dialogue');
+
+  // Changing the format of a script keeps every line.
+  const beforeChange = await F.lines();
+  await F.menu(); await f.click(`${scope} .row:has-text("Look")`); await f.waitForSelector('[data-testid=look-format]');
+  eq(await f.$eval('[data-testid=look-format]', (e) => e.value), 'sitcom', 'Look shows the format of the script');
+  await f.selectOption('[data-testid=look-format]', 'screenplay');
+  await f.waitForFunction(() => document.querySelector('[data-testid=script]')?.dataset.fmt === 'screenplay');
+  await f.screenshot({ path: `${DIR}/63-look-format.png` });
+  await F.close();
+  eq(await F.lines(), beforeChange, 'changing the format in Look keeps every line as it was');
+  ok(!!(await f.$('[data-testid=pill] [data-act=dual]')), 'and a screenplay has its dual dialogue button back');
+  await F.saved();
+  await f.waitForTimeout(500); // "saved" shows as the write to storage starts: let it land before the restart
+  await f.reload();
+  await f.waitForSelector('[data-testid=script] > .b');
+  await f.waitForFunction(() => document.querySelector('[data-testid=script]')?.dataset.fmt === 'screenplay');
+  await F.open('Lamp Comic');
+  await f.waitForFunction(() => document.querySelector('[data-testid=script]')?.dataset.fmt === 'comic');
+  ok((await pill())[0] === 'Page', 'a script keeps its format over a restart');
+  await ctx6.close();
+
+  // ===== pitch and production: pitch page, reader's copy, sides, stripboard, days, locations, margins, research =====
+  const ctx7 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  await ctx7.route('**/example.org/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>tea</title>about tea' }));
+  const dk = await ctx7.newPage();
+  dk.on('pageerror', (e) => errors.push(`desk: ${e}`));
+  dk.on('console', (c) => { if (c.type() === 'error') errors.push(`desk: ${c.text()}`); });
+  dk.on('dialog', (g) => g.accept());
+  const D = on(dk);
+  const dText = (sel) => dk.textContent(sel);
+  const dToast = (re) => dk.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-testid=toast]')?.textContent ?? ''), re.source);
+  const dGet = async (sel) => { const [g] = await Promise.all([dk.waitForEvent('download'), dk.click(sel)]); const file = join(tmpdir(), `sw-dk-${Date.now()}-${g.suggestedFilename()}`); await g.saveAs(file); return { name: g.suggestedFilename(), file, bytes: readFileSync(file) }; };
+  const dOpen = async (file) => { await D.menu(); const [ch] = await Promise.all([dk.waitForEvent('filechooser'), dk.click(`${scope} [data-act=import]`)]); await ch.setFiles(file); };
+  const desk = async (act) => {
+    if (await dk.$('[data-testid=sheet]')) await D.close();
+    await D.menu(); await dk.click(`${scope} [data-act=desk]`); await dk.waitForSelector('[data-act=desk-pitch]'); await dk.waitForTimeout(320);
+    if (act) { await dk.click(`[data-act=${act}]`); await dk.waitForTimeout(250); }
+  };
+  /** The buttons and fields on the open sheet that are too small for a finger. */
+  const tooSmall = () => dk.$$eval('[data-testid=sheet] button, [data-testid=sheet] select', (els) => els.map((e) => ({ r: e.getBoundingClientRect(), n: e.dataset.act || e.dataset.testid || e.dataset.field || e.textContent.slice(0, 20) })).filter((x) => x.r.width > 0 && (x.r.height < 43.5 || x.r.width < 43.5)).map((x) => `${x.n} ${Math.round(x.r.width)}x${Math.round(x.r.height)}`));
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  /** The words on each page of a PDF. */
+  const pdfText = async (bytes) => {
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: true, verbosity: 0 }).promise;
+    const out = [];
+    for (let p = 1; p <= doc.numPages; p++) out.push((await (await doc.getPage(p)).getTextContent()).items.map((x) => x.str).join(' ').replace(/\s+/g, ' '));
+    return out;
+  };
+  await dk.goto(`http://localhost:${PORT}/`);
+  await dk.waitForSelector('[data-testid=script] > .b');
+  await dk.waitForTimeout(400);
+
+  // A script of five scenes in three places; the first is long enough to run over a page.
+  const kLong = Array.from({ length: 22 }, (_, k) => `The kettle is filled and set down, time number ${k + 1}.\n\nMAYA\nNot yet.\n`).join('\n');
+  const kettle = join(tmpdir(), `sw-kettle-${Date.now()}.fountain`);
+  writeFileSync(kettle, `Title: Kettle\nAuthor: A. Writer\n\nINT. KITCHEN - DAY\n\n${kLong}\nJO\nIs it "done" yet? <b>Now</b>?\n\nEXT. HARBOUR - NIGHT\n\nBoats knock together.\n\nJO\nCold out.\n\nSAM\nAlways is.\n\nINT. KITCHEN - NIGHT\n\nMAYA\nAt last.\n\nEXT. HARBOUR - DAY\n\nSAM\nMorning.\n\nINT. OFFICE - DAY\n\nJO\nI quit.\n`);
+  await dOpen(kettle);
+  await dk.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Kettle');
+  await D.saved();
+  const kLines = await D.lines();
+  const kHeads = () => D.lines().then((l) => l.filter((x) => x.startsWith('scene|')).map((x) => x.slice(6)));
+  eq(await kHeads(), ['INT. KITCHEN - DAY', 'EXT. HARBOUR - NIGHT', 'INT. KITCHEN - NIGHT', 'EXT. HARBOUR - DAY', 'INT. OFFICE - DAY'], 'a script of five scenes is in for the production tests');
+
+  // The way in: one row in the menu, one sheet of rows.
+  await desk();
+  eq(await dk.$$eval('[data-testid=sheet] .row[data-act]', (els) => els.map((e) => e.dataset.act)), ['desk-pitch', 'desk-readers', 'desk-sides', 'desk-strips', 'desk-days', 'desk-places', 'desk-breakdown', 'desk-research', 'desk-print'], 'the menu has one row, Pitch and production, that opens every production tool');
+  await dk.screenshot({ path: `${DIR}/64-desk.png` });
+  eq(await tooSmall(), [], 'every row there is big enough for a finger');
+
+  // ----- the pitch page -----
+  await dk.click('[data-act=desk-pitch]');
+  await dk.fill('[data-testid=pitch-logline]', 'A woman waits for a kettle that will not boil.');
+  await dk.fill('[data-testid=pitch-genre]', 'Drama');
+  await dk.fill('[data-testid=pitch-synopsis]', 'Maya fills the kettle.\n\nJo leaves for the harbour.');
+  await dk.fill('[data-testid=pitch-treatment]', 'The long telling of it.');
+  await dk.screenshot({ path: `${DIR}/65-pitch.png` });
+  const pTxt = (await dGet('[data-act=pitch-text]')).bytes.toString('utf8');
+  ok(pTxt.startsWith('KETTLE\nWritten by A. Writer\n\nLOGLINE\nA woman waits for a kettle that will not boil.\n\nGENRE\nDrama\n\nSYNOPSIS\nMaya fills the kettle.\n\nJo leaves for the harbour.') && !pTxt.includes('The long telling'), 'the pitch page saves as text: title, logline, genre, synopsis, and no treatment unless asked');
+  const pPdf = await dGet('[data-act=pitch-pdf]');
+  const pPages = await pdfText(pPdf.bytes);
+  ok(pPdf.name === 'Kettle pitch.pdf' && pPages.length === 1 && /KETTLE.*LOGLINE.*A woman waits.*GENRE.*Drama.*SYNOPSIS.*Jo leaves/.test(pPages[0]), 'and as a one-page PDF');
+  writeFileSync(join(DIR, 'pitch.pdf'), pPdf.bytes);
+  await D.close();
+  await D.saved();
+  await dk.waitForTimeout(400);
+  await dk.reload();
+  await dk.waitForSelector('[data-testid=script] > .b');
+  await desk('desk-pitch');
+  eq(await dk.inputValue('[data-testid=pitch-logline]'), 'A woman waits for a kettle that will not boil.', 'the pitch is kept with the script over a restart');
+
+  // ----- the reader's copy, and the notes coming back -----
+  await desk('desk-readers');
+  const copy = await dGet('[data-act=readers-save]');
+  const copyHtml = copy.bytes.toString('utf8');
+  ok(copy.name === "Kettle (reader's copy).html" && copyHtml.includes('Is it &quot;done&quot; yet? &lt;b&gt;Now&lt;/b&gt;?') && (copyHtml.match(/<\/script>/g) || []).length === 1, 'the reader’s copy is one web page with every line escaped');
+  await D.close();
+  const rd = await ctx7.newPage();
+  rd.on('pageerror', (e) => errors.push(`reader: ${e}`));
+  await rd.goto(`file://${copy.file}`);
+  eq(await rd.$$eval('main p[data-id]', (els) => els.length), kLines.length, 'a reader opens it with no app and no internet: every line is there');
+  await rd.click('p.dialogue:has-text("Cold out.")');
+  await rd.fill('.box textarea', 'Would he say more here? "Cold" is thin.');
+  await rd.click('.box button.go');
+  await rd.click('p.scene:has-text("INT. OFFICE - DAY")');
+  await rd.fill('.box textarea', 'Where is this office?');
+  await rd.click('.box button.go');
+  await rd.fill('#who', 'Robin');
+  await rd.fill('#all', 'I wanted the kettle to boil.');
+  eq(await rd.textContent('#count'), '3 notes', 'the reader taps a line, writes a note, and the page counts them');
+  await rd.screenshot({ path: `${DIR}/66-readers-copy.png` });
+  const [nd] = await Promise.all([rd.waitForEvent('download'), rd.click('#send')]);
+  const notesFile = join(tmpdir(), `sw-notes-${Date.now()}.txt`);
+  await nd.saveAs(notesFile);
+  const notesJson = JSON.parse(readFileSync(notesFile, 'utf8'));
+  ok(nd.suggestedFilename() === 'Kettle - notes from Robin.txt' && notesJson.kind === 'reader-notes' && notesJson.reader === 'Robin' && notesJson.notes.length === 3 && notesJson.notes[0].line === 'Cold out.' && !!notesJson.notes[0].blockId, 'Send my notes saves a small notes file: the reader, the lines, the notes');
+  await rd.reload();
+  eq(await rd.textContent('#count'), '3 notes', 'the reader’s notes are still on the page if they come back to it later');
+  // A browser now and then hands a page that was just reloaded an empty localStorage (it made this
+  // check fail about once in eight runs). The page keeps a second copy in the tab's own storage.
+  eq(await rd.evaluate(() => { const k = Object.keys(sessionStorage).find((x) => x.startsWith('scriptwright-notes-')); return k ? Object.keys(JSON.parse(sessionStorage.getItem(k)).notes).length : -1; }), 2, 'the notes are kept in two places on the reader’s device');
+  await rd.evaluate(() => localStorage.clear());
+  await rd.reload();
+  eq(await rd.textContent('#count'), '3 notes', 'and they are still there when the first place comes back empty');
+  await rd.close();
+
+  // The writer changes one noted line and cuts nothing; the notes still find their lines.
+  await dOpen(notesFile);
+  await dToast(/3 notes from Robin added/);
+  const withNotes = await D.lines();
+  const at = (t) => withNotes.indexOf(t);
+  ok(withNotes[at('dialogue|Cold out.') + 1] === 'note|Robin: Would he say more here? "Cold" is thin.' && withNotes[at('scene|INT. OFFICE - DAY') + 1] === 'note|Robin: Where is this office?' && withNotes[withNotes.length - 1] === 'note|Robin, on the whole script: I wanted the kettle to boil.', 'opening the notes file puts each note under its line, with the reader’s name');
+  await dk.screenshot({ path: `${DIR}/67-notes-back.png` });
+  await dOpen(notesFile);
+  await dToast(/already in the script/);
+  eq((await D.lines()).length, withNotes.length, 'opening the same notes twice adds nothing');
+  await dk.click('[data-testid=script] > .b');
+  await dk.click('[data-testid=pill] [data-act=undo]');
+  await dk.waitForFunction((n) => document.querySelectorAll('[data-testid=script] > .b').length === n, kLines.length);
+  eq(await D.lines(), kLines, 'one Undo takes every note out again');
+  const strange = join(tmpdir(), `sw-notes-other-${Date.now()}.txt`);
+  writeFileSync(strange, JSON.stringify({ ...notesJson, scriptId: 'not-here', title: 'Someone Else' }));
+  await dOpen(strange);
+  await dToast(/That script is not on this device, so nothing was added/);
+  eq(await D.lines(), kLines, 'notes on a script that is not on this device are refused in plain words');
+  // Notes found by a line's words, and a note whose line is gone.
+  const moved = join(tmpdir(), `sw-notes-moved-${Date.now()}.txt`);
+  writeFileSync(moved, JSON.stringify({ ...notesJson, notes: [{ blockId: 'gone-1', line: 'Always is.', note: 'Good.' }, { blockId: 'gone-2', line: 'A line that was cut.', note: 'I liked this.' }] }));
+  await dOpen(moved);
+  await dToast(/2 notes from Robin added, 1 found by its line’s words, 1 at the end because its line is gone/);
+  const movedLines = await D.lines();
+  ok(movedLines[movedLines.indexOf('dialogue|Always is.') + 1] === 'note|Robin: Good.' && /^note\|Robin, on a line that is no longer in the script \(“A line that was cut\.”\): I liked this\.$/.test(movedLines[movedLines.length - 1]), 'a note finds its line by its words, and a note whose line is gone goes at the end and says so');
+  await dk.click('[data-testid=script] > .b');
+  await dk.click('[data-testid=pill] [data-act=undo]');
+  await dk.waitForFunction((n) => document.querySelectorAll('[data-testid=script] > .b').length === n, kLines.length);
+  await D.saved();
+
+  // ----- sides -----
+  await desk('desk-sides');
+  await dk.selectOption('[data-testid=sides-who]', 'JO');
+  eq(await dk.$$eval('[data-testid=sides-scenes] .row.checked b', (els) => els.map((e) => e.textContent)), ['INT. KITCHEN - DAY', 'EXT. HARBOUR - NIGHT', 'INT. OFFICE - DAY'], 'choosing a character picks every scene they speak in');
+  await dk.click('[data-testid=sides-scenes] .row:has-text("INT. KITCHEN - DAY")');
+  await dk.screenshot({ path: `${DIR}/68-sides.png` });
+  eq(await tooSmall(), [], 'the sides sheet has no control too small for a finger');
+  const sides = await dGet('[data-act=sides-save]');
+  const sidesPages = await pdfText(sides.bytes);
+  const sidesAll = sidesPages.join('\n');
+  ok(sides.name === 'Kettle sides JO.pdf' && sidesAll.includes('EXT. HARBOUR - NIGHT') && sidesAll.includes('INT. OFFICE - DAY') && !sidesAll.includes('INT. KITCHEN') && !sidesAll.includes('Morning.') && sidesAll.includes('SIDES: JO - Kettle'), 'the sides PDF holds only the chosen scenes');
+  writeFileSync(join(DIR, 'sides.pdf'), sides.bytes);
+  await D.close();
+
+  // ----- the stripboard -----
+  await desk('desk-strips');
+  const strips = () => dk.$$eval('[data-testid=strips] [data-strip]', (els) => els.map((e) => e.dataset.strip));
+  eq(await strips(), ['1', '2', '3', '4', '5'], 'the stripboard starts in script order');
+  ok((await dText('[data-testid=strip-count]')).startsWith('5 scenes · 0 shooting days · 5 not in a day yet'), 'and says how many scenes are not in a day yet');
+  ok(await dk.$eval('[data-strip="1"]', (e) => e.classList.contains('int-day')) && await dk.$eval('[data-strip="2"]', (e) => e.classList.contains('ext-night')), 'a strip is coloured by inside or outside, day or night');
+  ok(/Inside · day · [\d /]+ pages? · MAYA, JO/i.test(await dText('[data-strip="1"] .strip-main')), 'and shows its length in eighths and its cast');
+  await dk.click('[data-act=strip-sort-place]');
+  eq(await strips(), ['1', '3', '2', '4', '5'], 'Sort by place brings each place’s scenes together');
+  await dk.click('[data-strip="3"] .strip-main');
+  await dk.click('[data-act=strip-day-end]');
+  eq(await strips(), ['1', '3', 'day', '2', '4', '5'], 'End the day after this puts a day’s end under the strip');
+  await dk.click('[data-strip="4"] .strip-main');
+  await dk.click('[data-act=strip-day-end]');
+  await dk.click('[data-act=strip-down]');
+  eq(await strips(), ['1', '3', 'day', '2', 'day', '4', '5'], 'Move down moves a strip past the next one');
+  await dk.click('[data-act=strip-up]');
+  eq(await strips(), ['1', '3', 'day', '2', '4', 'day', '5'], 'and Move up brings it back');
+  // Drag scene 5 by its dots to above scene 2.
+  await dk.$eval('[data-strip="5"]', (e) => e.scrollIntoView({ block: 'center' }));
+  await dk.waitForTimeout(150);
+  const sg = await (await dk.$('[data-strip="5"] [data-grip]')).boundingBox();
+  const st = await (await dk.$('[data-strip="2"]')).boundingBox();
+  await dk.mouse.move(sg.x + sg.width / 2, sg.y + sg.height / 2);
+  await dk.mouse.down();
+  await dk.mouse.move(st.x + 30, st.y + 6, { steps: 8 });
+  await dk.mouse.up();
+  await dk.waitForTimeout(250);
+  eq(await strips(), ['1', '3', 'day', '5', '2', '4', 'day'], 'dragging a strip by its dots moves it into another day');
+  ok((await dText('[data-testid=strip-count]')).startsWith('5 scenes · 2 shooting days · 0 not in a day yet'), 'the board counts its shooting days');
+  await dk.$eval('[data-testid=sheet] .strips', (e) => e.scrollIntoView({ block: 'start' }));
+  await dk.waitForTimeout(150);
+  await dk.screenshot({ path: `${DIR}/69-stripboard.png` });
+  eq(await tooSmall(), [], 'nor the stripboard');
+
+  // ----- day out of days and call sheets -----
+  await dk.click('[data-act=strip-days]');
+  await dk.waitForSelector('[data-testid=dood]');
+  eq(await dk.$$eval('[data-testid=dood] tbody tr', (rows) => rows.map((r) => [...r.children].map((c) => c.textContent).join('|'))), ['JO|S|F|2|0', 'MAYA|SF||1|0', 'SAM||SF|1|0'], 'day out of days: who starts, works and finishes on which day');
+  ok((await dText('[data-testid=dood-key]')).includes('SF = starts and finishes') && (await dText('[data-testid=dood-key]')).includes('who speaks'), 'with a key to the letters');
+  await dk.fill('[data-day="1"] [data-testid=day-date]', 'Mon 3 May');
+  await dk.fill('[data-day="1"] [data-testid=day-call]', '7:00');
+  await dk.fill('[data-day="1"] [data-testid=day-note]', 'Bring coats.');
+  await dk.screenshot({ path: `${DIR}/70-days.png` });
+  eq(await tooSmall(), [], 'nor the days sheet');
+  const callTxt = (await dGet('[data-day="1"] [data-act=call-text]')).bytes.toString('utf8');
+  ok(/CALL SHEET/.test(callTxt) && /Day 1 of 2/.test(callTxt) && callTxt.includes('Mon 3 May') && callTxt.includes('7:00') && callTxt.includes('Bring coats.') && callTxt.includes('INT. KITCHEN - DAY') && callTxt.includes('INT. KITCHEN - NIGHT') && !callTxt.includes('HARBOUR') && callTxt.includes('Cast: MAYA, JO') && !callTxt.includes('SAM'), 'a call sheet lists the day’s date, call time, scenes and cast');
+  const callPdf = await dGet('[data-day="1"] [data-act=call-pdf]');
+  const callPages = await pdfText(callPdf.bytes);
+  ok(callPdf.name === 'Kettle call sheet day 1.pdf' && callPages.length === 1 && callPages[0].includes('Mon 3 May') && callPages[0].includes('INT. KITCHEN - NIGHT'), 'and saves as a PDF');
+  writeFileSync(join(DIR, 'callsheet.pdf'), callPdf.bytes);
+  const allCalls = await dGet('[data-act=calls-pdf]');
+  eq((await pdfText(allCalls.bytes)).length, 2, 'every day’s call sheet in one PDF starts each day on its own page');
+  const doodPdf = await dGet('[data-act=dood-pdf]');
+  ok((await pdfText(doodPdf.bytes)).join(' ').includes('MAYA') && doodPdf.name === 'Kettle day out of days.pdf', 'the day-out-of-days table saves as a PDF');
+  writeFileSync(join(DIR, 'dood.pdf'), doodPdf.bytes);
+  ok((await dGet('[data-act=dood-text]')).bytes.toString('utf8').includes('S = starts (first day of work)'), 'and as text, with the key');
+  await D.close();
+
+  // ----- location cards -----
+  await desk('desk-places');
+  eq(await dk.$$eval('[data-testid=place-list] .entry b', (els) => els.map((e) => e.textContent)), ['HARBOUR', 'KITCHEN', 'OFFICE'], 'Locations lists every place named in a heading');
+  await dk.click('[data-testid=place-list] .entry:has-text("OFFICE")');
+  await dk.fill('[data-testid=place-address]', '4 Quay Road');
+  await dk.fill('[data-testid=place-contact]', 'The harbour master');
+  await dk.click('[data-act=place-back]');
+  await dk.click('[data-testid=place-list] .entry:has-text("KITCHEN")');
+  await dk.fill('[data-testid=place-address]', '12 Mill Lane');
+  await dk.fill('[data-testid=place-notes]', 'Low ceiling.');
+  eq(await dk.$$eval('[data-testid=place-scenes] .entry b', (els) => els.map((e) => e.textContent)), ['1. INT. KITCHEN - DAY', '3. INT. KITCHEN - NIGHT'], 'a location card lists the scenes set there');
+  await dk.screenshot({ path: `${DIR}/71-place.png` });
+  eq(await tooSmall(), [], 'nor a location card');
+  await dk.fill('[data-testid=place-rename]', 'galley');
+  await dk.click('[data-act=place-rename-go]');
+  await dk.waitForFunction(() => document.querySelector('[data-testid=sheet] h2, [data-testid=sheet] header')?.textContent.includes('GALLEY'));
+  eq(await dk.inputValue('[data-testid=place-address]'), '12 Mill Lane', 'renaming a place takes its card along');
+  await D.close();
+  eq((await kHeads()).filter((h) => h.includes('GALLEY')), ['INT. GALLEY - DAY', 'INT. GALLEY - NIGHT'], 'and changes every heading set there');
+  // A heading changed some other way: the card is kept and shown, and can be moved to the new name.
+  await D.menu(); await dk.click(`${scope} [data-act=find]`); await dk.waitForSelector('[data-testid=find-q]');
+  await dk.fill('[data-testid=find-q]', 'OFFICE');
+  await dk.fill('[data-testid=find-to]', 'STUDY');
+  await dk.click('[data-act=replace-all]');
+  await D.close();
+  await desk('desk-places');
+  eq(await dk.$$eval('[data-testid=place-orphans] .entry b', (els) => els.map((e) => e.textContent)), ['OFFICE'], 'a card whose place is in no heading any more is kept and listed, not lost');
+  await dk.screenshot({ path: `${DIR}/72-places.png` });
+  await dk.click('[data-testid=place-orphans] .entry');
+  await dk.waitForSelector('[data-testid=place-orphan]');
+  await dk.selectOption('[data-testid=place-move-to]', 'STUDY');
+  await dk.click('[data-act=place-move]');
+  await dk.waitForSelector('[data-testid=place-scenes]');
+  eq(await dk.inputValue('[data-testid=place-address]'), '4 Quay Road', 'and moves to the place’s new name');
+  await dk.click('[data-act=place-back]');
+  ok(!(await dk.$('[data-testid=place-orphans]')), 'leaving no card behind');
+  const placesTxt = (await dGet('[data-act=places-text]')).bytes.toString('utf8');
+  ok(placesTxt.includes('GALLEY') && placesTxt.includes('12 Mill Lane') && placesTxt.includes('Low ceiling.') && placesTxt.includes('STUDY') && placesTxt.includes('4 Quay Road'), 'the locations report has each place’s card and scenes');
+  ok((await pdfText((await dGet('[data-act=places-pdf]')).bytes)).join(' ').includes('12 Mill Lane'), 'and saves as a PDF');
+  // The call sheet picks the address up.
+  await desk('desk-days');
+  ok((await dGet('[data-day="1"] [data-act=call-text]')).bytes.toString('utf8').includes('12 Mill Lane'), 'a call sheet gives the address from the location card');
+  await D.close();
+
+  // ----- header, footer and CONTINUED -----
+  const pageCount = async () => { await dk.click('[data-act=pages]'); await dk.waitForSelector('[data-testid=page-view] .sheet-page'); return (await dk.$$('[data-testid=page-view] .sheet-page')).length; };
+  const kBefore = await pageCount();
+  const rowsBefore = await dk.$$eval('.sheet-page .r:not(.margin-line)', (els) => els.map((e) => e.textContent));
+  ok(kBefore >= 2 && !(await dk.$('[data-margin]')), 'nothing is in the margins until it is turned on');
+  await D.menu(); await dk.click(`${scope} .row:has-text("Export")`); await dk.waitForSelector('[data-act=export-pdf]');
+  const plainPdf = await dGet('[data-act=export-pdf]');
+  await desk('desk-print');
+  await dk.click('[data-testid=sheet] .row[role=switch]:has-text("CONTINUED")');
+  await dk.click('[data-field=print-header-title]');
+  await dk.fill('[data-testid=print-footer]', 'Draft of {date} · page {page}');
+  await dk.click('[data-testid=print-header]');
+  ok((await dText('[data-testid=print-header-sample]')).includes('Kettle'), 'the sheet shows how the header will read');
+  await dk.screenshot({ path: `${DIR}/73-print.png` });
+  eq(await tooSmall(), [], 'nor the margins sheet');
+  await D.close();
+  eq(await pageCount(), kBefore, 'the page count is the same with a header, a footer and CONTINUED on');
+  eq(await dk.$$eval('.sheet-page .r:not(.margin-line)', (els) => els.map((e) => e.textContent)), rowsBefore, 'and every line is where it was');
+  const marg = await dk.$$eval('.sheet-page', (pgs) => pgs.map((p) => Object.fromEntries([...p.querySelectorAll('[data-margin]')].map((e) => [e.dataset.margin, e.textContent]))));
+  ok(marg[0].header === 'Kettle' && /^Draft of .+ · page 1$/.test(marg[0].footer) && marg[0].bottom === '(CONTINUED)' && !marg[0].top && marg[1].top === 'CONTINUED:' && /page 2$/.test(marg[1].footer), 'the page view shows them in the margins: (CONTINUED) where the first scene runs over, CONTINUED: at the top of the next page');
+  ok(await dk.$$eval('.sheet-page', (pgs) => pgs.every((p) => { const b = p.getBoundingClientRect(); return [...p.querySelectorAll('[data-margin]')].every((e) => { const r = e.getBoundingClientRect(); return r.top >= b.top && r.bottom <= b.bottom + 1 && r.right <= b.right + 1; }); })), 'and they stay inside the page');
+  await dk.screenshot({ path: `${DIR}/74-margins.png` });
+  await D.menu(); await dk.click(`${scope} .row:has-text("Export")`); await dk.waitForSelector('[data-act=export-pdf]');
+  const margPdf = await dGet('[data-act=export-pdf]');
+  const margPages = await pdfText(margPdf.bytes), plainPages = await pdfText(plainPdf.bytes);
+  ok(margPages.length === plainPages.length && !plainPages.join(' ').includes('CONTINUED') && margPages.join(' ').includes('(CONTINUED)') && margPages.join(' ').includes('CONTINUED:') && /Draft of .+ · page 2/.test(margPages.join(' ')), 'the PDF prints them too, on the same number of pages');
+  writeFileSync(join(DIR, 'margins.pdf'), margPdf.bytes);
+  await dk.click('[data-act=write]');
+
+  // ----- research on a scene -----
+  await desk('desk-research');
+  await dk.click('[data-testid=research-scenes] .entry:has-text("EXT. HARBOUR - NIGHT")');
+  await dk.fill('[data-testid=link-url]', 'example.org/tea');
+  await dk.fill('[data-testid=link-title]', 'How tea is made');
+  await dk.click('[data-act=link-add]');
+  await dk.waitForSelector('[data-testid=link-list] [data-act=link-open]');
+  ok((await dText('[data-testid=link-list]')).includes('How tea is made') && (await dText('[data-testid=link-list]')).includes('https://example.org/tea'), 'a link is kept with the scene, with https put in front');
+  const [pop] = await Promise.all([ctx7.waitForEvent('page'), dk.click('[data-act=link-open]')]);
+  await pop.waitForURL('https://example.org/tea');
+  ok(true, 'tapping the link opens it in the browser');
+  await pop.close();
+  const bigPng = join(tmpdir(), `sw-pic-${Date.now()}.png`);
+  writeFileSync(bigPng, Buffer.from((await dk.evaluate(() => { const c = document.createElement('canvas'); c.width = 2000; c.height = 1000; const g = c.getContext('2d'); g.fillStyle = '#2b6'; g.fillRect(0, 0, 2000, 1000); g.fillStyle = '#fff'; g.font = '200px sans-serif'; g.fillText('HARBOUR', 400, 560); return c.toDataURL('image/png'); })).split(',')[1], 'base64'));
+  await dk.setInputFiles('[data-testid=pic-file]', bigPng);
+  await dk.waitForSelector('[data-testid=pic-list] img');
+  const picIs = await dk.$eval('[data-testid=pic-list] img', (i) => i.decode().then(() => ({ w: i.naturalWidth, h: i.naturalHeight, jpeg: i.src.startsWith('data:image/jpeg') })));
+  eq(picIs, { w: 1280, h: 640, jpeg: true }, 'a picture is made smaller (1280 on its longest side) and kept as a JPEG');
+  ok((await dText('[data-testid=pic-note]')).includes('do not travel with Sync'), 'the sheet says plainly that pictures stay on this device and in backups');
+  await dk.$eval('[data-testid=pic-list]', (e) => e.scrollIntoView({ block: 'center' }));
+  await dk.waitForTimeout(200);
+  await dk.screenshot({ path: `${DIR}/75-research.png` });
+  eq(await tooSmall(), [], 'nor the research sheet');
+  await dk.click('[data-act=research-card]');
+  await dk.waitForSelector('[data-act=scene-research]');
+  ok((await dText('[data-act=scene-research]')).includes('2'), 'the scene card has a Research button that counts what is kept');
+  await D.close();
+  await D.saved();
+  await dk.waitForTimeout(500);
+  await dk.reload();
+  await dk.waitForSelector('[data-testid=script] > .b');
+  await desk('desk-research');
+  ok((await dText('[data-testid=research-scenes] .entry:has-text("EXT. HARBOUR - NIGHT")')).includes('1 link · 1 picture'), 'links and pictures are still with the scene after a restart');
+  await dk.click('[data-testid=research-scenes] .entry:has-text("EXT. HARBOUR - NIGHT")');
+  await dk.waitForSelector('[data-testid=pic-list] img');
+  await dk.click('[data-act=pic-drop]');
+  await dk.waitForSelector('[data-testid=pic-list] img', { state: 'detached' });
+  await dk.click('[data-act=link-drop]');
+  await dk.waitForSelector('[data-act=link-open]', { state: 'detached' });
+  ok(true, 'a picture and a link can be removed');
+  await D.close();
+  // Research never prints.
+  await D.menu(); await dk.click(`${scope} .row:has-text("Export")`); await dk.waitForSelector('[data-act=export-sides]');
+  ok(!!(await dk.$('[data-act=export-print]')) && !!(await dk.$('[data-act=export-readers]')), 'Export also leads to sides, the reader’s copy and the margins');
+  await D.close();
+
+  // ----- a format without INT. and EXT.: what makes no sense is not offered, and says why -----
+  await D.menu(); await dk.click(`${scope} [data-act=new]`);
+  await dk.fill('[data-testid=new-title]', 'Desk Comic');
+  await dk.selectOption('[data-testid=new-format]', 'comic');
+  await dk.click('[data-testid=sheet] button[type=submit]');
+  await dk.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Desk Comic');
+  await desk();
+  eq(await dk.$$eval('[data-testid=sheet] .row[data-act]', (els) => els.map((e) => e.dataset.act)), ['desk-pitch', 'desk-readers', 'desk-breakdown', 'desk-research', 'desk-print'], 'a graphic novel is offered only the tools that fit it');
+  ok((await dText('[data-testid=desk-format-note]')).includes('graphic novel'), 'and is told why the others are not there');
+  await dk.screenshot({ path: `${DIR}/76-desk-comic.png` });
+  await dk.click('[data-act=desk-print]');
+  ok(!!(await dk.$('[data-testid=print-format-note]')) && !(await dk.$('[data-testid=sheet] .row[role=switch]')), 'CONTINUED is not offered for it; a header and a footer are');
+  await D.close();
+  await ctx7.close();
+
+  // =====================================================================================
+  // Settings: the bin, the lock, the sprint, text shortcuts, text size and contrast, the notice
+  // about new builds, Try this build, Word files, names for every button, and saves that are on
+  // the device before the status says so.
+  // =====================================================================================
+  {
+  const ctx8 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  const asked = [];
+  await ctx8.route('**/api.github.com/**', (r) => {
+    asked.push({ url: r.request().url(), headers: r.request().headers() });
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tag_name: 'build-999999', name: 'Scriptwright build 999999', html_url: 'https://github.com/SirBigSad/scriptwright/releases/tag/build-999999' }) });
+  });
+  await ctx8.route('**/github.com/SirBigSad/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>release</title>the release page' }));
+  const kt = await ctx8.newPage();
+  kt.on('pageerror', (e) => errors.push(`kit: ${e}`));
+  kt.on('console', (c) => { if (c.type() === 'error') errors.push(`kit: ${c.text()}`); });
+  kt.on('dialog', (g) => g.accept());
+  const KT = on(kt);
+  const kToast = (re) => kt.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-testid=toast]')?.textContent ?? ''), re.source);
+  const kSaved = () => kt.waitForFunction(() => / saved$/.test(document.querySelector('[data-testid=status]')?.textContent ?? ''));
+  const settings = async (act) => {
+    if (await kt.$('[data-testid=sheet]')) await KT.close();
+    await KT.menu(); await kt.click(`${scope} [data-act=settings]`); await kt.waitForSelector('[data-act=set-bin]'); await kt.waitForTimeout(320);
+    if (act) { await kt.click(`[data-act=${act}]`); await kt.waitForTimeout(250); }
+  };
+  const newScript = async (title) => {
+    await KT.menu(); await kt.click(`${scope} [data-act=new]`);
+    await kt.fill('[data-testid=new-title]', title);
+    await kt.click('[data-testid=sheet] button[type=submit]');
+    await kt.waitForFunction((t) => document.querySelector('[data-testid=title]')?.textContent === t, title);
+    await kt.click('[data-testid=script] > .b');
+  };
+  /** Types at the very end of line k (counted from 1). */
+  const typeAt = async (k, text) => {
+    await kt.click(`[data-testid=script] > .b:nth-child(${k})`);
+    await kt.evaluate((n) => { const el = document.querySelectorAll('[data-testid=script] > .b')[n - 1]; const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); }, k);
+    await kt.keyboard.type(text);
+  };
+  /** Buttons and fields in view that a screen reader could not name. */
+  const nameless = (root = 'body') => kt.$$eval(`${root} button, ${root} [role=button], ${root} input, ${root} select, ${root} textarea`, (els) => els.filter((e) => {
+    const r = e.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(e).visibility === 'hidden' || e.closest('[inert]')) return false;
+    const label = e.getAttribute('aria-label') || e.getAttribute('title') || (e.getAttribute('aria-labelledby') && document.getElementById(e.getAttribute('aria-labelledby'))?.textContent) || '';
+    const own = e.matches('button, [role=button]') ? (e.textContent || '').trim() : '';
+    const wrapped = e.matches('input, select, textarea') ? (e.closest('label')?.textContent || (e.id && document.querySelector(`label[for="${e.id}"]`)?.textContent) || e.getAttribute('placeholder') || '').trim() : '';
+    return !(label.trim() || own || wrapped);
+  }).map((e) => `${e.tagName.toLowerCase()}${e.dataset.act ? `[data-act=${e.dataset.act}]` : ''}${e.dataset.testid ? `[data-testid=${e.dataset.testid}]` : ''}.${String(e.className).replace(/\s+/g, '.')} in ${e.parentElement?.className || e.parentElement?.tagName}`));
+
+  await kt.goto(`http://localhost:${PORT}/`);
+  await kt.waitForSelector('[data-testid=script] > .b');
+  await kt.evaluate(() => document.fonts.ready);
+  console.log('Settings, the bin, the lock and the rest');
+
+  // ----- nothing asks the internet unless it was switched on -----
+  await kt.waitForTimeout(400);
+  eq(asked.length, 0, 'with the notice about new builds off (as it starts), nothing is asked of GitHub');
+
+  // ----- Settings, and what a browser cannot do -----
+  await settings();
+  ok(!!(await kt.$('[data-testid=auto-none]')) && !(await kt.$('[data-act=set-autobackups]')), 'in a browser the automatic backup switch is not shown, and the sheet says why');
+  ok(await kt.evaluate(() => document.querySelector('[data-testid=sheet]').contains(document.activeElement)), 'opening a sheet moves the keyboard’s place into it');
+  eq(await kt.getAttribute('[data-testid=sheet]', 'role'), 'dialog', 'a sheet is a dialog');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button in Settings has a name');
+  await kt.screenshot({ path: `${DIR}/80-settings.png` });
+  await kt.keyboard.press('Escape');
+  await kt.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+  ok(true, 'Escape closes a sheet');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+
+  // ----- the bin -----
+  await newScript('Bin Me');
+  await kt.keyboard.type('INT. SHED - DAY');
+  await kt.keyboard.press('Enter');
+  await kt.keyboard.type('A spade leans on the wall.');
+  await kSaved();
+  await KT.menu();
+  await kt.click(`${scope} [aria-label="Delete Bin Me"]`);
+  await kToast(/Moved to the bin/);
+  ok(!(await KT.scripts()).includes('Bin Me'), 'a deleted script leaves the list');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  await settings();
+  ok((await kt.textContent('[data-testid=bin-count]')).startsWith('1 deleted script'), 'Settings says one script waits in the bin, also after the app was closed');
+  await kt.click('[data-act=set-bin]');
+  await kt.waitForSelector('[data-testid=bin-list]');
+  ok(/Bin Me/.test(await kt.textContent('[data-testid=bin-list]')) && /30 days left/.test(await kt.textContent('[data-testid=bin-list]')), 'the bin lists it with its days left');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button in the bin has a name');
+  await kt.screenshot({ path: `${DIR}/81-bin.png` });
+  await kt.click('[data-act=bin-back]');
+  await kt.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Bin Me');
+  eq(await KT.lines(), ['scene|INT. SHED - DAY', 'action|A spade leans on the wall.'], 'Put back brings the script back whole, and opens it');
+  // Words typed a moment before the delete, not yet saved (the save that follows typing is held back here), go into the bin too.
+  await kSaved();
+  await kt.evaluate(() => { const real = window.setTimeout; window.__realTimeout = real; window.setTimeout = (f, ms, ...a) => real(f, ms === 700 ? 600000 : ms, ...a); });
+  await typeAt(2, ' A rake beside it.');
+  ok(!/ saved$/.test(await kt.textContent('[data-testid=status]')), 'the last words typed are not saved yet');
+  await KT.menu();
+  await kt.click(`${scope} [aria-label="Delete Bin Me"]`);
+  await kToast(/Moved to the bin/);
+  await kt.evaluate(() => { window.setTimeout = window.__realTimeout; });
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await settings('set-bin');
+  await kt.click('[data-act=bin-back]');
+  await kt.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Bin Me');
+  eq(await KT.lines(), ['scene|INT. SHED - DAY', 'action|A spade leans on the wall. A rake beside it.'], 'a script deleted with unsaved words goes to the bin with those words');
+  await KT.menu();
+  await kt.click(`${scope} [aria-label="Delete Bin Me"]`);
+  await kToast(/Moved to the bin/);
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await settings('set-bin');
+  await kt.click('[data-act=bin-purge]');
+  await kt.waitForSelector('[data-testid=bin-empty]');
+  ok(true, 'Delete for good empties it from the bin');
+  await KT.close();
+
+  // ----- text shortcuts -----
+  await newScript('Kit Draft');
+  await kt.keyboard.type('INT. KITCHEN - DAY');
+  await kt.keyboard.press('Enter');
+  await settings('set-shortcuts');
+  await kt.fill('[data-testid=short-from]', 'mk');
+  await kt.fill('[data-testid=short-to]', 'MAYA KOWALSKI');
+  await kt.click('[data-act=short-add]');
+  await kt.waitForSelector('[data-testid=short-list]');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Text shortcuts has a name');
+  await kt.screenshot({ path: `${DIR}/82-shortcuts.png` });
+  await KT.close();
+  await typeAt(2, 'Enter mk ');
+  eq((await KT.lines())[1], 'action|Enter MAYA KOWALSKI ', 'the letters and a space become the phrase');
+  await kt.keyboard.press('Control+z');
+  eq((await KT.lines())[1], 'action|Enter mk ', 'one undo gives the letters back');
+  await kt.keyboard.type('and amk, then mk.');
+  eq((await KT.lines())[1], 'action|Enter mk and amk, then MAYA KOWALSKI.', 'never inside a longer word; a full stop works like a space');
+  await settings('set-shortcuts');
+  await kt.click('[data-testid=sheet] [role=switch]');
+  await KT.close();
+  await typeAt(2, ' mk ');
+  ok((await KT.lines())[1].endsWith('MAYA KOWALSKI. mk '), 'switched off, the letters stay letters');
+  await settings('set-shortcuts');
+  await kt.click('[data-testid=sheet] [role=switch]');
+  await KT.close();
+
+  // ----- the writing sprint -----
+  await kSaved();
+  await KT.menu(); await kt.click(`${scope} [data-act=sprint]`); await kt.waitForSelector('[data-act=sprint-start]');
+  ok(!!(await kt.$('[data-testid=sprint-none]')), 'no sprints yet');
+  await kt.click('[data-testid=sheet] [data-min="5"]');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in the sprint sheet has a name');
+  await kt.click('[data-act=sprint-start]');
+  await kt.waitForSelector('[data-act=sprint-chip]');
+  ok(/^[45]:\d\d$/.test(await kt.textContent('[data-act=sprint-chip]')), 'a small clock counts down in the top bar');
+  ok(/Writing sprint: \d:\d\d left/.test(await kt.getAttribute('[data-act=sprint-chip]', 'aria-label')), 'and it has a name that says what it is');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await typeAt(2, 'four more words here');
+  await kt.waitForFunction(() => /saving/.test(document.querySelector('[data-testid=status]')?.textContent ?? '')).catch(() => {});
+  await kSaved();
+  await kt.screenshot({ path: `${DIR}/83-sprint-running.png` });
+  await kt.click('[data-act=sprint-chip]');
+  await kt.waitForSelector('[data-testid=sprint-words]');
+  eq((await kt.textContent('[data-testid=sprint-words] b')), '4', 'the sprint counts the words written since it started');
+  await kt.click('[data-act=sprint-stop]');
+  await kToast(/Sprint stopped: 4 words/);
+  await kt.waitForSelector('[data-testid=sprint-list]');
+  ok(/4 words/.test((await kt.textContent('[data-testid=sprint-list]')).replace(/\s+/g, ' ')) && !(await kt.$('[data-act=sprint-chip]')), 'stopped, it says the words, lists the sprint and the clock goes');
+  await kt.screenshot({ path: `${DIR}/84-sprint-done.png` });
+  await KT.close();
+
+  // ----- Word files out and in -----
+  const before8 = await KT.lines();
+  await KT.menu(); await kt.click(`${scope} .row:has-text("Export")`); await kt.waitForSelector('[data-act=export-docx]');
+  const [wd] = await Promise.all([kt.waitForEvent('download'), kt.click('[data-act=export-docx]')]);
+  const wordFile = join(tmpdir(), `sw-kit-${Date.now()}.docx`);
+  await wd.saveAs(wordFile);
+  const wordBytes = readFileSync(wordFile);
+  ok(wd.suggestedFilename() === 'Kit Draft.docx' && wordBytes.subarray(0, 2).toString() === 'PK' && wordBytes.length > 1500, `Export saves a Word file (${wordBytes.length} bytes)`);
+  if (await kt.$('[data-testid=sheet]')) await KT.close();
+  await KT.menu();
+  const [wch] = await Promise.all([kt.waitForEvent('filechooser'), kt.click(`${scope} [data-act=import]`)]);
+  await wch.setFiles(wordFile);
+  await kt.waitForFunction(() => document.querySelectorAll('[data-testid=script-list] b').length >= 3);
+  await kt.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Kit Draft');
+  await kt.waitForTimeout(200);
+  eq((await KT.lines()).map((l) => l.trimEnd()), before8.map((l) => l.trimEnd()), 'the Word file opens again as the same lines');
+  eq((await KT.scripts()).filter((t) => t === 'Kit Draft').length, 2, 'as a script of its own');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+
+  // ----- text size and high contrast -----
+  const sizeOf = (sel) => kt.$eval(sel, (e) => parseFloat(getComputedStyle(e).fontSize));
+  const normal = await sizeOf('[data-testid=script]');
+  await KT.menu(); await kt.click(`${scope} .row:has-text("Look")`); await kt.waitForSelector('[data-testid=text-size]');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Look has a name');
+  await kt.click('[data-testid=text-size] [data-size="150"]');
+  await kt.waitForTimeout(100);
+  await kt.screenshot({ path: `${DIR}/85-look-large.png` });
+  ok(Math.abs((await sizeOf('[data-testid=script]')) - normal * 1.5) < 0.1 && Math.abs((await sizeOf('[data-testid=sheet] h2')) - 17 * 1.5) < 0.1, 'Text size makes the page you write in and the app’s own words larger');
+  ok(await kt.$$eval('[data-testid=sheet] button', (els) => els.every((e) => e.scrollWidth <= e.clientWidth + 1)), 'at the largest size no button’s words are cut off in Look');
+  await kt.click('[data-theme=contrast]');
+  eq(await kt.evaluate(() => [document.documentElement.classList.contains('theme-contrast'), getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color, getComputedStyle(document.querySelector('[data-testid=sheet] .hint')).color]), [true, 'rgb(255, 255, 255)', 'rgb(0, 0, 0)', 'rgb(26, 26, 26)'], 'High contrast is black on white, with no faded text');
+  await KT.close();
+  await kSaved();
+  await kt.screenshot({ path: `${DIR}/86-contrast-large.png` });
+  // On a narrow phone with large text the status must not lose "saved" to the edge of the screen.
+  const cutOff = await kt.$eval('[data-testid=status] .sv', (e) => { const r = e.getBoundingClientRect(), box = e.closest('.title').getBoundingClientRect(); return r.width < 20 || r.right > box.right + 0.5 || e.scrollWidth > e.clientWidth + 1; });
+  ok(!cutOff && / saved$/.test(await kt.textContent('[data-testid=status]')), 'with the largest text the top bar still says “saved” in full');
+  await kt.click('[data-act=pages]');
+  await kt.waitForSelector('.sheet-page');
+  eq(await sizeOf('.sheet-page'), 16, 'the page view stays as it prints');
+  await kt.screenshot({ path: `${DIR}/87-contrast-pages.png` });
+  await kt.click('[data-act=write]');
+  await kSaved();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  ok(Math.abs((await sizeOf('[data-testid=script]')) - normal * 1.5) < 0.1 && await kt.evaluate(() => document.documentElement.classList.contains('theme-contrast')), 'both are kept when the app is opened again');
+  await KT.menu();
+  await kt.waitForTimeout(320);
+  await kt.screenshot({ path: `${DIR}/88-contrast-menu.png` });
+  await kt.click(`${scope} .row:has-text("Look")`); await kt.waitForSelector('[data-testid=text-size]');
+  await kt.click('[data-testid=text-size] [data-size="100"]');
+  await kt.click('[data-theme=linen]');
+  await KT.close();
+  eq(await sizeOf('[data-testid=script]'), normal, 'Normal puts the size back');
+
+  // ----- every button on the main screens has a name -----
+  eq(await nameless(), [], 'every button in the writing view has a name');
+  await KT.menu();
+  eq(await nameless(), [], 'every button in the menu has a name');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await kt.click('[data-act=pages]'); await kt.waitForSelector('.sheet-page');
+  eq(await nameless(), [], 'every button in the page view has a name');
+  await kt.click('[data-act=board]'); await kt.waitForSelector('[data-testid=board]');
+  eq(await nameless(), [], 'every button on the cards has a name');
+  await kt.click('[data-act=write]');
+  for (const [row, what] of [['.row:has-text("Export")', 'Export'], ['.row:has-text("Help")', 'Help'], ['[data-act=sync]', 'Sync and backup'], ['[data-act=find]', 'Find and replace'], ['[data-act=goals]', 'Writing goals']]) {
+    await KT.menu(); await kt.click(`${scope} ${row}`); await kt.waitForSelector('[data-testid=sheet]');
+    eq(await nameless('[data-testid=sheet]'), [], `every button and field in ${what} has a name`);
+    await kt.keyboard.press('Escape');
+    await kt.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+    if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  }
+
+  // ----- saved means saved: a setting changed just before the app closes is there afterwards -----
+  let kept = 0;
+  for (let i = 0; i < 6; i++) {
+    const want = i % 2 ? 'write' : 'pages';
+    await kt.click(`[data-act=${want}]`);
+    await kSaved();
+    await kt.reload();
+    await kt.waitForSelector('[data-testid=status]');
+    await kt.waitForSelector(want === 'pages' ? '.sheet-page' : '[data-testid=script] > .b');
+    if ((await kt.getAttribute(`[data-act=${want}]`, 'aria-pressed')) === 'true') kept++;
+  }
+  eq(kept, 6, 'six times over, the view chosen just before closing is the view after opening');
+  await kt.click('[data-act=write]');
+
+  // ----- the notice about new builds -----
+  await settings();
+  eq(asked.length, 0, 'still nothing was asked of GitHub');
+  await kt.click('[data-testid=sheet] [role=switch]:has-text("Tell me about new builds")');
+  await kToast(/Build 999999 is out/);
+  eq(asked.map((a) => a.url), ['https://api.github.com/repos/SirBigSad/scriptwright/releases/latest'], 'switched on, it asks the one public address, once');
+  ok(!asked[0].headers.authorization && !asked[0].headers.cookie, 'and sends no token and no cookie with it');
+  await kt.waitForSelector('[data-act=update-open]');
+  await kt.screenshot({ path: `${DIR}/89-update.png` });
+  await KT.close();
+  await KT.menu();
+  await kt.waitForSelector(`${scope} [data-act=update-row]`);
+  const [pop] = await Promise.all([ctx8.waitForEvent('page'), kt.click(`${scope} [data-act=update-row]`)]);
+  await pop.waitForLoadState().catch(() => {});
+  eq(pop.url(), 'https://github.com/SirBigSad/scriptwright/releases/tag/build-999999', 'the row in the menu opens the release’s page');
+  await pop.close();
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await kSaved();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  await kt.waitForTimeout(500);
+  eq(asked.length, 1, 'opened again the same day, it does not ask again');
+  await settings();
+  await kt.click('[data-testid=sheet] [role=switch]:has-text("Tell me about new builds")');
+  ok(!(await kt.$('[data-act=update-open]')), 'switched off, the notice goes');
+  await KT.close();
+  await KT.menu();
+  ok(!(await kt.$(`${scope} [data-act=update-row]`)), 'and so does the row in the menu');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+
+  // ----- Try this build -----
+  await settings('set-tryout');
+  await kt.waitForSelector('.try-step');
+  const steps8 = await kt.$$eval('.try-step', (els) => els.map((e) => e.dataset.step));
+  ok(steps8.includes('bin') && steps8.includes('s-write') && !steps8.includes('s-pen') && !steps8.includes('autobackup'), 'the checklist has this build’s steps and the standing ones, without those a browser cannot do');
+  await kt.click(`.try-step[data-step="${steps8[0]}"] [data-v=works]`);
+  await kt.click(`.try-step[data-step="${steps8[1]}"] [data-v=wrong]`);
+  await kt.fill(`.try-step[data-step="${steps8[1]}"] [data-testid=try-note]`, 'the toast was cut off');
+  await kt.click(`.try-step[data-step="${steps8[2]}"] [data-v=skip]`);
+  ok(/^1 work · 1 wrong · 1 skipped · \d+ not tried$/.test((await kt.textContent('[data-testid=try-tally]')).trim()), 'Works, Wrong and Skip are counted');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Try this build has a name');
+  await kt.screenshot({ path: `${DIR}/90-tryout.png` });
+  const [td] = await Promise.all([kt.waitForEvent('download'), kt.click('[data-act=try-share]')]);
+  const tryFile = join(tmpdir(), `sw-kit-${Date.now()}-try.txt`);
+  await td.saveAs(tryFile);
+  const tryText = readFileSync(tryFile, 'utf8');
+  ok(tryText.includes(`[WORKS] ${steps8[0]}:`) && tryText.includes('Note: the toast was cut off') && tryText.includes('tester results · build'), 'Share results saves the steps, the marks and the note as text');
+  ok(!tryText.includes('MAYA KOWALSKI') && !tryText.includes('KITCHEN - DAY') && !tryText.includes('Kit Draft'), 'with nothing from the scripts in it');
+  await KT.close();
+  await kSaved();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  await settings('set-tryout');
+  eq(await kt.getAttribute(`.try-step[data-step="${steps8[0]}"] [data-v=works]`, 'aria-pressed'), 'true', 'the marks are kept on the device');
+  await KT.close();
+
+  // ----- the lock -----
+  await settings('set-lock');
+  ok(/does not encrypt/.test(await kt.textContent('[data-testid=lock-honest]')) && /forget the PIN/.test(await kt.textContent('[data-testid=lock-forgot]')), 'before a PIN is set, the sheet says what the lock does not do and what a forgotten PIN means');
+  ok(await kt.isDisabled('[data-act=pin-set]'), 'the lock cannot be turned on without a PIN');
+  await kt.fill('[data-testid=pin-new]', '4821');
+  await kt.fill('[data-testid=pin-again]', '4822');
+  ok(await kt.isDisabled('[data-act=pin-set]'), 'nor when the two PINs differ');
+  await kt.fill('[data-testid=pin-again]', '4821');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Lock has a name');
+  ok(/In the phone app, screenshots of Scriptwright are off while a PIN is set/.test(await kt.textContent('[data-testid=lock-shots]')), 'the Lock sheet says screenshots are off on the phone while a PIN is set');
+  await kt.screenshot({ path: `${DIR}/91-lock-setup.png` });
+  await kt.click('[data-act=pin-set]');
+  await kToast(/The lock is on/);
+  await kt.waitForSelector('[data-testid=lock-on]');
+  const setting = (key) => kt.evaluate((k) => new Promise((res) => { const q = indexedDB.open('scriptwright_v1'); q.onsuccess = () => { const g = q.result.transaction('settings').objectStore('settings').get(k); g.onsuccess = () => { q.result.close(); res(g.result ? g.result.value : null); }; }; }), key);
+  const dropSetting = (key) => kt.evaluate((k) => new Promise((res) => { const q = indexedDB.open('scriptwright_v1'); q.onsuccess = () => { const tx = q.result.transaction('settings', 'readwrite'); tx.objectStore('settings').delete(k); tx.oncomplete = () => { q.result.close(); res(true); }; }; }), key);
+  eq(await setting('lockOn'), true, 'that a PIN is set is noted apart from the PIN, among this device’s settings');
+  const stored = await kt.evaluate(() => localStorage.getItem('sw2.secret.lock-pin'));
+  ok(!!stored && !stored.includes('4821') && JSON.parse(stored).kdf === 'PBKDF2-SHA256' && JSON.parse(stored).hash.length === 64, 'only a salted, slow hash of the PIN is kept, in the secret store');
+  const inDb = await kt.evaluate(() => new Promise((res) => { const q = indexedDB.open('scriptwright_v1'); q.onsuccess = () => { const g = q.result.transaction('settings').objectStore('settings').getAll(); g.onsuccess = () => res(JSON.stringify(g.result)); }; }));
+  ok(!inDb.includes('PBKDF2') && !inDb.includes(JSON.parse(stored).hash), 'and nothing of it is in the settings');
+  await KT.close();
+  await kSaved();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  ok(await kt.evaluate(() => document.querySelector('.app').inert === true && document.activeElement === document.querySelector('[data-testid=lock-pin]')), 'opened again, the app is locked: nothing behind the lock screen can be reached');
+  eq(await nameless('[data-testid=lockscreen]'), [], 'every button and field on the lock screen has a name');
+  await kt.fill('[data-testid=lock-pin]', '1111');
+  await kt.click('[data-act=lock-open]');
+  await kt.waitForFunction(() => /not the PIN/.test(document.querySelector('[data-testid=lock-said]')?.textContent ?? ''));
+  ok(!!(await kt.$('[data-testid=lockscreen]')), 'a wrong PIN does not open it');
+  await kt.keyboard.press('Escape');
+  await kt.keyboard.press('Control+f');
+  ok(!!(await kt.$('[data-testid=lockscreen]')) && !(await kt.$('[data-testid=sheet]')), 'nor do Escape or a keyboard shortcut');
+  await kt.click('[data-act=lock-help]');
+  ok(/forget the PIN/.test(await kt.textContent('[data-testid=lock-help]')), 'the lock screen says what to do about a forgotten PIN');
+  await kt.screenshot({ path: `${DIR}/92-locked.png` });
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  ok(await kt.evaluate(() => document.querySelector('.app').inert === false) && (await KT.lines()).length > 0, 'the right PIN opens it, and the script is there');
+
+  // ----- the lock fails shut: a PIN that was set but cannot be read back never opens the app -----
+  await kt.evaluate(() => localStorage.removeItem('sw2.secret.lock-pin'));
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  ok(await kt.evaluate(() => document.querySelector('.app').inert === true) && !(await kt.$('[data-testid=lock-pin]')), 'with the stored PIN gone, the app starts locked, with no field that could let anyone in');
+  const brokenSaid = await kt.textContent('[data-testid=lock-broken]');
+  ok(/A PIN was set on this device, but the device could not give it back/.test(brokenSaid) && /Your scripts are still stored on this device/.test(brokenSaid) && /clear this site’s data/.test(await kt.textContent('[data-testid=lock-help]')) && !/backup first/.test(await kt.textContent('[data-testid=lock-help]')), 'and says in plain words what happened and what to do (and does not ask for a backup that cannot be made from behind the lock)');
+  eq(await nameless('[data-testid=lockscreen]'), [], 'every button on that screen has a name');
+  await kt.keyboard.press('Escape');
+  await kt.keyboard.press('Control+f');
+  ok(!!(await kt.$('[data-testid=lock-broken]')) && !(await kt.$('[data-testid=sheet]')), 'Escape and keyboard shortcuts do not get past it');
+  await kt.screenshot({ path: `${DIR}/92a-lock-unreadable.png` });
+  await kt.click('[data-act=lock-retry]');
+  await kt.waitForFunction(() => !document.querySelector('[data-act=lock-retry]')?.disabled);
+  ok(!!(await kt.$('[data-testid=lock-broken]')), 'Try again asks the device once more, and stays locked while the PIN is still missing');
+  await kt.evaluate((v) => localStorage.setItem('sw2.secret.lock-pin', v), stored);
+  await kt.click('[data-act=lock-retry]');
+  await kt.waitForSelector('[data-testid=lock-pin]');
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  ok((await KT.lines()).length > 0, 'once the device gives the PIN back, Try again shows the PIN field and the PIN opens the app');
+  // A PIN set by an older build has no note beside it: it still locks, and the note is written at start.
+  await dropSetting('lockOn');
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=lock-pin]');
+  await kt.waitForTimeout(200);
+  eq(await setting('lockOn'), true, 'a PIN from an older build still locks, and is noted from then on');
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+
+  // ----- the cover: out of sight with a PIN set, nothing of the script stays on screen -----
+  await kt.click('[data-testid=script] > .b >> nth=-1');
+  const sight = (state) => kt.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, state);
+  await sight('hidden');
+  const covered = await kt.evaluate(() => {
+    const c = getComputedStyle(document.body, '::after'), bg = c.backgroundColor;
+    return { on: document.documentElement.classList.contains('covered'), inert: document.querySelector('.app').inert, fixed: c.position === 'fixed' && c.top === '0px' && c.left === '0px' && c.right === '0px' && c.bottom === '0px', solid: /^rgb\(/.test(bg), over: +c.zIndex > 60 && +c.zIndex < 90 };
+  });
+  eq(covered, { on: true, inert: true, fixed: true, solid: true, over: true }, 'the moment the app goes out of sight a plain cover is over all of it, and nothing behind can be reached');
+  await kt.screenshot({ path: `${DIR}/92b-covered.png` });
+  await sight('visible');
+  ok(await kt.evaluate(() => !document.documentElement.classList.contains('covered') && document.querySelector('.app').inert === false && document.activeElement === document.querySelector('[data-testid=script]')) && !(await kt.$('[data-testid=lockscreen]')), 'back within five minutes the cover lifts by itself, and the caret is where it was');
+  // A clock set back while the app was out of sight must not make a long time away look short.
+  await kt.evaluate(() => {
+    const real = Date.now;
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = () => real() - 3600000;
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = real;
+  });
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  ok(await kt.evaluate(() => document.documentElement.classList.contains('covered')), 'back with the clock set earlier, it asks for the PIN, and the cover stays under the lock screen');
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  ok(await kt.evaluate(() => !document.documentElement.classList.contains('covered') && document.querySelector('.app').inert === false), 'the PIN takes the lock screen and the cover away together');
+  // Away for less than five minutes: no lock. Away for longer: locked.
+  const away = (minutes) => kt.evaluate((min) => {
+    const real = Date.now;
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = () => real() + min * 60000;
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = real;
+  }, minutes);
+  await away(4);
+  await kt.waitForTimeout(150);
+  ok(!(await kt.$('[data-testid=lockscreen]')), 'back after four minutes, it does not ask');
+  await away(6);
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  ok(true, 'back after six minutes, it asks for the PIN again');
+  for (let i = 0; i < 5; i++) { await kt.fill('[data-testid=lock-pin]', '0000'); await kt.keyboard.press('Enter'); await kt.waitForFunction(() => /not the PIN|Too many/.test(document.querySelector('[data-testid=lock-said]')?.textContent ?? '')); await kt.waitForTimeout(60); }
+  ok(/Too many wrong tries. Try again in \d+ seconds/.test(await kt.textContent('[data-testid=lock-said]')) && await kt.isDisabled('[data-testid=lockscreen] [data-act=lock-open]'), 'five wrong tries make it wait');
+  // The wait is on the clock: let it pass, then the right PIN opens.
+  await kt.evaluate(() => { const real = Date.now; Date.now = () => real() + 31000; window.__realNow = real; });
+  await kt.waitForFunction(() => !/Too many/.test(document.querySelector('[data-testid=lock-said]')?.textContent ?? ''));
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  await kt.evaluate(() => { Date.now = window.__realNow; });
+  ok(true, 'after the wait the right PIN opens it');
+  await settings('set-lock');
+  await kt.click('[data-act=lock-now]');
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  ok(true, 'Lock now locks at once');
+  await settings('set-lock');
+  await kt.fill('[data-testid=pin-old]', '9999');
+  await kt.click('[data-act=pin-off]');
+  await kToast(/not the PIN/);
+  ok(!!(await kt.$('[data-testid=lock-on]')), 'the lock cannot be taken off with a wrong PIN');
+  await kt.fill('[data-testid=pin-old]', '4821');
+  await kt.click('[data-act=pin-off]');
+  await kToast(/The lock is off/);
+  eq(await kt.evaluate(() => localStorage.getItem('sw2.secret.lock-pin')), null, 'taken off with the PIN, nothing of it stays stored');
+  eq(await setting('lockOn'), false, 'and the note that a PIN is set is taken back');
+  await sight('hidden');
+  ok(await kt.evaluate(() => !document.documentElement.classList.contains('covered')), 'with no PIN there is no cover');
+  await sight('visible');
+  await KT.close();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  ok(!(await kt.$('[data-testid=lockscreen]')), 'and the app opens without asking');
+
+  // ----- the help says all this -----
+  await KT.menu(); await kt.click(`${scope} .row:has-text("Help")`); await kt.waitForSelector('.help');
+  const help8 = (await kt.textContent('.help')).replace(/\s+/g, ' ');
+  for (const w of ['Automatic backups', 'Bin', 'Lock', 'does not encrypt', 'Writing sprint', 'Text shortcuts', 'Text size and contrast', 'New builds', 'api.github.com/repos/SirBigSad/scriptwright/releases/latest', 'Try this build', 'Word files', 'Underlining is drawn as a line'])
+    ok(help8.includes(w), `Help explains: ${w}`);
+  for (const w of ['it never opens by itself', 'screenshots are off', 'hidden behind a plain cover', 'no backup is written rather than one anybody could read', 'backup files from before may not be listed'])
+    ok(help8.includes(w), `Help explains: ${w}`);
+  ok(!help8.includes('It never makes a backup file by itself') && !/\bclick/i.test(help8), 'and no longer says the app never makes a backup by itself');
+  await KT.close();
+  await ctx8.close();
+  }
+
+  // ===== the phone itself: what a browser can show of it =====
+  {
+  const ctx9 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  const ph = await ctx9.newPage();
+  ph.on('pageerror', (e) => errors.push(`phone: ${e}`));
+  ph.on('console', (c) => { if (c.type() === 'error') errors.push(`phone: ${c.text()}`); });
+  const PH = on(ph);
+  await ph.goto(`http://localhost:${PORT}/`);
+  await ph.waitForSelector('[data-testid=script] > .b');
+  await ph.waitForTimeout(400);
+
+  // ----- the reminder and the widget are the phone app's: a browser says so and shows no switch -----
+  await PH.menu(); await ph.click(`${scope} [data-act=settings]`); await ph.waitForSelector('[data-act=set-lock]'); await ph.waitForTimeout(320);
+  eq(await ph.textContent('[data-testid=remind-none]'), 'The daily reminder and the home-screen widget are in the phone app only.', 'Settings says in one line that reminders are in the phone app only');
+  ok(!(await ph.$('[data-testid=remind-time]')) && !/Daily writing reminder/.test(await ph.textContent('[data-testid=sheet]')), 'and shows no reminder switch or time where there is no phone to remind');
+  await ph.$eval('[data-testid=remind-none]', (e) => e.scrollIntoView({ block: 'center' }));
+  await ph.screenshot({ path: `${DIR}/92-settings-phone-only.png` });
+  await PH.close();
+  await PH.menu(); await ph.click(`${scope} [data-act=goals]`); await ph.waitForSelector('[data-testid=goal-today]');
+  ok(!(await ph.$('[data-testid=goal-widget]')), 'Writing goals does not speak of a widget where there is none');
+  await PH.close();
+
+  // ----- handwriting and phone keyboards type as a "composition": the page takes it like typing -----
+  const cdp = await ctx9.newCDPSession(ph);
+  await ph.click('[data-testid=script] > .b >> nth=-1');
+  await ph.keyboard.press('Control+End');
+  await ph.keyboard.press('Enter');
+  const nBefore = (await PH.lines()).length;
+  // The way a handwriting panel or a phone keyboard writes: the word grows while it is being written, then is put in whole.
+  await cdp.send('Input.imeSetComposition', { text: 'Writ', selectionStart: 4, selectionEnd: 4 });
+  await cdp.send('Input.imeSetComposition', { text: 'Written', selectionStart: 7, selectionEnd: 7 });
+  await cdp.send('Input.insertText', { text: 'Written by hand' });
+  await cdp.send('Input.imeSetComposition', { text: ' on', selectionStart: 3, selectionEnd: 3 });
+  await cdp.send('Input.insertText', { text: ' on the ferry.' });
+  await ph.waitForTimeout(150);
+  const hand = await PH.lines();
+  ok(hand.length === nBefore && /\|Written by hand on the ferry\.$/.test(hand[hand.length - 1]), `words that arrive as a composition (handwriting, a phone keyboard) land on the line as typed (${hand[hand.length - 1]})`);
+  await ph.keyboard.press('Enter');
+  await ph.keyboard.type('Next.');
+  await PH.saved();
+  const hand2 = await PH.lines();
+  ok(hand2.length === nBefore + 1 && /\|Next\.$/.test(hand2[hand2.length - 1]), 'and Enter after them still makes the next line');
+  await ph.reload();
+  await ph.waitForSelector('[data-testid=script] > .b');
+  ok((await PH.lines()).some((l) => /\|Written by hand on the ferry\.$/.test(l)), 'and they are saved like any writing');
+
+  // ----- text shortcuts and a keyboard that composes: filled in once, and only for a mark that was really typed -----
+  await PH.menu(); await ph.click(`${scope} [data-act=settings]`); await ph.waitForSelector('[data-act=set-shortcuts]'); await ph.waitForTimeout(320);
+  await ph.click('[data-act=set-shortcuts]');
+  await ph.fill('[data-testid=short-from]', 'mk');
+  await ph.fill('[data-testid=short-to]', 'MAYA KOWALSKI');
+  await ph.click('[data-act=short-add]');
+  await ph.waitForSelector('[data-testid=short-list]');
+  await PH.close();
+  const last = async () => (await PH.lines()).at(-1);
+  await ph.click('[data-testid=script] > .b >> nth=-1');
+  await ph.keyboard.press('Control+End');
+  await ph.keyboard.press('Enter');
+  // The whole word and its full stop arrive as one composition, the way a phone keyboard sends them.
+  await cdp.send('Input.imeSetComposition', { text: 'mk', selectionStart: 2, selectionEnd: 2 });
+  await cdp.send('Input.imeSetComposition', { text: 'mk.', selectionStart: 3, selectionEnd: 3 });
+  await cdp.send('Input.insertText', { text: 'mk.' });
+  await ph.waitForTimeout(150);
+  ok(/\|MAYA KOWALSKI\.$/.test(await last()), `a shortcut typed as a composition is filled in, once (${await last()})`);
+  // A composition that ends in a letter fills nothing, and neither does the space after a longer word.
+  await cdp.send('Input.imeSetComposition', { text: ' amk', selectionStart: 4, selectionEnd: 4 });
+  await cdp.send('Input.insertText', { text: ' amk' });
+  await cdp.send('Input.imeSetComposition', { text: ' mk', selectionStart: 3, selectionEnd: 3 });
+  await cdp.send('Input.insertText', { text: ' mk' });
+  await ph.waitForTimeout(150);
+  ok(/\|MAYA KOWALSKI\. amk mk$/.test(await last()), `letters with no mark after them stay letters (${await last()})`);
+  // Undo gives the letters back; with the caret after "mk." a composition that is called off (nothing typed) must not fill them in again.
+  await ph.keyboard.press('Enter');
+  await ph.keyboard.type('See mk.');
+  ok(/\|See MAYA KOWALSKI\.$/.test(await last()), 'typed with keys, the shortcut is filled in');
+  await ph.keyboard.press('Control+z');
+  ok(/\|See mk\.$/.test(await last()), 'undo gives the letters back');
+  await cdp.send('Input.imeSetComposition', { text: 'x', selectionStart: 1, selectionEnd: 1 });
+  await cdp.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+  await ph.waitForTimeout(150);
+  ok(/\|See mk\.$/.test(await last()), `a composition that ends with nothing typed fills no shortcut (${await last()})`);
+  await cdp.send('Input.imeSetComposition', { text: 'so', selectionStart: 2, selectionEnd: 2 });
+  await cdp.send('Input.insertText', { text: '' });
+  await ph.waitForTimeout(150);
+  ok(/\|See mk\.$/.test(await last()), `nor does one that is put in empty (${await last()})`);
+  await PH.saved();
+
+  // ----- the pen's side button rubs out (a pen as the browser reports one, with its button held) -----
+  await PH.menu(); await ph.click(`${scope} [data-act=scratch]`);
+  await ph.click('[data-act=scratch-draw]');
+  const cv = await ph.waitForSelector('[data-testid=ink-canvas]');
+  await ph.waitForTimeout(320);
+  const box = await cv.boundingBox();
+  const pen = (type, x, y, held, more = {}) => cdp.send('Input.dispatchMouseEvent', { type, x: box.x + x, y: box.y + y, pointerType: 'pen', button: held === 2 ? 'right' : 'left', buttons: held, clickCount: 1, force: 0.6, ...more });
+  const count = () => ph.getAttribute('[data-testid=ink-canvas]', 'data-strokes');
+  const menus = await ph.evaluate(() => { window.__menus = 0; document.addEventListener('contextmenu', (e) => { if (!e.defaultPrevented) window.__menus++; }); return 0; });
+  await pen('mouseMoved', 30, 30, 0); await pen('mousePressed', 30, 30, 1);
+  for (let k = 1; k <= 8; k++) await pen('mouseMoved', 30 + k * 20, 30 + k * 4, 1);
+  await pen('mouseReleased', 190, 62, 0);
+  eq(await count(), '1', 'the pen draws a line');
+  ok(/only the pen draws now/.test(await ph.textContent('.ink .hint')), 'and from then on only the pen draws');
+  // The same pen with its side button held, crossing that line.
+  await pen('mouseMoved', 100, 10, 0); await pen('mousePressed', 100, 10, 2);
+  for (let k = 1; k <= 8; k++) await pen('mouseMoved', 100, 10 + k * 10, 2);
+  await pen('mouseReleased', 100, 90, 0);
+  eq(await count(), '0', 'held down, the pen’s side button rubs the line out instead of drawing');
+  eq(menus + await ph.evaluate(() => window.__menus), 0, 'and no menu comes up over the drawing');
+  await ph.click('[data-act=ink-done]');
+  await ph.waitForSelector('[data-testid=scratch]');
+  await PH.close();
+
+  // ----- the PDF message counts pages the way the top bar does -----
+  const shownPages = +/ of (\d+)/.exec(await ph.textContent('[data-testid=status]'))[1];
+  await PH.menu(); await ph.click(`${scope} .row:has-text("Export")`); await ph.waitForSelector('[data-act=export-pdf]');
+  const [pd] = await Promise.all([ph.waitForEvent('download'), ph.click('[data-act=export-pdf]')]);
+  await pd.saveAs(join(tmpdir(), `sw-ph-${Date.now()}.pdf`));
+  const said = await ph.textContent('[data-testid=toast]');
+  eq(said, `PDF saved: ${shownPages} ${shownPages === 1 ? 'page' : 'pages'} and a title page.`, 'after a PDF the message gives the same page count as the top bar, and names the title page apart');
+  await ph.screenshot({ path: `${DIR}/93-pdf-said.png` });
+
+  // ----- the help says all this -----
+  await ph.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+  await PH.menu(); await ph.click(`${scope} .row:has-text("Help")`); await ph.waitForSelector('.help');
+  const help9 = (await ph.textContent('.help')).replace(/\s+/g, ' ');
+  for (const w of ['Home-screen widget', 'Daily reminder', 'only on a day when nothing has been written', 'words typed and then all deleted again leave the count at nothing', 'Handwriting into the script', 'S Pen to text', 'has not been tried on a real phone', 'Windows key and H', 'hold its side button', 'Air Actions'])
+    ok(help9.includes(w), `Help explains: ${w}`);
+  ok(!/\bclick/i.test(help9), 'and never says “click”');
+  await PH.close();
+  await ctx9.close();
+  }
+
+  // ===== ids and colours from a file or from sync are never run as part of the page =====
+  {
+  const ctx10 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide });
+  const xs = await ctx10.newPage();
+  xs.on('pageerror', (e) => errors.push(`ids: ${e}`));
+  xs.on('console', (c) => { if (c.type() === 'error') errors.push(`ids: ${c.text()}`); });
+  const XS = on(xs);
+  await xs.goto(`http://localhost:${PORT}/`);
+  await xs.waitForSelector('[data-testid=script] > .b');
+  await xs.waitForTimeout(300);
+  // A script as a damaged or hand-made backup could leave it in storage: every id and colour tries to break out of its attribute.
+  await xs.evaluate(() => new Promise((res, rej) => {
+    const bad = (n) => `x"><img src=x onerror="window.__xss=${n}">`;
+    const at = '2026-01-01T10:00:00.000Z';
+    const blk = (id, type, text, more = {}) => ({ id, type, text, rev: 1, updatedAt: at, deviceId: 'd', ...more });
+    const script = {
+      v: 2, id: 'ids-draft', title: 'Odd Ids', titlePage: { title: 'Odd Ids', credit: '', author: '', source: '', draft: '', contact: '' }, paper: 'letter', rev: 1, createdAt: at, updatedAt: at,
+      blocks: [
+        blk(bad(1), 'scene', 'INT. VAULT - NIGHT'), blk(bad(2), 'action', 'The door holds.', { revisionSetId: 'r1' }),
+        blk('c1', 'character', 'ANNA', { dualGroup: bad(3), dualSide: 'L' }), blk('d1', 'dialogue', 'Now.', { dualGroup: bad(3), dualSide: 'L' }),
+        blk('c2', 'character', 'BEN', { dualGroup: bad(3), dualSide: 'R' }), blk('d2', 'dialogue', 'Wait.', { dualGroup: bad(3), dualSide: 'R' }),
+      ],
+      scenes: { [bad(1)]: { rev: 1, updatedAt: at, synopsis: 'They try the door.' } },
+      revisions: { sets: [{ id: 'r1', name: 'Blue', color: 'red"><img src=x onerror="window.__xss=4">' }], active: null },
+      pins: [{ id: 'p1', blockId: bad(2), sketchId: 'sk-odd', rev: 1, updatedAt: at }],
+      bookmarks: [{ id: 'bm1', blockId: bad(2), name: 'The door', rev: 1, updatedAt: at }],
+      beats: [], voices: {}, plots: [], cast: {},
+    };
+    const sketch = { id: 'sk-odd', w: 80, h: 60, rev: 1, updatedAt: at, strokes: [{ color: '"/><img src=x onerror="window.__xss=5">', size: 2, pts: [5, 5, 0.5, 40, 30, 0.5] }] };
+    const q = indexedDB.open('scriptwright_v1');
+    q.onerror = () => rej(q.error);
+    q.onsuccess = () => {
+      const tx = q.result.transaction(['scripts', 'meta', 'sketches'], 'readwrite');
+      tx.objectStore('scripts').put(script);
+      tx.objectStore('meta').put({ id: script.id, title: script.title, updatedAt: '2099-01-01T00:00:00.000Z', createdAt: at, words: 9, scenes: 1 });
+      tx.objectStore('sketches').put(sketch);
+      tx.oncomplete = () => { q.result.close(); res(true); };
+      tx.onerror = () => rej(tx.error);
+    };
+  }));
+  await xs.reload();
+  await xs.waitForSelector('[data-testid=script] > .b');
+  await XS.open('Odd Ids');
+  await xs.waitForSelector('.pinmark');
+  await xs.waitForTimeout(600);
+  eq(await XS.lines(), ['scene|INT. VAULT - NIGHT', 'action|The door holds.', 'character|ANNA', 'dialogue|Now.', 'character|BEN', 'dialogue|Wait.'], 'a stored script whose ids are written to break out of the page opens with every line');
+  const odd = await xs.evaluate(() => ({
+    ran: window.__xss ?? null,
+    imgs: document.querySelectorAll('[data-testid=script] img, .marks img').length,
+    ids: [...document.querySelectorAll('[data-testid=script] > .b')].every((e) => /^[\w.:-]{1,64}$/.test(e.dataset.id) && (!e.dataset.dg || /^[\w.:-]{1,64}$/.test(e.dataset.dg))),
+    pin: /^[\w.:-]{1,64}$/.test(document.querySelector('.pinmark')?.dataset.pin ?? ''),
+    pinDrawn: !!document.querySelector('.pinmark svg path'),
+    rev: document.querySelectorAll('.revmark').length,
+    sides: [...document.querySelectorAll('[data-testid=script] > .b[data-dg]')].map((e) => e.dataset.side).join(''),
+  }));
+  eq(odd, { ran: null, imgs: 0, ids: true, pin: true, pinDrawn: true, rev: 1, sides: 'LLRR' }, 'nothing in it was run or added to the page: plain ids, the margin note and the revision mark drawn, the pair still a pair');
+  await xs.screenshot({ path: `${DIR}/94-odd-ids.png` });
+  // It can be written in and saved like any script.
+  await xs.click('[data-testid=script] > .b:nth-child(2)');
+  await xs.keyboard.press('End');
+  await xs.keyboard.type(' Still.');
+  await XS.saved();
+  await xs.reload();
+  await xs.waitForSelector('[data-testid=script] > .b');
+  ok((await XS.lines()).includes('action|The door holds. Still.') && (await xs.evaluate(() => window.__xss ?? null)) === null, 'and it can be written in, saved and opened again');
+  await ctx10.close();
+  }
 
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

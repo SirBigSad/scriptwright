@@ -1,15 +1,34 @@
 // Repairs any script read from storage, a backup or an older version, so old saves always open.
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
-import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark } from './ast';
+import { tidyFormat } from './formats';
+import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark, Pitch, PlaceCard, PrintSet, Schedule, Strip } from './ast';
 
 type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
 const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d);
 
+// A block's id (and a dual group's) is written into the page as an attribute and names the block
+// everywhere, so it is only ever letters, digits and . : _ - (what this app and the first one made).
+// Anything else, which only a damaged or hand-made file can hold, is swapped for an id worked out
+// from it: the same odd id always gives the same safe one, so scene cards, margin notes, bookmarks
+// and takes that name the block still find it, and two devices that sync agree.
+const SAFE_ID = /^[\w.:-]{1,64}$/;
+export function safeId(id: string): string {
+  if (!id || SAFE_ID.test(id)) return id;
+  let a = 0x811c9dc5, b = 0x9e3779b9 ^ id.length;
+  for (let i = 0; i < id.length; i++) {
+    const c = id.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ (c + i), 0x85ebca6b) ^ (b >>> 13);
+  }
+  const hex = (n: number) => (n >>> 0).toString(16).padStart(8, '0');
+  return `id-${hex(a)}${hex(b)}`;
+}
+
 function tidyBlock(raw: unknown, seen: Set<string>): Block | null {
   if (!isObj(raw)) return null;
-  let id = str(raw.id);
+  let id = safeId(str(raw.id));
   if (!id || seen.has(id)) id = uid();
   seen.add(id);
   const type = (BLOCK_TYPES as readonly string[]).includes(str(raw.type)) ? (raw.type as BlockType) : 'action';
@@ -21,7 +40,7 @@ function tidyBlock(raw: unknown, seen: Set<string>): Block | null {
   };
   const speech = type === 'character' || type === 'paren' || type === 'dialogue';
   if (speech && str(raw.dualGroup) && (raw.dualSide === 'L' || raw.dualSide === 'R')) {
-    b.dualGroup = str(raw.dualGroup);
+    b.dualGroup = safeId(str(raw.dualGroup));
     b.dualSide = raw.dualSide;
   }
   if (type === 'scene' && str(raw.sceneNumber)) b.sceneNumber = str(raw.sceneNumber);
@@ -76,8 +95,9 @@ export function tidyScript(raw: unknown): Script {
   const ids = new Set(blocks.filter((b) => b.type === 'scene').map((b) => b.id));
   const scenes: Record<string, SceneMeta> = {};
   if (isObj(p.scenes)) {
-    for (const [id, m] of Object.entries(p.scenes)) {
-      if (!ids.has(id) || !isObj(m)) continue;
+    for (const [rawId, m] of Object.entries(p.scenes)) {
+      const id = safeId(rawId);
+      if (!ids.has(id) || !isObj(m) || scenes[id]) continue;
       const sm: SceneMeta = { rev: typeof m.rev === 'number' ? m.rev : 1, updatedAt: str(m.updatedAt) || now() };
       if (str(m.synopsis)) sm.synopsis = str(m.synopsis);
       if (str(m.color)) sm.color = str(m.color);
@@ -109,6 +129,14 @@ export function tidyScript(raw: unknown): Script {
         const items = m.items.filter(isObj).filter((x) => str(x.name).trim() && str(x.cat)).map((x) => ({ id: str(x.id) || uid(), cat: str(x.cat), name: str(x.name).trim() }));
         if (items.length) sm.items = items;
       }
+      if (Array.isArray(m.links)) {
+        const links = m.links.filter(isObj).filter((x) => str(x.url).trim()).map((x) => ({ id: str(x.id) || uid(), url: str(x.url).trim(), title: str(x.title) }));
+        if (links.length) sm.links = links;
+      }
+      if (Array.isArray(m.pics)) {
+        const pics = m.pics.filter(isObj).filter((x) => str(x.id)).map((x) => ({ id: str(x.id), name: str(x.name) }));
+        if (pics.length) sm.pics = pics;
+      }
       scenes[id] = sm;
     }
   }
@@ -137,7 +165,7 @@ export function tidyScript(raw: unknown): Script {
   const blockIds = new Set(blocks.map((b) => b.id));
   const pins: Pin[] = [];
   for (const raw of (Array.isArray(p.pins) ? p.pins : []).filter(isObj)) {
-    if (blockIds.has(str(raw.blockId)) && str(raw.sketchId)) pins.push({ id: str(raw.id) || uid(), blockId: str(raw.blockId), sketchId: str(raw.sketchId), rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
+    if (blockIds.has(safeId(str(raw.blockId))) && str(raw.sketchId)) pins.push({ id: str(raw.id) || uid(), blockId: safeId(str(raw.blockId)), sketchId: str(raw.sketchId), rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
   }
   const voices: Record<string, Voice> = {};
   if (isObj(p.voices)) for (const [name, v] of Object.entries(p.voices)) {
@@ -163,8 +191,8 @@ export function tidyScript(raw: unknown): Script {
   const here = new Set(blocks.map((b) => b.id));
   const bookmarks: Bookmark[] = [];
   for (const raw of (Array.isArray(p.bookmarks) ? p.bookmarks : []).filter(isObj)) {
-    if (!str(raw.id) || !here.has(str(raw.blockId)) || bookmarks.some((x) => x.id === str(raw.id))) continue;
-    bookmarks.push({ id: str(raw.id), blockId: str(raw.blockId), name: str(raw.name) || 'Bookmark', rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
+    if (!str(raw.id) || !here.has(safeId(str(raw.blockId))) || bookmarks.some((x) => x.id === str(raw.id))) continue;
+    bookmarks.push({ id: str(raw.id), blockId: safeId(str(raw.blockId)), name: str(raw.name) || 'Bookmark', rev: typeof raw.rev === 'number' ? raw.rev : 1, updatedAt: str(raw.updatedAt) || t });
   }
   const s: Script = {
     v: 2, id: str(p.id) || uid(), title, titlePage: tp, blocks, scenes, plots, cast, bookmarks,
@@ -172,9 +200,44 @@ export function tidyScript(raw: unknown): Script {
     rev: typeof p.rev === 'number' && p.rev > 0 ? Math.floor(p.rev) : 1,
     createdAt: str(p.createdAt) || t, updatedAt: str(p.updatedAt) || t,
   };
+  const format = tidyFormat(p.format);
+  if (format) s.format = format;
+  // The stripboard: a scene once, only while it is in the script; a day break once.
+  if (isObj(p.schedule) && Array.isArray(p.schedule.strips)) {
+    const sc = p.schedule, had = new Set<string>(), strips: Strip[] = [];
+    for (const x of (sc.strips as unknown[]).filter(isObj)) {
+      const id = x.day === true ? str(x.id) : safeId(str(x.id));
+      if (!id || had.has(id) || (x.day !== true && !ids.has(id))) continue;
+      had.add(id);
+      strips.push(x.day === true ? { id, day: true } : { id });
+    }
+    const days: Schedule['days'] = {};
+    if (isObj(sc.days)) for (const [id, d] of Object.entries(sc.days)) if (isObj(d) && strips.some((x) => x.day && x.id === id)) days[id] = { date: str(d.date), call: str(d.call), note: str(d.note) };
+    if (strips.length) s.schedule = { strips, days, rev: typeof sc.rev === 'number' ? sc.rev : 1, updatedAt: str(sc.updatedAt) || t };
+  }
+  if (isObj(p.places)) {
+    const places: Record<string, PlaceCard> = {};
+    for (const [name, c] of Object.entries(p.places)) {
+      if (!isObj(c) || !name.trim()) continue;
+      places[name.trim().toUpperCase()] = { address: str(c.address), contact: str(c.contact), access: str(c.access), hours: str(c.hours), notes: str(c.notes), rev: typeof c.rev === 'number' ? c.rev : 1, updatedAt: str(c.updatedAt) || t };
+    }
+    if (Object.keys(places).length) s.places = places;
+  }
+  if (isObj(p.print)) {
+    const pr: PrintSet = {};
+    if (p.print.contd === true) pr.contd = true;
+    if (str(p.print.header).trim()) pr.header = str(p.print.header);
+    if (str(p.print.footer).trim()) pr.footer = str(p.print.footer);
+    if (Object.keys(pr).length) s.print = pr;
+  }
+  if (isObj(p.pitch)) {
+    const q = p.pitch;
+    const pitch: Pitch = { logline: str(q.logline), genre: str(q.genre), tone: str(q.tone), synopsis: str(q.synopsis), treatment: str(q.treatment), rev: typeof q.rev === 'number' ? q.rev : 1, updatedAt: str(q.updatedAt) || t };
+    if (pitch.logline || pitch.genre || pitch.tone || pitch.synopsis || pitch.treatment) s.pitch = pitch;
+  }
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
-  if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? x : null));
+  if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? safeId(x) : null));
   if (isObj(p.fdx) && isObj(p.fdx.rootAttrs)) {
     const f = p.fdx;
     const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);

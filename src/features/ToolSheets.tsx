@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Shot, Voice } from '../model/ast';
 import { LABEL } from '../model/rules';
+import { profileOf } from '../model/formats';
 import { platform } from '../platform';
 import type { VoiceInfo } from '../platform/types';
 import { InkCanvas, InkThumb } from '../spen/InkCanvas';
@@ -168,7 +169,9 @@ function Dictate() {
       <p className="hint">Say the element, then the words: “scene heading, interior kitchen night”, “action, she pours the tea”, “character Maya”, then her line. “New line” moves on. You can also say “comma”, “full stop” and “question mark”.</p>
       {can
         ? <div className="btns"><button className={`btn${on ? ' primary' : ''}`} onClick={() => void listen()} data-act="listen">{on ? 'Listening… tap to stop' : 'Start listening'}</button></div>
-        : <p className="hint" data-testid="no-listen">This device does not let the app listen by itself. Tap the box below and use the microphone on your keyboard; the words are sorted into script lines the same way.</p>}
+        : <p className="hint" data-testid="no-listen">{platform().kind === 'windows'
+          ? 'The Windows app cannot listen by itself. Windows can: tap the box below, then press the Windows key and H together, and speak. Windows types what it hears into the box, and the words are sorted into script lines the same way. It also types straight into the script that way.'
+          : 'This device does not let the app listen by itself. Tap the box below and use the microphone on your keyboard; the words are sorted into script lines the same way.'}</p>}
       <label className="field"><span>What was said</span><textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Speak, or type here." data-testid="said" /></label>
       {lines.length > 0 && <div className="lbl">It becomes</div>}
       <div data-testid="spoken">{lines.map((l, i) => <div key={i} className="spoken"><i>{LABEL[l.type]}</i><div className="mini" data-t={l.type}>{l.text}</div></div>)}</div>
@@ -190,7 +193,10 @@ function Timing() {
     const t = window.setInterval(() => tick((n) => n + 1), 250);
     return () => window.clearInterval(t);
   }, [watch?.startedAt]);
-  const r = useMemo(() => runtime(blocks), [blocks]);
+  const P = profileOf(script.format);
+  const r = useMemo(() => runtime(blocks, P), [blocks, P]);
+  const comic = !!P.auto.shot;
+  const where = P.id === 'stage' ? 'on stage' : P.id === 'radio' ? 'on air' : comic ? 'read aloud' : 'on screen';
   let here = -1;
   scenes.forEach((s, k) => { if (s.i <= caret.i) here = k; });
   const sceneId = watch?.sceneId ?? scenes[Math.max(0, here)]?.id;
@@ -201,11 +207,11 @@ function Timing() {
   const k = scenes.findIndex((s) => s.id === sceneId);
   return (
     <Sheet title="Timing">
-      <div className="big" data-testid="runtime"><b>{clock(r.total)}</b><span>about {inWords(r.total)} on screen · {Math.round(r.talkShare * 100)}% talk</span></div>
-      <p className="hint">The estimate reads the page: talk runs faster than action. A page is still about a minute.</p>
+      <div className="big" data-testid="runtime"><b>{clock(r.total)}</b><span>about {inWords(r.total)} {where}{comic ? '' : ` · ${Math.round(r.talkShare * 100)}% talk`}</span></div>
+      <p className="hint">{comic ? 'A comic is read, not played, so it has no running time. This is how long the words in its balloons take to read aloud. Pages and panels are counted in Reports.' : P.id === 'screenplay' ? 'The estimate reads the page: talk runs faster than action. A page is still about a minute.' : 'The estimate reads the words: talk runs faster than what is done or heard between the speeches.'}</p>
       {row && (
         <>
-          <div className="lbl">Stopwatch · scene {row.n}</div>
+          <div className="lbl">Stopwatch · {P.unit[0]} {row.n}</div>
           <div className="big watch" data-testid="watch"><b>{clock(watchSeconds())}</b><span>{row.head || 'Untitled scene'} · estimate {clock(r.scenes[k]?.seconds ?? 0)}</span></div>
           <div className="btns">
             {watch?.startedAt

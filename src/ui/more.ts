@@ -5,9 +5,11 @@ import type { Problem } from '../features/diary';
 import { diaryText } from '../features/diary';
 import * as find from '../features/find';
 import type { FindOptions, Match } from '../features/find';
+import { profileOf } from '../model/formats';
 import { beatCards, outlineLines, report, reportText, sceneCards } from '../features/reports';
 import { addWords, backupDue, dayOf, wordCount } from '../features/stats';
 import type { Days } from '../features/stats';
+import { todayData } from '../features/today';
 import { now, setRevision, uid } from '../model/ast';
 import type { CharCard, Plot, Script } from '../model/ast';
 import { platform } from '../platform';
@@ -39,11 +41,11 @@ let uncounted = false;
 /** Makes an older copy the script again. The script as it is now is kept as a snapshot first, and undo works. */
 export async function goBackTo(copy: Script, label: string): Promise<void> {
   await takeSnapshot(`Before going back to “${label}”`, true);
-  const { title, titlePage, paper, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks } = copy;
+  const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch } = copy;
   // Going back is not a day's writing (or un-writing).
   uncounted = true;
   setRevision(revisions.active);
-  updateScript({ title, titlePage, paper, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks });
+  updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch });
   apply(copy.blocks.slice());
   closeSheet();
   toast('The script is as it was then. How it was a moment ago is kept as a snapshot.');
@@ -89,7 +91,7 @@ const current = () => { const st = app.getState(); return { script: st.script!, 
 
 export async function saveReport(kind: 'text' | 'pdf'): Promise<void> {
   const { script, blocks, layout } = current();
-  const text = reportText(script.title, report(blocks, layout), layout?.perPage);
+  const text = reportText(script.title, report(blocks, layout, profileOf(script.format)), layout?.perPage);
   try {
     if (kind === 'text') {
       const r = await platform().saveFile(`${safeName(script.title)} report.txt`, 'text/plain', text);
@@ -110,9 +112,9 @@ export async function exportPlan(kind: 'cards' | 'beats' | 'outline'): Promise<v
     const { cardsPdf, linesPdf } = await import('../formats/planpdf');
     const fonts = await loadPdfFonts();
     let bytes: Uint8Array;
-    if (kind === 'outline') bytes = await linesPdf(`${script.title}: outline`, outlineLines(blocks, layout, script), fonts, script.paper);
+    if (kind === 'outline') bytes = await linesPdf(`${script.title}: outline`, outlineLines(blocks, layout, script, profileOf(script.format)), fonts, script.paper);
     else {
-      const cards = kind === 'cards' ? sceneCards(blocks, layout, script) : beatCards(blocks, script);
+      const cards = kind === 'cards' ? sceneCards(blocks, layout, script, profileOf(script.format)) : beatCards(blocks, script);
       if (!cards.length) { toast(kind === 'cards' ? 'There are no scenes to print yet.' : 'There are no beats to print yet.'); return; }
       bytes = await cardsPdf(`${script.title}: ${kind === 'cards' ? 'scene cards' : 'beats'}`, cards, fonts, script.paper);
     }
@@ -128,11 +130,23 @@ hooks.wrote = (before, after) => {
   if (uncounted) { uncounted = false; return; }
   const delta = wordCount(after) - wordCount(before);
   if (!delta) return;
+  hooks.words(delta);
   const days: Days = addWords(app.getState().days, dayOf(new Date()), delta);
   app.setState({ days });
   void putSetting(DAYS, days);
+  pushToday();
 };
-export const setGoal = (goal: number) => setSettings({ goal: Math.max(0, Math.min(20000, Math.round(goal) || 0)) });
+export const setGoal = (goal: number) => { setSettings({ goal: Math.max(0, Math.min(20000, Math.round(goal) || 0)) }); pushToday(); };
+/**
+ * Hands today's words, the goal and the streak to the phone's home-screen widget (and its daily
+ * reminder, which stays quiet on a day with writing). Nothing happens on a device without them.
+ */
+export function pushToday(): void {
+  const phone = platform().phone;
+  if (!phone) return;
+  const st = app.getState();
+  phone.today(todayData(st.days, dayOf(new Date()), st.settings.goal));
+}
 
 // ---------- character cards ----------
 const blank = (): CharCard => ({ role: '', age: '', job: '', goal: '', conflict: '', voice: '', notes: '', rev: 0, updatedAt: '' });
@@ -236,6 +250,9 @@ hooks.bootMore = async (firstRun) => {
   loaded = true;
   if (problems.length) void putSetting(DIARY, problems).catch(() => {});
   app.setState({ days: await getSetting<Days>(DAYS, {}), diaryCount: problems.length });
+  // The widget hears at every start, and whenever the app comes back into view (the day may have changed).
+  pushToday();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pushToday(); });
   if (!st.settings.since) setSettings({ since: now() });
   // A new writer has nothing "new" to be told; someone updating sees the card once.
   if (firstRun) setSettings({ newsSeen: NEWS.id });

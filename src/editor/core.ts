@@ -4,8 +4,12 @@
 import { BLOCK_TYPES, activeRevision, editBlock, makeBlock as plainBlock, uid } from '../model/ast';
 import type { Block, BlockType } from '../model/ast';
 import { normalizeDual, toggleDual } from '../model/dual';
-import { EMPTY_ENTER, ENTER, cycle as cycleType, tab as tabRule } from '../model/rules';
+import { SCREENPLAY } from '../model/formats';
+import type { Profile } from '../model/formats';
+import { cycle as cycleType, tab as tabRule } from '../model/rules';
 import { parseFountain } from '../formats/fountain';
+import { expand, isTrigger } from '../features/shortcuts';
+import type { Shortcut } from '../features/shortcuts';
 
 export type ChangeKind = 'type' | 'enter' | 'join' | 'set' | 'dual' | 'replace' | 'insert' | 'paste' | 'structure' | 'undo' | 'load';
 export interface Caret { i: number; o: number }
@@ -18,11 +22,13 @@ const makeBlock: typeof plainBlock = (type, text = '', extra = {}) => {
 };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** For a value inside a quoted attribute: an id read from a file or from sync is never trusted as markup. */
+const escAttr = (s: string) => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const isSpeechType = (t: BlockType) => t === 'character' || t === 'paren' || t === 'dialogue';
 
 function html(b: Block): string {
-  const dual = b.dualGroup && b.dualSide ? ` data-dg="${b.dualGroup}" data-side="${b.dualSide}"` : '';
-  return `<div class="b" data-t="${b.type}" data-id="${b.id}"${dual}>${b.text ? esc(b.text) : '<br>'}</div>`;
+  const dual = b.dualGroup && b.dualSide ? ` data-dg="${escAttr(b.dualGroup)}" data-side="${b.dualSide === 'R' ? 'R' : 'L'}"` : '';
+  return `<div class="b" data-t="${escAttr(b.type)}" data-id="${escAttr(b.id)}"${dual}>${b.text ? esc(b.text) : '<br>'}</div>`;
 }
 
 export class EditorCore {
@@ -34,8 +40,16 @@ export class EditorCore {
   private lastPush = 0;
   private lastKind: ChangeKind | '' = '';
   private caretPos: Caret = { i: 0, o: 0 };
+  /** The format of the open script: what Enter makes next, and whether dual dialogue is on offer. */
+  profile: Profile = SCREENPLAY;
+  /** Text shortcuts to fill in while typing (empty when they are switched off). Set by src/ui/kit.ts. */
+  shortcuts: readonly Shortcut[] = [];
   private afterEnter = false;
+  /** Where a shortcut was last filled in: the line, its words then, and the caret (see fillShortcut). */
+  private filled: { id: string; text: string; o: number } | null = null;
   private syncTimer = 0;
+  /** The line the caret stood in, alone, just before the input now being handled (see syncOne). */
+  private oneLine: HTMLElement | null = null;
   private offs: (() => void)[] = [];
 
   /** Called after every change to the script, and when the caret moves. */
@@ -138,7 +152,12 @@ export class EditorCore {
     }
     return null;
   }
-  private indexOf(el: Element): number { return Array.prototype.indexOf.call(this.root.children, el); }
+  private indexOf(el: Element): number {
+    // The caret is nearly always in the line it was in last: look there before searching them all.
+    const near = this.caretPos.i;
+    for (const k of [near, near + 1, near - 1]) if (this.root.children[k] === el) return k;
+    return Array.prototype.indexOf.call(this.root.children, el);
+  }
 
   private getCaret(): { el: HTMLElement; i: number; o: number; collapsed: boolean } | null {
     const s = window.getSelection();
@@ -168,7 +187,13 @@ export class EditorCore {
       if (left <= len) { r.setStart(node, left); r.collapse(true); s.removeAllRanges(); s.addRange(r); return; }
       left -= len;
     }
-    r.selectNodeContents(el); r.collapse(false);
+    // No text to stand in. An empty line holds only its <br>: the caret goes before it, never after.
+    // After it, a word that arrives as a composition (a phone keyboard, handwriting) starts twice
+    // in Chromium, and its first letter is doubled.
+    const last = el.lastChild;
+    if (last && last.nodeName === 'BR') r.setStartBefore(last);
+    else r.selectNodeContents(el);
+    r.collapse(last?.nodeName === 'BR');
     s.removeAllRanges(); s.addRange(r);
   }
   private setCaret(i: number, o: number): void {
@@ -238,7 +263,8 @@ export class EditorCore {
   private enter(): void {
     const c = this.at();
     const i = c.i, b = this.blocks[i], x = b.text, o = Math.min(c.o, x.length);
-    if (!x.trim() && EMPTY_ENTER[b.type]) { this.setTypeAt(i, EMPTY_ENTER[b.type]!); return; }
+    const stepBack = this.profile.emptyEnter[b.type];
+    if (!x.trim() && stepBack) { this.setTypeAt(i, stepBack); return; }
     const dual = b.dualGroup && b.dualSide ? { dualGroup: b.dualGroup, dualSide: b.dualSide } : {};
     if (o === 0 && x) {
       // Enter at the start: an empty block of the same kind above.
@@ -252,7 +278,7 @@ export class EditorCore {
     let left = x.slice(0, o).replace(/[ \u00a0]+$/, ''), right = x.slice(o).replace(/^[ \u00a0]+/, '');
     // Enter just before a parenthetical's closing bracket ends the parenthetical, bracket and all.
     if (b.type === 'paren' && /^\)?\s*$/.test(right)) { left = x.replace(/\s+$/, ''); right = ''; }
-    const nt = right ? b.type : ENTER[b.type];
+    const nt = right ? b.type : this.profile.enter[b.type];
     if (!right && !isSpeechType(nt) && b.dualSide === 'L') {
       // The left speech of a dual is finished: go on in the right one.
       const g = b.dualGroup;
@@ -314,6 +340,7 @@ export class EditorCore {
 
   /** Dual dialogue on or off for the speech the caret is in. Answers null when the caret is not in a speech. */
   toggleDual(): boolean | null {
+    if (!this.profile.dual) return null;
     const c = this.at();
     const r = toggleDual(this.blocks, c.i);
     if (!r) return null;
@@ -384,6 +411,9 @@ export class EditorCore {
   // ---------- events ----------
   private onBeforeInput = (e: InputEvent): void => {
     const tp = e.inputType;
+    // A plain caret inside one line, before anything changes: then typing or rubbing out can only touch that line.
+    const sel = window.getSelection();
+    this.oneLine = !!sel && sel.rangeCount > 0 && sel.isCollapsed ? this.blockEl(sel.getRangeAt(0).startContainer) : null;
     if (tp === 'historyUndo') { e.preventDefault(); this.undo(); return; }
     if (tp === 'historyRedo') { e.preventDefault(); this.redo(); return; }
     if (tp === 'insertParagraph' || tp === 'insertLineBreak') {
@@ -403,9 +433,37 @@ export class EditorCore {
     }
   };
 
-  private onInput = (): void => {
+  /**
+   * A letter typed or rubbed out inside one line: only that line is read, so a long script types as
+   * fast as a short one. Null when it cannot be sure nothing else changed; then the whole page is
+   * read, as before. (The whole page is also read before every save.)
+   */
+  private syncOne(e: Event): boolean | null {
+    const el = this.oneLine;
+    this.oneLine = null;
+    const tp = (e as InputEvent).inputType;
+    if (!el || this.afterEnter || !this.root) return null;
+    if (tp !== 'insertText' && tp !== 'insertCompositionText' && tp !== 'deleteContentBackward' && tp !== 'deleteContentForward') return null;
+    if (this.root.childNodes.length !== this.blocks.length || el.parentNode !== this.root) return null;
+    const s = window.getSelection();
+    if (!s || !s.rangeCount || !s.isCollapsed || this.blockEl(s.getRangeAt(0).startContainer) !== el) return null;
+    const i = this.indexOf(el);
+    const old = this.blocks[i];
+    if (!old || el.getAttribute('data-id') !== old.id || el.getAttribute('data-t') !== old.type) return null;
+    if ((el.getAttribute('data-dg') || undefined) !== (isSpeechType(old.type) ? old.dualGroup : undefined)) return null;
+    for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeType !== 3 && !(c.nodeName === 'BR' && !c.nextSibling)) return null;
+    if (!el.firstChild) return null;
+    const x = this.textOf(el);
+    if (x === old.text) return null;
+    const out = this.blocks.slice();
+    out[i] = editBlock(old, { text: x });
+    this.blocks = out;
+    return true;
+  }
+
+  private onInput = (e: Event): void => {
     const n = this.blocks.length;
-    if (this.sync()) {
+    if (this.syncOne(e) ?? this.sync()) {
       if (this.afterEnter || this.blocks.length === n + 1) {
         // The browser made a new block on its own (an Enter it would not let us handle): give it the next kind.
         this.afterEnter = false;
@@ -413,7 +471,7 @@ export class EditorCore {
         if (c && c.i > 0 && this.blocks.length === n + 1) {
           const prev = this.blocks[c.i - 1], me = this.blocks[c.i];
           if (me.type === prev.type && !me.text) {
-            const t = ENTER[prev.type];
+            const t = this.profile.enter[prev.type];
             this.blocks[c.i] = editBlock(me, { type: t, dualGroup: isSpeechType(t) ? me.dualGroup : undefined, dualSide: isSpeechType(t) ? me.dualSide : undefined });
             c.el.setAttribute('data-t', t);
             if (!isSpeechType(t)) { c.el.removeAttribute('data-dg'); c.el.removeAttribute('data-side'); }
@@ -424,6 +482,9 @@ export class EditorCore {
       } else {
         this.autoKind();
         this.changed('type');
+        // Only for a character that was typed: never for a delete, a paste or a word the keyboard is still composing.
+        const ie = e as InputEvent;
+        if (!ie.isComposing && (ie.inputType === 'insertText' || ie.inputType === 'insertCompositionText')) this.fillShortcut(ie.data ?? null);
       }
     }
     const cc = this.getCaret();
@@ -431,12 +492,38 @@ export class EditorCore {
     this.onCaret(this.caretPos);
   };
 
+  /**
+   * A text shortcut: the letters just typed, followed by a space or a mark, become their phrase.
+   * It is a step of undo of its own, so undo gives back the letters exactly as they were typed.
+   */
+  private fillShortcut(typed: string | null): void {
+    if (!this.shortcuts.length) return;
+    const c = this.getCaret();
+    if (!c || !c.collapsed) return;
+    const b = this.blocks[c.i];
+    if (!b) return;
+    // Only for a space or a mark that was really just put in, and that the caret stands right after.
+    // When the browser does not say what was typed (null), the caret's own character is all there is to go by.
+    if (typed !== null && (!typed || !isTrigger(typed[typed.length - 1]) || b.text[c.o - 1] !== typed[typed.length - 1])) return;
+    // Never the same place twice: a composition that ends just after its letter was handled must not fill again.
+    if (this.filled && this.filled.id === b.id && this.filled.text === b.text && this.filled.o === c.o) return;
+    const r = expand(b.text, c.o, this.shortcuts);
+    if (!r) return;
+    // Undo goes back to the letters with the caret after them, where the writer was.
+    if (this.cur) this.cur = { ...this.cur, caret: { i: c.i, o: c.o } };
+    this.blocks[c.i] = editBlock(b, { text: r.text });
+    this.replaceEl(c.i);
+    this.setCaret(c.i, r.caret);
+    this.filled = { id: b.id, text: r.text, o: r.caret };
+    this.changed('replace');
+  }
+
   /** Typing "INT. " at the start of an action block makes it a scene heading. */
   private autoKind(): void {
     const c = this.getCaret();
     if (!c) return;
     const b = this.blocks[c.i];
-    if (b && b.type === 'action' && b.text.length <= 12 && /^(INT|EXT|EST|I\/E|INT\.?\/EXT)\.\s$/i.test(b.text)) {
+    if (b && this.profile.intExt && b.type === 'action' && b.text.length <= 12 && /^(INT|EXT|EST|I\/E|INT\.?\/EXT)\.\s$/i.test(b.text)) {
       this.blocks[c.i] = editBlock(b, { type: 'scene' });
       c.el.setAttribute('data-t', 'scene');
     }
@@ -481,6 +568,13 @@ export class EditorCore {
     on('beforeinput', this.onBeforeInput);
     on('input', this.onInput);
     on('keydown', this.onKey);
+    // A phone keyboard often types a word as one "composition": when it is done, look once more.
+    // A shortcut is filled in only when the composition itself put in a space or a mark (its `data`
+    // ends in one): a composition that ends with nothing typed, or is called off, fills nothing.
+    on('compositionend', (e) => {
+      const typed = e.data ?? '';
+      window.setTimeout(() => { if (this.sync()) this.changed('type'); if (typed) this.fillShortcut(typed); }, 0);
+    });
     on('paste', (e) => { const t = e.clipboardData?.getData('text/plain'); e.preventDefault(); if (t) this.paste(t); });
     on('drop', (e) => e.preventDefault());
     on('copy', (e) => {

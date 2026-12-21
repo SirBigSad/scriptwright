@@ -6,23 +6,25 @@ import { isFdx, parseFdx, writeFdx } from '../formats/fdx';
 import { parseFountain, writeFountain } from '../formats/fountain';
 import { emptyTitlePage, makeBlock, newScript, now, setDevice, setRevision, uid } from '../model/ast';
 import type { Beat, Block, BlockType, Paper, SceneMeta, Script, TitlePage } from '../model/ast';
-import { scenes as findScenes } from '../model/rules';
+import { profileOf, scenesFor, tidyFormat, writtenOut } from '../model/formats';
+import type { FormatId } from '../model/formats';
 import { pageStarts, paginate } from '../pagination/paginate';
 import type { PdfFonts, PdfOptions } from '../formats/pdf';
 import { clearRevisionMarks, lockSceneNumbers, unlockSceneNumbers } from '../features/production';
 import * as takes from '../features/takes';
 import * as structure from '../planning/structure';
 import { beatsFrom, isEmptyScript, scaffold, template } from '../planning/templates';
-import { platform } from '../platform';
+import { isZip, platform } from '../platform';
 import type { PickedFile } from '../platform';
-import { deleteScript, getSetting, getSketches, listScripts, loadScript, markDeleted, putSetting, saveScript } from '../store/db';
+import { binScript, getSetting, getSketches, listScripts, loadScript, markDeleted, onWrites, putSetting, saveScript, settled } from '../store/db';
 import { sampleScript } from './sample';
 import { DEFAULT_SETTINGS, app } from './state';
 import type { BoardTab, Settings, Sheet, Theme, View } from './state';
 
 export const editor = new EditorCore();
 
-const THEME_BG: Record<Theme, string> = { linen: '#FAF7F0', sepia: '#F4ECD8', black: '#000000' };
+const THEME_BG: Record<Theme, string> = { linen: '#FAF7F0', sepia: '#F4ECD8', black: '#000000', contrast: '#FFFFFF' };
+export const TEXT_SIZES: readonly number[] = [100, 115, 130, 150];
 
 // ---------- small things ----------
 let toastTimer = 0;
@@ -37,16 +39,34 @@ export const setDrawer = (drawer: boolean) => app.setState({ drawer });
 
 function applyTheme(theme: Theme): void {
   const el = document.documentElement;
-  el.classList.remove('theme-linen', 'theme-sepia', 'theme-black');
+  el.classList.remove('theme-linen', 'theme-sepia', 'theme-black', 'theme-contrast');
   el.classList.add(`theme-${theme}`);
   platform().bars(THEME_BG[theme], theme !== 'black');
+}
+/** The size of the writing and of the app's own words. The printed page keeps its size. */
+function applyTextSize(size: number): void {
+  const ts = TEXT_SIZES.includes(size) ? size : 100;
+  document.documentElement.style.setProperty('--ts', String(ts / 100));
 }
 
 export function setSettings(change: Partial<Settings>): void {
   const settings = { ...app.getState().settings, ...change };
   app.setState({ settings });
   if (change.theme) applyTheme(settings.theme);
-  void putSetting('settings', settings);
+  if (change.textSize) applyTextSize(settings.textSize);
+  writeSettings();
+}
+// Settings are written one after another, always the newest, so a later change can never land
+// before an earlier one. The status line says "saving…" until the write is on the device.
+let settingsWrite: Promise<void> = Promise.resolve();
+function writeSettings(): void {
+  settingsWrite = settingsWrite.then(() => putSetting('settings', app.getState().settings)).catch((e) => { console.error(e); });
+}
+/** Ends when the open script, the settings and every other write that has started are on the device. */
+export async function flushAll(): Promise<void> {
+  await saveNow();
+  await settingsWrite;
+  await settled();
 }
 
 // ---------- the layout, worked out again after changes ----------
@@ -54,10 +74,13 @@ let layoutTimer = 0;
 function relayout(): void {
   const { script } = app.getState();
   const blocks = editor.peek();
+  // Enter, Tab and dual dialogue follow the script's format.
+  const profile = profileOf(script?.format);
+  editor.profile = profile;
   app.setState({
     blocks,
-    layout: paginate(blocks, { paper: script?.paper, lock: script?.lockedPages }),
-    scenes: findScenes(blocks),
+    layout: paginate(blocks, { paper: script?.paper, lock: script?.lockedPages, format: script?.format }),
+    scenes: scenesFor(blocks, profile),
     canUndo: editor.canUndo(), canRedo: editor.canRedo(),
   });
 }
@@ -122,28 +145,35 @@ export async function openScript(id: string): Promise<void> {
   await show(s);
 }
 
-export async function createScript(title: string, acts: readonly string[] = []): Promise<void> {
+export async function createScript(title: string, acts: readonly string[] = [], format?: FormatId): Promise<void> {
   const s = newScript(title.trim() || 'Untitled', acts.length ? acts.flatMap((a) => [makeBlock('section', a), makeBlock('scene', '')]) : undefined);
+  const f = tidyFormat(format);
+  if (f) s.format = f;
   await saveScript(s);
   await show(s);
   app.setState({ list: await listScripts() });
 }
 
 export async function removeScript(id: string): Promise<void> {
+  // The last words typed go into the bin with it: what is put back is the script as it was left.
+  if (app.getState().script?.id === id) await saveNow();
   const st = app.getState();
   if (st.script?.id === id) {
     window.clearTimeout(saveTimer);
     app.setState({ saveState: 'saved' });
   }
-  await deleteScript(id);
-  await markDeleted(id, now());
+  // Not gone yet: it waits in the bin for 30 days (Settings, Bin). The note lets the delete sync.
+  const at = now();
+  await binScript(id, at);
+  await markDeleted(id, at);
   const list = await listScripts();
   app.setState({ list });
   if (st.script?.id === id) {
     if (list[0]) await openScript(list[0].id);
     else await createScript('Untitled');
   }
-  toast('Script deleted.');
+  toast('Moved to the bin. It stays there for 30 days.');
+  await hooks.binChanged();
 }
 
 /**
@@ -154,6 +184,7 @@ export async function refreshFromStore(always = false): Promise<void> {
   const st = app.getState();
   const list = await listScripts();
   app.setState({ list });
+  void hooks.binChanged();
   const fresh = st.script ? await loadScript(st.script.id) : null;
   if (fresh && st.script) {
     if (always ? st.saveState !== 'saved' || JSON.stringify(fresh) !== JSON.stringify({ ...st.script, blocks: editor.peek() }) : fresh.rev !== st.script.rev || fresh.updatedAt !== st.script.updatedAt) {
@@ -170,10 +201,14 @@ export async function refreshFromStore(always = false): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks' | 'schedule' | 'places' | 'print' | 'pitch'>>): void {
   const st = app.getState();
   if (!st.script) return;
-  app.setState({ script: { ...st.script, ...change } });
+  const script = { ...st.script, ...change };
+  if (!script.format) delete script.format;
+  // Left out while there is nothing in them, so a script that never used them is stored as it always was.
+  for (const k of ['schedule', 'places', 'print', 'pitch'] as const) if (script[k] === undefined) delete script[k];
+  app.setState({ script });
   dirty();
   relayout();
 }
@@ -181,6 +216,12 @@ export function setTitlePage(tp: TitlePage): void {
   updateScript({ titlePage: tp, title: tp.title.trim() || 'Untitled' });
 }
 export const setPaper = (paper: Paper) => updateScript({ paper });
+/** Changes what kind of script this is. The lines stay as they are; only their names and the page change. */
+export function setFormat(id: FormatId): void {
+  const p = profileOf(id);
+  updateScript({ format: tidyFormat(id) });
+  toast(`This is now a ${p.name.toLowerCase()}. Nothing was changed in your lines.`);
+}
 
 // ---------- files in and out ----------
 const stem = (name: string) => name.replace(/\.[^.]+$/, '').trim();
@@ -200,12 +241,17 @@ export function scriptFromFile(file: PickedFile): Script {
 export async function importFile(file: PickedFile): Promise<void> {
   // A backup is not one script: it is merged into everything here (src/ui/syncing.ts).
   if (!file.bytes && (await hooks.backupFile(file.text))) return;
+  // A reader's notes go into the script they were written on (src/ui/desk.ts).
+  if (!file.bytes && (await hooks.notesFile(file.text))) return;
+  // A Word file from before 2007 (.doc) is not a zip and cannot be read here.
+  if (!file.bytes && /\.doc$/i.test(file.name)) { toast('Old Word files (.doc) cannot be read. Open it in Word and save it as .docx first.'); platform().buzz('reject'); return; }
   try {
-    const s = file.bytes ? await hooks.pdfFile(file) : scriptFromFile(file);
+    const word = isZip(file.bytes);
+    const s = file.bytes ? (word ? await hooks.docxFile(file) : await hooks.pdfFile(file)) : scriptFromFile(file);
     await saveScript(s);
     await show(s);
     app.setState({ list: await listScripts() });
-    toast(file.bytes ? `Read “${s.title}” from the PDF. Look it over: a PDF does not say which line is which.` : `Opened “${s.title}”.`);
+    toast(word ? `Read “${s.title}” from the Word file. Look it over: the lines were told apart by their styles and indents.` : file.bytes ? `Read “${s.title}” from the PDF. Look it over: a PDF does not say which line is which.` : `Opened “${s.title}”.`);
     platform().buzz('confirm');
   } catch (e) {
     toast(e instanceof Error ? e.message : 'That file could not be read.');
@@ -242,14 +288,14 @@ export async function exportPdf(options: Partial<PdfOptions>): Promise<void> {
     const current = { ...s, blocks: editor.getBlocks() };
     const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     // The PDF maker is big, so it is fetched only when a PDF is asked for (it is inside the app, not on the internet).
-    const { DEFAULT_PDF, makePdf } = await import('../formats/pdf');
+    const { DEFAULT_PDF, makePdf, pdfSaid } = await import('../formats/pdf');
     // Drawings are kept apart from the script: fetch the ones the PDF was asked to show.
     const want = [...(options.ink ? current.pins.map((p) => p.sketchId) : []), ...(options.shots ? Object.values(current.scenes).flatMap((m) => (m.shots ?? []).map((x) => x.sketchId ?? '')) : [])].filter(Boolean);
     const sketches = want.length ? await getSketches(want) : undefined;
     const pdf = await makePdf(current, await loadPdfFonts(), { ...DEFAULT_PDF, date, ...options }, undefined, sketches);
     if (options.revisedOnly && pdf.scriptPages === 0) { toast('No page has a revision mark yet.'); return; }
     const r = await platform().saveBytes(`${safeName(s.title)}.pdf`, 'application/pdf', pdf.bytes);
-    if (r === 'saved') toast(`PDF saved: ${pdf.pages} ${pdf.pages === 1 ? 'page' : 'pages'}.`);
+    if (r === 'saved') toast(pdfSaid(pdf));
     if (r !== 'cancelled') { closeSheet(); platform().buzz('confirm'); }
   } catch (e) {
     console.error(e);
@@ -261,7 +307,8 @@ export async function exportScript(kind: 'fdx' | 'fountain'): Promise<void> {
   await saveNow();
   const s = app.getState().script;
   if (!s) return;
-  const current = { ...s, blocks: editor.getBlocks() };
+  // A file has no formats: headings the app counts (PAGE ONE, PANEL 2) are written into the words.
+  const current = { ...s, blocks: writtenOut(editor.getBlocks(), profileOf(s.format)) };
   try {
     const r = kind === 'fdx'
       ? await platform().saveFile(`${safeName(s.title)}.fdx`, 'application/xml', writeFdx(current))
@@ -292,6 +339,7 @@ export function goToBlock(id: string): void {
 
 export function setElement(t: BlockType): void { editor.setType(t); platform().buzz('tick'); }
 export function dual(): void {
+  if (!editor.profile.dual) { toast('Side-by-side speeches are for screenplays.'); return; }
   const r = editor.toggleDual();
   if (r === null) toast('Put the caret in a speech first.');
   else { toast(r ? 'Dual dialogue on.' : 'Dual dialogue off.'); platform().buzz('click'); }
@@ -478,7 +526,7 @@ export function setScenesLocked(on: boolean): void {
 export function setPagesLocked(on: boolean): void {
   editor.flush();
   const s = app.getState().script!;
-  const layout = paginate(editor.peek(), { paper: s.paper });
+  const layout = paginate(editor.peek(), { paper: s.paper, format: s.format });
   updateScript({ lockedPages: on ? pageStarts(layout) : undefined });
   toast(on ? 'Pages locked. New writing goes on A-pages, like 12A.' : 'Pages unlocked.');
 }
@@ -490,6 +538,16 @@ export function setPagesLocked(on: boolean): void {
 export const hooks = {
   stopRead: () => {}, bootTools: async () => {}, bootSync: async () => {}, backupFile: async (_text: string): Promise<boolean> => false,
   wrote: (_before: readonly Block[], _after: readonly Block[]) => {}, bootMore: async (_firstRun: boolean) => {},
+  /** Filled in by src/ui/desk.ts: a reader's notes file. Answers true when the file was one (whether or not its script is here). */
+  notesFile: async (_text: string): Promise<boolean> => false,
+  /** Filled in by src/ui/kit.ts: the bin's count for the menu; a Word file into a script; words written (for a sprint). */
+  binChanged: async () => {},
+  docxFile: async (_file: PickedFile): Promise<Script> => { throw new Error('That file could not be read.'); },
+  words: (_delta: number) => {},
+  /** Filled in by src/ui/kit.ts: the lock, shortcuts, sprints, automatic backups and the update notice. */
+  bootKit: async () => {},
+  /** Filled in by src/ui/kit.ts: whether a PIN is set, asked before anything is shown. */
+  lockAtStart: async (): Promise<boolean> => false,
   /** Filled in by src/ui/studio.ts: a PDF into a script. */
   pdfFile: async (_file: PickedFile): Promise<Script> => { throw new Error('That file could not be read.'); },
 };
@@ -497,13 +555,16 @@ export const hooks = {
 export async function boot(): Promise<void> {
   const saved = await getSetting<Partial<Settings>>('settings', {});
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
+  if (!(settings.theme in THEME_BG)) settings.theme = 'linen';
   const firstRun = !saved.deviceId;
   if (!settings.deviceId) settings.deviceId = uid();
   if (!settings.deviceName) settings.deviceName = platform().kind === 'android' ? 'Phone' : platform().kind === 'windows' ? 'PC' : 'Browser';
   setDevice(settings.deviceId);
   app.setState({ settings });
   applyTheme(settings.theme);
-  void putSetting('settings', settings);
+  applyTextSize(settings.textSize);
+  onWrites((writing) => { if (app.getState().writing !== writing) app.setState({ writing }); });
+  writeSettings();
 
   let list = await listScripts();
   let script = settings.lastScript ? await loadScript(settings.lastScript) : null;
@@ -514,10 +575,12 @@ export async function boot(): Promise<void> {
     list = await listScripts();
   }
   setRevision(script.revisions.active);
-  app.setState({ list, script, blocks: script.blocks, loadToken: 1, ready: true });
+  // The lock is known before anything is shown, so a script is never seen behind it.
+  const locked = await hooks.lockAtStart().catch(() => false);
+  app.setState({ list, script, blocks: script.blocks, loadToken: 1, ready: true, locked });
 
   // Never lose writing: save when the app goes to the background or closes.
-  const leave = () => void saveNow();
+  const leave = () => void flushAll();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
   window.addEventListener('pagehide', leave);
 
@@ -525,6 +588,8 @@ export async function boot(): Promise<void> {
   p.onOpenFile((f) => void importFile(f));
   p.onBack(() => {
     const st = app.getState();
+    // Behind the lock, Back leaves the app: nothing behind it may be reached.
+    if (st.locked) return false;
     if (st.sheet) { closeSheet(); return true; }
     if (st.readState !== 'off') { hooks.stopRead(); return true; }
     if (st.drawer) { setDrawer(false); return true; }
@@ -536,4 +601,5 @@ export async function boot(): Promise<void> {
   if (opened) await importFile(opened);
   await hooks.bootMore(firstRun);
   await hooks.bootSync();
+  await hooks.bootKit();
 }

@@ -76,9 +76,48 @@ export interface SceneMeta {
   plots?: string[];
   /** The breakdown: what the scene needs on the day (props, wardrobe, vehicles…). */
   items?: Item[];
+  /** Research for this scene: links, and pictures kept in the `pictures` store. Never printed. */
+  links?: Link[];
+  pics?: PicRef[];
   rev: number;
   updatedAt: string;
 }
+
+/** A link kept with a scene for research. */
+export interface Link { id: string; url: string; title: string }
+/** A picture kept with a scene. The picture itself is in the `pictures` store of the device it was added on. */
+export interface PicRef { id: string; name: string }
+
+/** One strip of the stripboard: a scene (the id of its heading block), or the end of a shooting day (`day`, with an id of its own). */
+export interface Strip { id: string; day?: true }
+/** What the writer typed for one shooting day. */
+export interface ShootDay { date: string; call: string; note: string }
+/** The shooting schedule: the strips in order. Scenes after the last day break are not scheduled yet. */
+export interface Schedule { strips: Strip[]; days: Record<string, ShootDay>; rev: number; updatedAt: string }
+
+/** What the writer knows about a place, kept with the script. Keyed by the place as the headings write it, in capitals. */
+export interface PlaceCard { address: string; contact: string; access: string; hours: string; notes: string; rev: number; updatedAt: string }
+export const PLACE_FIELDS: { k: 'address' | 'contact' | 'access' | 'hours' | 'notes'; label: string; hint: string }[] = [
+  { k: 'address', label: 'Address', hint: 'Where it really is' }, { k: 'contact', label: 'Contact', hint: 'Who to ask, and how to reach them' },
+  { k: 'access', label: 'Getting in, parking, power', hint: 'In your own words' }, { k: 'hours', label: 'When it is free', hint: 'Days, hours, noise' }, { k: 'notes', label: 'Notes', hint: '' },
+];
+
+/** What is printed in the margins of the script pages. All off unless the writer turns it on. */
+export interface PrintSet {
+  /** (CONTINUED) at the foot and CONTINUED: at the top when a scene runs over a page. */
+  contd?: boolean;
+  /** One line above and below the page. {title} {date} {page} {draft} {revision} are filled in. */
+  header?: string;
+  footer?: string;
+}
+
+/** The pitch: what the script is, for someone who has not read it. */
+export interface Pitch { logline: string; genre: string; tone: string; synopsis: string; treatment: string; rev: number; updatedAt: string }
+export const PITCH_FIELDS: { k: 'logline' | 'genre' | 'tone' | 'synopsis' | 'treatment'; label: string; hint: string; rows: number }[] = [
+  { k: 'logline', label: 'Logline', hint: 'The whole story in a sentence or two', rows: 3 }, { k: 'genre', label: 'Genre', hint: '', rows: 1 },
+  { k: 'tone', label: 'What it feels like', hint: 'In your own words: the mood, what it sits beside', rows: 2 },
+  { k: 'synopsis', label: 'Synopsis', hint: 'The story from start to end, on one page', rows: 8 }, { k: 'treatment', label: 'Treatment', hint: 'The long telling, as many pages as it needs', rows: 12 },
+];
 
 /** One thing a scene needs, under a breakdown category (`BREAKDOWN` in features/breakdown.ts). */
 export interface Item { id: string; cat: string; name: string }
@@ -161,6 +200,11 @@ export interface Script {
   /** Per scene, keyed by the id of its heading block. */
   scenes: Record<string, SceneMeta>;
   paper: Paper;
+  /**
+   * What kind of script this is: 'stage', 'sitcom', 'radio' or 'comic' (see model/formats.ts). Left
+   * out, it is a screenplay, so scripts from before formats read as they always did.
+   */
+  format?: 'stage' | 'sitcom' | 'radio' | 'comic';
   /** Locked page starts: the id of the first block of each page (null where a page began inside a block). */
   lockedPages?: (string | null)[];
   beats: Beat[];
@@ -176,6 +220,13 @@ export interface Script {
   /** Character cards by name (upper case). */
   cast: Record<string, CharCard>;
   bookmarks: Bookmark[];
+  /** The stripboard. Left out until the writer schedules something. */
+  schedule?: Schedule;
+  /** Location cards by place (upper case). Left out while there are none. */
+  places?: Record<string, PlaceCard>;
+  /** Header, footer and CONTINUED on the printed pages. Left out while all are off. */
+  print?: PrintSet;
+  pitch?: Pitch;
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;

@@ -2,6 +2,7 @@
 // What's new and the crash diary.
 import { useEffect, useMemo, useState } from 'react';
 import { CARD_FIELDS } from '../model/ast';
+import { profileOf } from '../model/formats';
 import type { Script } from '../model/ast';
 import { CARD_COLORS, Colors, Late } from '../planning/PlanSheets';
 import type { Snapshot } from '../store/db';
@@ -14,6 +15,7 @@ import {
 import { NEWS } from '../ui/news';
 import { Sheet, Toggle } from '../ui/Sheets';
 import { useApp } from '../ui/state';
+import { platform } from '../platform';
 import { findAll } from './find';
 import { report } from './reports';
 import { traitShares } from './notes';
@@ -125,23 +127,28 @@ function Reports() {
   const layout = useApp((s) => s.layout);
   const [tab, setTab] = useState<'who' | 'where' | 'scenes' | 'groups'>('who');
   const cast = useApp((s) => s.script?.cast ?? {});
-  const groups = useMemo(() => traitShares(report(blocks, layout).characters, cast), [blocks, layout, cast]);
-  const r = useMemo(() => report(blocks, layout), [blocks, layout]);
+  const P = profileOf(useApp((s) => s.script?.format));
+  const groups = useMemo(() => traitShares(report(blocks, layout, P).characters, cast), [blocks, layout, cast, P]);
+  const r = useMemo(() => report(blocks, layout, P), [blocks, layout, P]);
+  const comic = r.totals.panels !== undefined;
+  const [one, many] = P.unit;
   const spoken = Math.max(1, r.totals.dialogue);
   return (
     <Sheet title="Reports">
-      <p className="hint" data-testid="report-totals">{r.totals.pages} {r.totals.pages === 1 ? 'page' : 'pages'} · {r.totals.scenes} scenes · {r.totals.words} words ({r.totals.dialogue} spoken, {r.totals.action} in action)</p>
+      {comic
+        ? <p className="hint" data-testid="report-totals">{r.totals.scenes} {r.totals.scenes === 1 ? 'page' : 'pages'} · {r.totals.panels} {r.totals.panels === 1 ? 'panel' : 'panels'} (most on one page: {r.totals.mostPanels}) · {r.totals.dialogue} words in balloons · {r.totals.pages} typed {r.totals.pages === 1 ? 'page' : 'pages'}</p>
+        : <p className="hint" data-testid="report-totals">{r.totals.pages} {r.totals.pages === 1 ? 'page' : 'pages'} · {r.totals.scenes} scenes · {r.totals.words} words ({r.totals.dialogue} spoken, {r.totals.action} in action)</p>}
       <div className="seg">
         <button className={tab === 'who' ? 'on' : ''} onClick={() => setTab('who')} data-tab="report-who">Characters</button>
-        <button className={tab === 'where' ? 'on' : ''} onClick={() => setTab('where')} data-tab="report-where">Places</button>
-        <button className={tab === 'scenes' ? 'on' : ''} onClick={() => setTab('scenes')} data-tab="report-scenes">Scenes</button>
+        {P.intExt && <button className={tab === 'where' ? 'on' : ''} onClick={() => setTab('where')} data-tab="report-where">Places</button>}
+        <button className={tab === 'scenes' ? 'on' : ''} onClick={() => setTab('scenes')} data-tab="report-scenes">{many.replace(/^./, (c) => c.toUpperCase())}</button>
         <button className={tab === 'groups' ? 'on' : ''} onClick={() => setTab('groups')} data-tab="report-groups">Groups</button>
       </div>
       <div className="report" data-testid="report">
         {tab === 'who' && (r.characters.length ? r.characters.map((c) => (
           <button key={c.name} className="entry" onClick={() => openSheet('char', c.name)}>
             <b>{c.name}</b>
-            <small>{c.speeches} {c.speeches === 1 ? 'speech' : 'speeches'} · {c.words} words ({Math.round((c.words / spoken) * 100)}% of the talk) · {c.scenes} {c.scenes === 1 ? 'scene' : 'scenes'} · first in scene {c.first}</small>
+            <small>{c.speeches} {comic ? (c.speeches === 1 ? 'balloon' : 'balloons') : c.speeches === 1 ? 'speech' : 'speeches'} · {c.words} words ({Math.round((c.words / spoken) * 100)}% of the talk) · {c.scenes} {c.scenes === 1 ? one : many} · first {comic ? 'on' : 'in'} {one} {c.first}</small>
             <i className="bar"><i style={{ width: `${Math.round((c.words / Math.max(1, r.characters[0].words)) * 100)}%` }} /></i>
           </button>
         )) : <p className="hint">Nobody speaks yet.</p>)}
@@ -149,8 +156,10 @@ function Reports() {
           <div key={p.place} className="entry flat"><b>{p.place}</b><small>{p.scenes} {p.scenes === 1 ? 'scene' : 'scenes'}{p.int ? ` · ${p.int} inside` : ''}{p.ext ? ` · ${p.ext} outside` : ''}</small></div>
         )) : <p className="hint">No scene headings yet.</p>)}
         {tab === 'scenes' && (r.sceneList.length ? r.sceneList.map((s, k) => (
-          <div key={k} className="entry flat"><b>{s.n}. {s.head}</b><small>p.{s.page} · {s.length}{s.who.length ? ` · ${s.who.join(', ')}` : ''}</small></div>
-        )) : <p className="hint">No scenes yet.</p>)}
+          comic
+            ? <div key={k} className="entry flat"><b>{s.head}</b><small>{s.panels} {s.panels === 1 ? 'panel' : 'panels'} · {s.balloons} {s.balloons === 1 ? 'balloon' : 'balloons'} · {s.lettered} words{s.who.length ? ` · ${s.who.join(', ')}` : ''}</small></div>
+            : <div key={k} className="entry flat"><b>{P.auto.scene ? '' : `${s.n}. `}{s.head}</b><small>p.{s.page} · {s.length}{s.who.length ? ` · ${s.who.join(', ')}` : ''}</small></div>
+        )) : <p className="hint">No {many} yet.</p>)}
         {tab === 'groups' && (
           <>
             <p className="hint">Who gets the talk, by the groups you wrote on the character cards (any words you like: woman, man, 60s, local). A character in two groups counts in both.</p>
@@ -166,7 +175,7 @@ function Reports() {
         )}
       </div>
       <div className="btns">
-        <button className="btn primary" onClick={() => void saveReport('pdf')} data-act="report-pdf">Save all three as a PDF</button>
+        <button className="btn primary" onClick={() => void saveReport('pdf')} data-act="report-pdf">{P.intExt ? 'Save all three as a PDF' : 'Save as a PDF'}</button>
         <button className="btn" onClick={() => void saveReport('text')} data-act="report-text">Save as text</button>
       </div>
     </Sheet>
@@ -200,6 +209,7 @@ function Goals() {
         {last.map((d) => <i key={d.day} className={goal && d.words >= goal ? 'met' : ''} style={{ height: `${Math.max(2, Math.round((d.words / top) * 100))}%` }} title={`${d.day}: ${d.words}`} />)}
       </div>
       <p className="hint">Words are counted as you write on this device, in any script. Cutting takes them away again. A day counts toward the streak when it reaches the goal, or has any words when there is no goal.</p>
+      {platform().phone && <p className="hint" data-testid="goal-widget">Today’s words and the streak can sit on the phone’s home screen: hold an empty spot there, choose Widgets, then Scriptwright. A reminder to write is under Settings.</p>}
     </Sheet>
   );
 }

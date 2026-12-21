@@ -1,0 +1,334 @@
+// Script formats. A format is a profile: for each kind of block it says what the line is called,
+// where it sits on the printed page, and what Enter makes next. The blocks themselves are the same
+// in every format, so changing the format of a script loses nothing. Pure.
+import type { Block, BlockType } from './ast';
+import { EMPTY_ENTER, ENTER, TRANSITIONS, scenes, suggest } from './rules';
+import type { SceneRow, Suggestion } from './rules';
+
+export type FormatId = 'screenplay' | 'stage' | 'sitcom' | 'radio' | 'comic';
+export const FORMAT_IDS: readonly FormatId[] = ['screenplay', 'stage', 'sitcom', 'radio', 'comic'];
+
+/** The kinds of block that can be printed. Acts (sections) print only where the format says so. */
+export type PrintedType = 'scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot' | 'section';
+
+/** How one kind of line is named and printed. */
+export interface El {
+  /** What the menus call it. */
+  name: string;
+  /** What the pill calls it. */
+  short: string;
+  /** Shown in an empty line of this kind in the writing view. */
+  hint: string;
+  /** Where the line starts, in inches from the left edge of the paper. */
+  left: number;
+  /** How many letters fit on a line. */
+  width: number;
+  /** Blank lines above it (none at the top of a page). */
+  before: number;
+  caps?: boolean;
+  underline?: boolean;
+  bold?: boolean;
+  italic?: boolean;
+  /** Centred between the margins, or ending at the right margin. */
+  align?: 'center' | 'right';
+  /** Printed inside brackets. */
+  parens?: boolean;
+  /** A blank line between its lines. */
+  double?: boolean;
+  /** Starts a new page. */
+  newPage?: boolean;
+}
+
+/** A heading the app counts by itself: "PAGE ONE", "PANEL 3", "SCENE 2". */
+export interface AutoHead {
+  word: string;
+  /** ONE, TWO, THREE or 1, 2, 3. */
+  style: 'words' | 'digits';
+  /** Counting starts again after every block of this kind. */
+  reset?: 'scene' | 'section';
+}
+
+export interface Starter { id: string; name: string; acts: string[] }
+
+export interface Profile {
+  id: FormatId;
+  name: string;
+  /** One line that says what it looks like. */
+  about: string;
+  el: Record<PrintedType, El>;
+  /** Acts (section lines) are printed as headings. */
+  printSection: boolean;
+  enter: Record<BlockType, BlockType>;
+  emptyEnter: Partial<Record<BlockType, BlockType>>;
+  /** The name stands at the left with the speech beside it, instead of above it. */
+  beside: boolean;
+  /** Speeches are numbered: starting again on every printed page, or after every scene heading. */
+  number?: 'sheet' | 'scene';
+  /** Lines of the 'shot' kind are numbered with the speeches. */
+  numberShots?: boolean;
+  auto: { scene?: AutoHead; shot?: AutoHead };
+  /** Two speeches side by side. */
+  dual: boolean;
+  /** NAME (CONT'D) when the same person goes on speaking. */
+  contd: boolean;
+  /** Scene headings are written INT. PLACE - TIME. */
+  intExt: boolean;
+  /** Scene numbers in the margins. */
+  sceneNumbers: boolean;
+  transitions: readonly string[];
+  /** Offered first for a name. */
+  cueNames: readonly string[];
+  /** Offered at the start of a 'shot' line. */
+  shotStarts: readonly string[];
+  /** What a scene is called in counts: one, many. */
+  unit: [string, string];
+  starters: Starter[];
+  /** What someone who opens the Final Draft or Fountain file will see. */
+  fileNote: string;
+}
+
+const NO: El = { name: '', short: '', hint: '', left: 1.5, width: 60, before: 1 };
+
+export const SCREENPLAY: Profile = {
+  id: 'screenplay', name: 'Screenplay', about: 'Film and single-camera TV: names in the middle, speeches in a narrow column.',
+  el: {
+    scene: { name: 'Scene Heading', short: 'Scene', hint: 'INT. PLACE - DAY', left: 1.5, width: 60, before: 2, caps: true, bold: true },
+    action: { name: 'Action', short: 'Action', hint: 'What we see.', left: 1.5, width: 60, before: 1 },
+    character: { name: 'Character', short: 'Character', hint: 'NAME', left: 3.7, width: 38, before: 1, caps: true },
+    paren: { name: 'Parenthetical', short: 'Paren', hint: '(how)', left: 3.1, width: 25, before: 0 },
+    dialogue: { name: 'Dialogue', short: 'Dialogue', hint: 'What they say.', left: 2.5, width: 35, before: 0 },
+    transition: { name: 'Transition', short: 'Transition', hint: 'CUT TO:', left: 1.5, width: 20, before: 1, caps: true, align: 'right' },
+    shot: { name: 'Shot', short: 'Shot', hint: 'CLOSE ON', left: 1.5, width: 60, before: 2, caps: true },
+    section: { ...NO, name: 'Section', short: 'Section', hint: 'Act or sequence' },
+  },
+  printSection: false, enter: ENTER, emptyEnter: EMPTY_ENTER, beside: false, auto: {},
+  dual: true, contd: true, intExt: true, sceneNumbers: true,
+  transitions: TRANSITIONS, cueNames: [], shotStarts: [], unit: ['scene', 'scenes'],
+  starters: [
+    { id: 'blank', name: 'A blank page', acts: [] },
+    { id: 'film', name: 'Feature film: three acts', acts: ['Act One', 'Act Two', 'Act Three'] },
+    { id: 'hour', name: 'One-hour TV: teaser and four acts', acts: ['Teaser', 'Act One', 'Act Two', 'Act Three', 'Act Four'] },
+    { id: 'half', name: 'Half-hour TV: cold open, three acts, tag', acts: ['Cold Open', 'Act One', 'Act Two', 'Act Three', 'Tag'] },
+    { id: 'short', name: 'Short film: beginning, middle, end', acts: ['Beginning', 'Middle', 'End'] },
+  ],
+  fileNote: '',
+};
+
+const ACT: El = { name: 'Act', short: 'Act', hint: 'Act One', left: 1.5, width: 60, before: 2, caps: true, underline: true, bold: true, align: 'center', newPage: true };
+
+export const STAGE: Profile = {
+  id: 'stage', name: 'Stage play', about: 'Acts and scenes centred, names centred, speeches the full width, stage directions set in and in brackets.',
+  el: {
+    scene: { name: 'Scene', short: 'Scene', hint: 'Where and when (or leave empty)', left: 1.5, width: 60, before: 2, caps: true, underline: true, align: 'center' },
+    action: { name: 'Stage Direction', short: 'Direction', hint: 'What happens on stage.', left: 3.0, width: 45, before: 1, parens: true, italic: true },
+    character: { name: 'Character', short: 'Character', hint: 'NAME', left: 1.5, width: 38, before: 1, caps: true, align: 'center' },
+    paren: { name: 'Aside', short: 'Aside', hint: '(how)', left: 3.0, width: 30, before: 0, italic: true },
+    dialogue: { name: 'Dialogue', short: 'Dialogue', hint: 'What they say.', left: 1.5, width: 60, before: 0 },
+    transition: { name: 'Lights and Curtain', short: 'Lights', hint: 'BLACKOUT.', left: 1.5, width: 30, before: 1, caps: true, align: 'right' },
+    shot: { name: 'Setting', short: 'Setting', hint: 'SETTING: A kitchen, early.', left: 3.0, width: 45, before: 1 },
+    section: ACT,
+  },
+  printSection: true,
+  enter: { ...ENTER, dialogue: 'character' },
+  emptyEnter: { ...EMPTY_ENTER },
+  beside: false, auto: { scene: { word: 'SCENE', style: 'digits', reset: 'section' } },
+  dual: false, contd: false, intExt: false, sceneNumbers: false,
+  transitions: ['BLACKOUT.', 'LIGHTS UP.', 'LIGHTS FADE.', 'CURTAIN.', 'INTERVAL.', 'END OF ACT.', 'END OF PLAY.'],
+  cueNames: [], shotStarts: ['SETTING: ', 'AT RISE: ', 'TIME: '], unit: ['scene', 'scenes'],
+  starters: [
+    { id: 'blank', name: 'A blank page', acts: [] },
+    { id: 'one', name: 'A one-act play', acts: ['Act One'] },
+    { id: 'two', name: 'Two acts with an interval', acts: ['Act One', 'Act Two'] },
+    { id: 'three', name: 'Three acts', acts: ['Act One', 'Act Two', 'Act Three'] },
+  ],
+  fileNote: 'the acts as sections, each scene as a scene heading with its number written out, stage directions as action and settings as shots',
+};
+
+export const SITCOM: Profile = {
+  id: 'sitcom', name: 'Multi-camera sitcom', about: 'Taped before an audience: speeches double-spaced, action in capitals, every scene on a new page.',
+  el: {
+    scene: { name: 'Scene Heading', short: 'Scene', hint: 'INT. PLACE - DAY', left: 1.5, width: 60, before: 2, caps: true, underline: true, newPage: true },
+    action: { name: 'Action', short: 'Action', hint: 'WHAT WE SEE.', left: 1.5, width: 60, before: 1, caps: true },
+    character: { name: 'Character', short: 'Character', hint: 'NAME', left: 3.7, width: 38, before: 1, caps: true },
+    paren: { name: 'Parenthetical', short: 'Paren', hint: '(HOW)', left: 3.1, width: 25, before: 0, caps: true },
+    dialogue: { name: 'Dialogue', short: 'Dialogue', hint: 'What they say.', left: 2.5, width: 35, before: 0, double: true },
+    transition: { name: 'Transition', short: 'Transition', hint: 'CUT TO:', left: 1.5, width: 20, before: 1, caps: true, align: 'right' },
+    shot: { name: 'Shot', short: 'Shot', hint: 'ANGLE ON', left: 1.5, width: 60, before: 2, caps: true },
+    section: ACT,
+  },
+  printSection: true, enter: ENTER, emptyEnter: EMPTY_ENTER, beside: false, auto: {},
+  dual: false, contd: true, intExt: true, sceneNumbers: true,
+  transitions: TRANSITIONS, cueNames: [], shotStarts: [], unit: ['scene', 'scenes'],
+  starters: [
+    { id: 'blank', name: 'A blank page', acts: [] },
+    { id: 'two', name: 'Cold open, two acts, tag', acts: ['Cold Open', 'Act One', 'Act Two', 'Tag'] },
+    { id: 'three', name: 'Cold open, three acts, tag', acts: ['Cold Open', 'Act One', 'Act Two', 'Act Three', 'Tag'] },
+  ],
+  fileNote: 'an ordinary screenplay with the acts as sections: the double spacing and the capitals are not in the file',
+};
+
+export const RADIO: Profile = {
+  id: 'radio', name: 'Radio show', about: 'Audio drama: the name at the left with the speech beside it, every cue numbered, sound and music on underlined lines.',
+  el: {
+    scene: { name: 'Scene', short: 'Scene', hint: 'Where and when (or leave empty)', left: 1.5, width: 60, before: 2, caps: true, underline: true, bold: true },
+    action: { name: 'Direction', short: 'Direction', hint: 'A note for the actors or the studio.', left: 3.5, width: 40, before: 1, parens: true },
+    character: { name: 'Character', short: 'Character', hint: 'NAME', left: 2.0, width: 40, before: 1, caps: true },
+    paren: { name: 'Parenthetical', short: 'Paren', hint: '(how)', left: 3.5, width: 30, before: 0 },
+    dialogue: { name: 'Speech', short: 'Speech', hint: 'What they say.', left: 3.5, width: 40, before: 0 },
+    transition: { name: 'Transition', short: 'Transition', hint: 'FADE OUT.', left: 1.5, width: 30, before: 1, caps: true, align: 'right' },
+    shot: { name: 'Sound', short: 'Sound', hint: 'SOUND: A DOOR SHUTS.', left: 2.0, width: 55, before: 1, caps: true, underline: true },
+    section: { ...NO, name: 'Part', short: 'Part', hint: 'Part One' },
+  },
+  printSection: false,
+  enter: { ...ENTER, dialogue: 'character', shot: 'character' },
+  emptyEnter: { ...EMPTY_ENTER, character: 'shot', shot: 'action' },
+  beside: true, number: 'sheet', numberShots: true, auto: { scene: { word: 'SCENE', style: 'digits' } },
+  dual: false, contd: false, intExt: false, sceneNumbers: false,
+  transitions: ['FADE IN.', 'FADE OUT.', 'CROSSFADE TO:', 'CUT TO:', 'MUSIC OUT.', 'END OF EPISODE.'],
+  cueNames: ['NARRATOR', 'ANNOUNCER'], shotStarts: ['SOUND: ', 'MUSIC: ', 'ATMOS: '], unit: ['scene', 'scenes'],
+  starters: [
+    { id: 'blank', name: 'A blank page', acts: [] },
+    { id: 'parts', name: 'An episode in three parts', acts: ['Part One', 'Part Two', 'Part Three'] },
+    { id: 'serial', name: 'A serial episode: recap, story, cliffhanger', acts: ['Recap', 'Story', 'Cliffhanger'] },
+  ],
+  fileNote: 'each scene as a scene heading with its number written out, sound and music lines as shots, directions as action. The cue numbers are only in the PDF',
+};
+
+export const COMIC: Profile = {
+  id: 'comic', name: 'Graphic novel', about: 'A comic script: PAGE and PANEL headings counted for you, a description, then numbered balloons, captions and sound effects.',
+  el: {
+    scene: { name: 'Page', short: 'Page', hint: '', left: 1.5, width: 60, before: 2, caps: true, underline: true, bold: true, newPage: true },
+    action: { name: 'Description', short: 'Describe', hint: 'What the artist draws.', left: 1.5, width: 60, before: 1 },
+    character: { name: 'Speaker', short: 'Speaker', hint: 'NAME, CAPTION or SFX', left: 2.0, width: 40, before: 1, caps: true },
+    paren: { name: 'Balloon Kind', short: 'Kind', hint: '(thought)', left: 3.5, width: 30, before: 0 },
+    dialogue: { name: 'Balloon', short: 'Balloon', hint: 'The lettering.', left: 3.5, width: 40, before: 0 },
+    transition: { name: 'Transition', short: 'Transition', hint: 'END OF CHAPTER.', left: 1.5, width: 30, before: 1, caps: true, align: 'right' },
+    shot: { name: 'Panel', short: 'Panel', hint: '', left: 1.5, width: 60, before: 1, caps: true, bold: true },
+    section: { ...NO, name: 'Chapter', short: 'Chapter', hint: 'Chapter One' },
+  },
+  printSection: false,
+  enter: { ...ENTER, scene: 'shot', shot: 'action', dialogue: 'character' },
+  emptyEnter: { dialogue: 'action', paren: 'dialogue', character: 'action', transition: 'action', action: 'shot' },
+  beside: true, number: 'scene',
+  auto: { scene: { word: 'PAGE', style: 'words' }, shot: { word: 'PANEL', style: 'digits', reset: 'scene' } },
+  dual: false, contd: false, intExt: false, sceneNumbers: false,
+  transitions: ['END OF CHAPTER.', 'TO BE CONTINUED.', 'THE END.'],
+  cueNames: ['CAPTION', 'SFX'], shotStarts: [], unit: ['page', 'pages'],
+  starters: [
+    { id: 'blank', name: 'A blank page', acts: [] },
+    { id: 'issue', name: 'A single issue: opening, middle, ending', acts: ['Opening', 'Middle', 'Ending'] },
+    { id: 'book', name: 'A graphic novel: three chapters', acts: ['Chapter One', 'Chapter Two', 'Chapter Three'] },
+  ],
+  fileNote: 'each PAGE as a scene heading and each PANEL as a shot, with their numbers written out, descriptions as action, and balloons as character and dialogue. The balloon numbers are only in the PDF',
+};
+
+export const PROFILES: Record<FormatId, Profile> = { screenplay: SCREENPLAY, stage: STAGE, sitcom: SITCOM, radio: RADIO, comic: COMIC };
+
+/** The profile for a stored format id. Anything unknown, and a script from before formats, is a screenplay. */
+export function profileOf(id: unknown): Profile {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(PROFILES, id) ? PROFILES[id as FormatId] : SCREENPLAY;
+}
+/** A stored format id put right: undefined for a screenplay, so old saves and new ones read the same. */
+export function tidyFormat(id: unknown): Exclude<FormatId, 'screenplay'> | undefined {
+  const p = profileOf(id);
+  return p.id === 'screenplay' ? undefined : p.id;
+}
+
+const OTHER: Partial<Record<BlockType, [string, string]>> = { note: ['Note', 'Note'], synopsis: ['Synopsis', 'Synopsis'], pageBreak: ['Page break', 'Break'] };
+/** What a kind of line is called in this format. */
+export function label(p: Profile, t: BlockType): string { return (p.el as Partial<Record<BlockType, El>>)[t]?.name ?? OTHER[t]?.[0] ?? t; }
+export function shortLabel(p: Profile, t: BlockType): string { return (p.el as Partial<Record<BlockType, El>>)[t]?.short ?? OTHER[t]?.[1] ?? t; }
+/** Whether this kind of block goes on the printed page. */
+export function isPrinted(p: Profile, t: BlockType): t is PrintedType {
+  return t === 'section' ? p.printSection : t !== 'note' && t !== 'synopsis' && t !== 'pageBreak';
+}
+
+// ---------- headings the app counts ----------
+const ONES = ['', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN', 'ELEVEN', 'TWELVE', 'THIRTEEN', 'FOURTEEN', 'FIFTEEN', 'SIXTEEN', 'SEVENTEEN', 'EIGHTEEN', 'NINETEEN'];
+const TENS = ['', '', 'TWENTY', 'THIRTY', 'FORTY', 'FIFTY', 'SIXTY', 'SEVENTY', 'EIGHTY', 'NINETY'];
+/** 1 ONE, 21 TWENTY-ONE, 99 NINETY-NINE; from 100 on the figure itself. */
+export function numberWord(n: number): string {
+  if (n < 1 || n > 99 || !Number.isInteger(n)) return String(n);
+  if (n < 20) return ONES[n];
+  return TENS[Math.floor(n / 10)] + (n % 10 ? '-' + ONES[n % 10] : '');
+}
+
+/**
+ * The counted heading of every block that has one: block id → "PAGE ONE", "PANEL 3", "SCENE 2".
+ * A heading where the writer typed the word themselves ("PAGES TWO AND THREE") still counts, but is
+ * left as typed and is not in the map.
+ */
+export function autoHeads(blocks: readonly Block[], p: Profile): Map<string, string> {
+  const out = new Map<string, string>();
+  const { scene, shot } = p.auto;
+  if (!scene && !shot) return out;
+  let s = 0, k = 0;
+  const own = (a: AutoHead, text: string) => new RegExp(`^\\s*${a.word}S?\\b`, 'i').test(text);
+  const say = (a: AutoHead, n: number) => `${a.word} ${a.style === 'words' ? numberWord(n) : n}`;
+  for (const b of blocks) {
+    if (b.type === 'section') { if (scene?.reset === 'section') s = 0; if (shot?.reset === 'section') k = 0; }
+    else if (b.type === 'scene') {
+      s++;
+      if (shot?.reset === 'scene') k = 0;
+      if (scene && !own(scene, b.text)) out.set(b.id, say(scene, s));
+    } else if (b.type === 'shot' && shot) {
+      k++;
+      if (!own(shot, b.text)) out.set(b.id, say(shot, k));
+    }
+  }
+  return out;
+}
+/** A counted heading with what the writer added to it: "PAGE ONE", "PAGE ONE: SPLASH". */
+export function headLine(auto: string | undefined, text: string): string {
+  const t = text.trim();
+  return auto ? (t ? `${auto}: ${t}` : auto) : t;
+}
+
+/** The blocks with their counted headings written into the words, for a file that has no formats. */
+export function writtenOut(blocks: readonly Block[], p: Profile): Block[] {
+  const heads = autoHeads(blocks, p);
+  return heads.size ? blocks.map((b) => (heads.has(b.id) ? { ...b, text: headLine(heads.get(b.id), b.text) } : b)) : blocks.slice();
+}
+
+/** Every scene, with its heading as this format prints it. */
+export function scenesFor(blocks: readonly Block[], p: Profile): SceneRow[] {
+  const rows = scenes(blocks);
+  const heads = autoHeads(blocks, p);
+  if (heads.size) for (const r of rows) if (heads.has(r.id)) r.head = headLine(heads.get(r.id), r.head);
+  return rows;
+}
+
+// ---------- suggestions ----------
+const starts = (list: readonly string[], typed: string): Suggestion[] => {
+  const s = typed.toUpperCase().trim();
+  return list.filter((t) => !s || (t.startsWith(s) && t.trim() !== s)).map((t) => ({ text: t, label: t.trim() }));
+};
+
+/** What to offer above the pill for block i in this format. */
+export function suggestFor(p: Profile, blocks: readonly Block[], i: number): Suggestion[] {
+  if (p.id === 'screenplay') return suggest(blocks, i);
+  const b = blocks[i];
+  if (!b) return [];
+  if (b.type === 'character') {
+    const names = suggest(blocks, i);
+    const fixed = starts(p.cueNames, b.text).filter((f) => !names.some((n) => n.text === f.text));
+    return [...names.slice(0, 2), ...fixed, ...names.slice(2)];
+  }
+  if (b.type === 'scene') return p.intExt ? suggest(blocks, i) : [];
+  if (b.type === 'transition') return starts(p.transitions, b.text);
+  if (b.type === 'shot') return b.text.includes(':') ? [] : starts(p.shotStarts, b.text);
+  return [];
+}
+
+// ---------- where a line sits ----------
+/** The left edge of the text, in inches: every format keeps the 1.5 inch binding margin. */
+export const TEXT_LEFT = 1.5;
+/** How many letters of a name fit beside a speech before the name needs a line of its own. */
+export function nameRoom(p: Profile): number { return Math.round((p.el.dialogue.left - p.el.character.left) * 10) - 1; }
+
+/** Where a printed line of `len` letters starts, in inches from the left edge. `right` is the right margin. */
+export function lineLeft(el: El, len: number, right: number): number {
+  if (el.align === 'right') return right - len / 10;
+  if (el.align === 'center') return TEXT_LEFT + (right - TEXT_LEFT - len / 10) / 2;
+  return el.left;
+}

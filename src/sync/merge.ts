@@ -168,7 +168,8 @@ const plainText = (blocks: readonly Block[]): string => blocks.map((b) => b.text
 /** A copy that can live beside the originals: the heading keeps its id (it names the scene), the rest get new ones. */
 const copyBlocks = (blocks: readonly Block[]): Block[] => blocks.map((b, i) => (i === 0 && b.type === 'scene' ? { ...b } : { ...b, id: uid() }));
 
-const SCALARS = ['title', 'titlePage', 'paper', 'lockedPages', 'beatTemplate', 'revisions', 'fdx'] as const;
+// Each of these is one thing: where both sides changed it, the newer stands and the other is kept under "Script details".
+const SCALARS = ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'fdx', 'schedule', 'print', 'pitch'] as const;
 const bare = (m: SceneMeta): Omit<SceneMeta, 'takes' | 'rev' | 'updatedAt'> => {
   const c: Partial<SceneMeta> = { ...m };
   delete c.takes; delete c.rev; delete c.updatedAt;
@@ -327,6 +328,16 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
     if (v) cast[name] = v;
   }
   out.cast = cast;
+  // Location cards, one by one, the same way.
+  const places: NonNullable<Script['places']> = {};
+  for (const name of new Set([...Object.keys(mine.places ?? {}), ...Object.keys(theirs.places ?? {})])) {
+    const a = mine.places?.[name], b = theirs.places?.[name], z = base?.places?.[name];
+    const v = !a || !b
+      ? (z && same(a ?? b, z) ? undefined : a ?? b)
+      : pick3(z, a, b, !!z, newerRow(a, b), (loser, side) => keep({ kind: 'details', thingId: `place-${name}`, device: who(side), label: `Location card: ${name} — ${who(side)} ${hhmm(ctx.at)}`, text: short([loser.address, loser.contact, loser.notes].filter(Boolean).join(' · ')), value: { places: { [name]: loser } } }));
+    if (v) places[name] = v;
+  }
+  if (Object.keys(places).length) out.places = places; else delete out.places;
   if (Object.keys(lost).length) keep({ kind: 'details', thingId: 'details', device: who(loserSide), label: `Script details — ${who(loserSide)} ${hhmm(ctx.at)}`, text: short(Object.keys(lost).join(', ')), value: lost });
 
   // Whose it is now: unchanged from one side keeps that side's stamp, anything else is a new version.

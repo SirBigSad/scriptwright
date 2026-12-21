@@ -10,6 +10,8 @@ import { toRuns } from './emphasis';
 import { scenes as findScenes } from '../model/rules';
 import { LAYOUT, PAPER, paginate } from '../pagination/paginate';
 import type { Cell, PageLayout, Row } from '../pagination/paginate';
+import { TEXT_LEFT, lineLeft, scenesFor } from '../model/formats';
+import { pageMargins } from '../features/print';
 
 export interface PdfFonts { regular: Uint8Array; bold: Uint8Array; italic: Uint8Array; boldItalic: Uint8Array }
 
@@ -28,6 +30,11 @@ export interface PdfOptions {
   shots: boolean;
   /** Margin notes drawn by hand, beside their lines. */
   ink: boolean;
+  /**
+   * Sides: only the pages that hold a line in `keep`, with every other line left off them, the
+   * lines in `mark` highlighted, and `label` at the foot. The pages keep their true numbers.
+   */
+  sides?: { keep: ReadonlySet<string>; mark: ReadonlySet<string>; label: string };
 }
 export const DEFAULT_PDF: PdfOptions = { titlePage: true, sceneNumbers: true, watermark: '', watermarkMode: 'across', revisedOnly: false, date: '', shots: false, ink: false };
 
@@ -52,7 +59,19 @@ export function safe(font: PDFFont, text: string): string {
   return out;
 }
 
-export interface PdfResult { bytes: Uint8Array; pages: number; scriptPages: number }
+/** `pages` is every sheet in the file; `scriptPages` only the script's own, which is what the top bar counts; `titlePage` whether one stands in front. */
+export interface PdfResult { bytes: Uint8Array; pages: number; scriptPages: number; titlePage: boolean }
+
+/**
+ * What the app says after saving: the script's pages by the same count as the top bar, and the
+ * title page and shot-list pages named apart, so "Page 1 of 2" and "PDF saved" never seem to disagree.
+ */
+export function pdfSaid(r: Pick<PdfResult, 'pages' | 'scriptPages' | 'titlePage'>): string {
+  const n = (k: number, one: string) => `${k} ${k === 1 ? one : `${one}s`}`;
+  const extra = r.pages - r.scriptPages - (r.titlePage ? 1 : 0);
+  const parts = [n(r.scriptPages, 'page'), ...(r.titlePage ? ['a title page'] : []), ...(extra > 0 ? [`${n(extra, 'page')} of shot lists`] : [])];
+  return `PDF saved: ${parts.length > 2 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts.join(' and ')}.`;
+}
 
 /** Breaks text into lines of at most `width` letters, at spaces where it can. */
 export function wrapText(text: string, width: number): string[] {
@@ -124,13 +143,14 @@ class Emphasis {
 /** Makes the PDF. `layout` may be passed when it is already worked out; it must come from the same script. */
 export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<PdfOptions> = {}, layout?: PageLayout, sketches?: ReadonlyMap<string, Sketch>): Promise<PdfResult> {
   const opts = { ...DEFAULT_PDF, ...options };
-  const lay = layout ?? paginate(script.blocks, { paper: script.paper, lock: script.lockedPages });
+  const lay = layout ?? paginate(script.blocks, { paper: script.paper, lock: script.lockedPages, format: script.format });
+  const P = lay.profile;
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   const regular = await doc.embedFont(fonts.regular, { subset: true });
   const bold = await doc.embedFont(fonts.bold, { subset: true });
   // The slanted faces go into the file only when the script has emphasis.
-  const marked = script.blocks.some((b) => /[*_]/.test(b.text));
+  const marked = script.blocks.some((b) => /[*_]/.test(b.text)) || Object.values(P.el).some((e) => e.italic);
   const italic = marked ? await doc.embedFont(fonts.italic, { subset: true }) : regular;
   const boldItalic = marked ? await doc.embedFont(fonts.boldItalic, { subset: true }) : bold;
   const W = PAPER[script.paper].w * IN, H = PAPER[script.paper].h * IN;
@@ -170,7 +190,8 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
   };
 
   // ----- the title page -----
-  if (opts.titlePage && (tp.title || tp.author)) {
+  const titled = opts.titlePage && !opts.sides && !!(tp.title || tp.author);
+  if (titled) {
     const pg = doc.addPage([W, H]);
     let y = H - 3.6 * IN;
     const title = (tp.title || script.title).toUpperCase();
@@ -188,7 +209,7 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
 
   // ----- the script -----
   const byId = new Map(script.blocks.map((b) => [b.id, b]));
-  const numbers = new Map(findScenes(script.blocks).map((s) => [s.id, s.n]));
+  const numbers = new Map(P.sceneNumbers ? findScenes(script.blocks).map((s) => [s.id, s.n]) : []);
   const setOf = new Map(script.revisions.sets.map((s) => [s.id, s]));
   const revOf = (id: string | null | undefined) => (id ? byId.get(id)?.revisionSetId : undefined);
   const rowRevs = (r: Row): string[] => (r.kind === 'dual' ? [revOf(r.l?.blockId), revOf(r.r?.blockId)] : [revOf(r.blockId)]).filter((x): x is string => !!x);
@@ -204,7 +225,8 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
     // The letters are settled first, so every one of them has its column before the styles are read.
     text = safe(base, text);
     // OMITTED is printed in place of the heading: it has none of the heading's emphasis.
-    if (!b || !/[*_]/.test(b.text) || (b.type === 'scene' && b.omitted)) { draw(pg, text, x, y, base); return; }
+    // A counted heading (PAGE ONE) has letters the writer never typed, so its emphasis cannot be read back.
+    if (!b || !/[*_]/.test(b.text) || (b.type === 'scene' && b.omitted) || ((b.type === 'scene' || b.type === 'shot') && P.auto[b.type])) { draw(pg, text, x, y, base); return; }
     let e = emph.get(b.id);
     if (!e) { e = new Emphasis(b.text); emph.set(b.id, e); }
     // A name is printed again at the top of the next page: read it from its start each time.
@@ -214,7 +236,7 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
     for (let a = 0; a < chars.length;) {
       let z = a + 1;
       while (z < chars.length && st[z] === st[a]) z++;
-      const heavy = base === bold || !!(st[a] & 1), slant = !!(st[a] & 2);
+      const heavy = base === bold || base === boldItalic || !!(st[a] & 1), slant = base === italic || base === boldItalic || !!(st[a] & 2);
       draw(pg, chars.slice(a, z).join(''), x + a * CH, y, heavy ? (slant ? boldItalic : bold) : slant ? italic : regular);
       if (st[a] & 4) pg.drawLine({ start: { x: x + a * CH, y: y - 1.6 }, end: { x: x + z * CH, y: y - 1.6 }, thickness: 0.6, color: INK });
       a = z;
@@ -233,9 +255,22 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
     e.line(safe(regular, text));
   };
   let scriptPages = 0;
+  const sides = opts.sides;
+  // Header, footer and CONTINUED, when the script asks for them. They sit in the margins.
+  const margins = pageMargins(script, lay, opts.date);
+  const HILITE = rgb(1, 0.92, 0.42);
   lay.pages.forEach((p, index) => {
     const revised = p.rows.some((r) => rowRevs(r).length > 0);
-    if (opts.revisedOnly && !revised) {
+    // Sides: which rows of this page belong to a chosen scene ((MORE) goes with the line above it).
+    let prev = false;
+    const show = p.rows.map((r) => {
+      if (!sides) return true;
+      if (r.kind === 'blank') return false;
+      if (r.kind === 'dual') prev = sides.keep.has(r.l?.blockId ?? '') || sides.keep.has(r.r?.blockId ?? '');
+      else if (r.blockId) prev = sides.keep.has(r.blockId);
+      return prev;
+    });
+    if ((opts.revisedOnly && !revised) || (sides && !show.some(Boolean))) {
       for (const r of p.rows) {
         if (r.kind === 'dual') { if (r.l) pass(r.l.text, r.l.blockId, r.l.kind === 'character'); if (r.r) pass(r.r.text, r.r.blockId, r.r.kind === 'character'); }
         else if (r.kind !== 'blank') pass(r.text, r.blockId, r.kind === 'character');
@@ -245,7 +280,7 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
     scriptPages++;
     const pg = doc.addPage([W, H]);
     const top = H - 0.5 * IN - 9;
-    if (index > 0) {
+    if (index > 0 || sides) {
       const label = `${p.label}.`;
       draw(pg, label, right - label.length * CH, top);
     }
@@ -254,8 +289,18 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
       pg.drawRectangle({ x: 1.5 * IN, y: top - 1, width: 9, height: 9, color: hex(currentSet.color), borderColor: INK, borderWidth: 0.4 });
       draw(pg, `${currentSet.name} Revision${opts.date ? ' - ' + opts.date : ''}`.toUpperCase(), 1.5 * IN + 14, top, regular, 9);
     }
+    const m = margins?.[index];
+    if (m?.header) draw(pg, m.header, 1.5 * IN, top + LINE);
+    // A watermark at the foot has the usual place: the footer then stands below it.
+    if (m?.footer) draw(pg, m.footer, 1.5 * IN, (opts.watermark.trim() && opts.watermarkMode === 'foot' ? 0.28 : 0.5) * IN);
+    if (m?.top) draw(pg, 'CONTINUED:', 1.5 * IN, H - IN + LINE + 3);
+    if (m?.bottom) draw(pg, '(CONTINUED)', right - 11 * CH, H - IN - (lay.perPage + 2) * LINE + 3);
+    if (sides?.label) draw(pg, sides.label, 1.5 * IN, 0.3 * IN, regular, 9);
+    const lit = (blockId: string | null | undefined, x: number, y: number, len: number) => {
+      if (sides && blockId && sides.mark.has(blockId) && len > 0) pg.drawRectangle({ x: x - 2, y: y - 3, width: len * CH + 4, height: LINE, color: HILITE });
+    };
     const seen = new Set<string>();
-    const cell = (c: Cell | null | undefined, col: 0 | 1, y: number) => { if (c) styled(pg, c.text, LAYOUT.dual[col][c.kind] * IN, y, regular, c.blockId, c.kind === 'character'); };
+    const cell = (c: Cell | null | undefined, col: 0 | 1, y: number) => { if (c) { lit(c.blockId, LAYOUT.dual[col][c.kind] * IN, y, safe(regular, c.text).length); styled(pg, c.text, LAYOUT.dual[col][c.kind] * IN, y, regular, c.blockId, c.kind === 'character'); } };
     const ink = (blockId: string | null | undefined, y: number) => {
       const sk = blockId && !inked.has(blockId) ? pinOf.get(blockId) : undefined;
       if (!sk || !blockId) return;
@@ -265,6 +310,12 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
     p.rows.forEach((r, k) => {
       const y = H - IN - (k + 1) * LINE + 3;
       if (r.kind === 'blank') return;
+      if (!show[k]) {
+        // Not part of these sides: left off the page, but still read so emphasis keeps its place.
+        if (r.kind === 'dual') { if (r.l) pass(r.l.text, r.l.blockId, r.l.kind === 'character'); if (r.r) pass(r.r.text, r.r.blockId, r.r.kind === 'character'); }
+        else pass(r.text, r.blockId, r.kind === 'character');
+        return;
+      }
       if (rowRevs(r).length) draw(pg, '*', right + 0.25 * IN, y);
       if (r.kind === 'dual') { cell(r.l, 0, y); cell(r.r, 1, y); ink(r.l?.blockId, y); ink(r.r?.blockId, y); return; }
       ink(r.blockId, y);
@@ -273,25 +324,27 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
         const n = numbers.get(r.blockId);
         if (n && opts.sceneNumbers) { draw(pg, n, 0.75 * IN, y); draw(pg, n, right + 0.5 * IN, y); }
       }
-      const font = r.kind === 'scene' ? bold : regular;
+      // Every line is placed by the format's profile, the same figures the page counting used.
+      const el = r.kind === 'more' ? (P.beside ? P.el.dialogue : P.el.character) : P.el[r.kind];
+      const font = el.bold ? (el.italic ? boldItalic : bold) : el.italic ? italic : regular;
       const text = safe(font, r.text);
-      if (r.kind === 'transition') styled(pg, text, right - text.length * CH, y, font, r.blockId);
-      else if (r.center) styled(pg, text, LAYOUT.action * IN + (right - LAYOUT.action * IN - text.length * CH) / 2, y, font, r.blockId);
-      else {
-        const x = r.kind === 'character' ? LAYOUT.character : r.kind === 'paren' ? LAYOUT.paren : r.kind === 'dialogue' ? LAYOUT.dialogue : r.kind === 'more' ? LAYOUT.more : LAYOUT.action;
-        styled(pg, text, x * IN, y, font, r.blockId, r.kind === 'character');
-      }
+      const x = lineLeft(r.center ? { ...el, align: 'center' } : el, text.length, right / IN) * IN;
+      if (r.kind !== 'more') lit(r.blockId, r.tag ? P.el.character.left * IN : x, y, r.tag ? Math.round((x - P.el.character.left * IN) / CH) + text.length : text.length);
+      if (r.no) draw(pg, `${r.no}.`, TEXT_LEFT * IN, y);
+      if (r.tag) draw(pg, r.tag, P.el.character.left * IN, y);
+      styled(pg, text, x, y, font, r.blockId, r.kind === 'character');
+      if (el.underline && text.trim()) pg.drawLine({ start: { x, y: y - 1.6 }, end: { x: x + text.length * CH, y: y - 1.6 }, thickness: 0.6, color: INK });
     });
     watermark(pg);
   });
   // ----- the shot lists -----
-  if (opts.shots && !opts.revisedOnly) {
+  if (opts.shots && !opts.revisedOnly && !sides) {
     const left = 1.5 * IN, FRAME_W = 1.6 * IN, FRAME_H = 0.9 * IN;
     const width = Math.floor((right - left - FRAME_W - 0.2 * IN) / CH);
     let pg: PDFPage | null = null, y = 0;
     const page = () => { pg = doc.addPage([W, H]); y = H - IN - LINE + 3; draw(pg, 'SHOT LIST', left, H - 0.5 * IN - 9, bold); watermark(pg); return pg; };
     const room = (lines: number) => { if (!pg || y - lines * LINE < IN) page(); return pg!; };
-    for (const sc of findScenes(script.blocks)) {
+    for (const sc of scenesFor(script.blocks, P)) {
       const shots = script.scenes[sc.id]?.shots ?? [];
       if (!shots.length) continue;
       draw(room(8), `${sc.n}  ${(sc.head || 'UNTITLED SCENE').toUpperCase()}`, left, y, bold);
@@ -315,5 +368,5 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
   }
   if (!doc.getPageCount()) doc.addPage([W, H]);
   const bytes = await doc.save({ useObjectStreams: false });
-  return { bytes, pages: doc.getPageCount(), scriptPages };
+  return { bytes, pages: doc.getPageCount(), scriptPages, titlePage: titled };
 }

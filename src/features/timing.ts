@@ -2,7 +2,8 @@
 // faster than its lines suggest, action slower. Pure.
 import type { Block } from '../model/ast';
 import { plain } from '../formats/emphasis';
-import { scenes } from '../model/rules';
+import { SCREENPLAY, scenesFor } from '../model/formats';
+import type { Profile } from '../model/formats';
 
 const words = (t: string): number => { const x = plain(t).trim(); return x ? x.split(/\s+/).length : 0; };
 
@@ -25,15 +26,17 @@ export interface ActTime { id: string | null; title: string; seconds: number; sc
 export interface Runtime { total: number; scenes: SceneTime[]; acts: ActTime[]; talkShare: number }
 
 /** The estimated running time: the whole script, each scene, each act. */
-export function runtime(blocks: readonly Block[]): Runtime {
-  const rows = scenes(blocks);
+export function runtime(blocks: readonly Block[], P: Profile = SCREENPLAY): Runtime {
+  const rows = scenesFor(blocks, P);
+  // A comic is read, not played: only the words in its balloons take time (read aloud).
+  const spokenOnly = !!P.auto.shot;
   const out: SceneTime[] = [];
   let talkAll = 0, total = 0;
   for (const r of rows) {
     let seconds = 0, talk = 0, action = 0;
     for (let i = r.i; i < r.end; i++) {
       if (blocks[r.i].omitted) break;
-      const s = blockSeconds(blocks[i]);
+      const s = spokenOnly && blocks[i].type !== 'dialogue' && blocks[i].type !== 'paren' ? 0 : blockSeconds(blocks[i]);
       seconds += s;
       if (blocks[i].type === 'dialogue' || blocks[i].type === 'paren') talk += s;
       else action += s;
