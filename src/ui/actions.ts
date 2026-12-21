@@ -14,16 +14,17 @@ import { clearRevisionMarks, lockSceneNumbers, unlockSceneNumbers } from '../fea
 import * as takes from '../features/takes';
 import * as structure from '../planning/structure';
 import { beatsFrom, isEmptyScript, scaffold, template } from '../planning/templates';
-import { platform } from '../platform';
+import { isZip, platform } from '../platform';
 import type { PickedFile } from '../platform';
-import { deleteScript, getSetting, getSketches, listScripts, loadScript, markDeleted, putSetting, saveScript } from '../store/db';
+import { binScript, getSetting, getSketches, listScripts, loadScript, markDeleted, onWrites, putSetting, saveScript, settled } from '../store/db';
 import { sampleScript } from './sample';
 import { DEFAULT_SETTINGS, app } from './state';
 import type { BoardTab, Settings, Sheet, Theme, View } from './state';
 
 export const editor = new EditorCore();
 
-const THEME_BG: Record<Theme, string> = { linen: '#FAF7F0', sepia: '#F4ECD8', black: '#000000' };
+const THEME_BG: Record<Theme, string> = { linen: '#FAF7F0', sepia: '#F4ECD8', black: '#000000', contrast: '#FFFFFF' };
+export const TEXT_SIZES: readonly number[] = [100, 115, 130, 150];
 
 // ---------- small things ----------
 let toastTimer = 0;
@@ -38,16 +39,34 @@ export const setDrawer = (drawer: boolean) => app.setState({ drawer });
 
 function applyTheme(theme: Theme): void {
   const el = document.documentElement;
-  el.classList.remove('theme-linen', 'theme-sepia', 'theme-black');
+  el.classList.remove('theme-linen', 'theme-sepia', 'theme-black', 'theme-contrast');
   el.classList.add(`theme-${theme}`);
   platform().bars(THEME_BG[theme], theme !== 'black');
+}
+/** The size of the writing and of the app's own words. The printed page keeps its size. */
+function applyTextSize(size: number): void {
+  const ts = TEXT_SIZES.includes(size) ? size : 100;
+  document.documentElement.style.setProperty('--ts', String(ts / 100));
 }
 
 export function setSettings(change: Partial<Settings>): void {
   const settings = { ...app.getState().settings, ...change };
   app.setState({ settings });
   if (change.theme) applyTheme(settings.theme);
-  void putSetting('settings', settings);
+  if (change.textSize) applyTextSize(settings.textSize);
+  writeSettings();
+}
+// Settings are written one after another, always the newest, so a later change can never land
+// before an earlier one. The status line says "saving…" until the write is on the device.
+let settingsWrite: Promise<void> = Promise.resolve();
+function writeSettings(): void {
+  settingsWrite = settingsWrite.then(() => putSetting('settings', app.getState().settings)).catch((e) => { console.error(e); });
+}
+/** Ends when the open script, the settings and every other write that has started are on the device. */
+export async function flushAll(): Promise<void> {
+  await saveNow();
+  await settingsWrite;
+  await settled();
 }
 
 // ---------- the layout, worked out again after changes ----------
@@ -141,15 +160,18 @@ export async function removeScript(id: string): Promise<void> {
     window.clearTimeout(saveTimer);
     app.setState({ saveState: 'saved' });
   }
-  await deleteScript(id);
-  await markDeleted(id, now());
+  // Not gone yet: it waits in the bin for 30 days (Settings, Bin). The note lets the delete sync.
+  const at = now();
+  await binScript(id, at);
+  await markDeleted(id, at);
   const list = await listScripts();
   app.setState({ list });
   if (st.script?.id === id) {
     if (list[0]) await openScript(list[0].id);
     else await createScript('Untitled');
   }
-  toast('Script deleted.');
+  toast('Moved to the bin. It stays there for 30 days.');
+  await hooks.binChanged();
 }
 
 /**
@@ -160,6 +182,7 @@ export async function refreshFromStore(always = false): Promise<void> {
   const st = app.getState();
   const list = await listScripts();
   app.setState({ list });
+  void hooks.binChanged();
   const fresh = st.script ? await loadScript(st.script.id) : null;
   if (fresh && st.script) {
     if (always ? st.saveState !== 'saved' || JSON.stringify(fresh) !== JSON.stringify({ ...st.script, blocks: editor.peek() }) : fresh.rev !== st.script.rev || fresh.updatedAt !== st.script.updatedAt) {
@@ -218,12 +241,15 @@ export async function importFile(file: PickedFile): Promise<void> {
   if (!file.bytes && (await hooks.backupFile(file.text))) return;
   // A reader's notes go into the script they were written on (src/ui/desk.ts).
   if (!file.bytes && (await hooks.notesFile(file.text))) return;
+  // A Word file from before 2007 (.doc) is not a zip and cannot be read here.
+  if (!file.bytes && /\.doc$/i.test(file.name)) { toast('Old Word files (.doc) cannot be read. Open it in Word and save it as .docx first.'); platform().buzz('reject'); return; }
   try {
-    const s = file.bytes ? await hooks.pdfFile(file) : scriptFromFile(file);
+    const word = isZip(file.bytes);
+    const s = file.bytes ? (word ? await hooks.docxFile(file) : await hooks.pdfFile(file)) : scriptFromFile(file);
     await saveScript(s);
     await show(s);
     app.setState({ list: await listScripts() });
-    toast(file.bytes ? `Read “${s.title}” from the PDF. Look it over: a PDF does not say which line is which.` : `Opened “${s.title}”.`);
+    toast(word ? `Read “${s.title}” from the Word file. Look it over: the lines were told apart by their styles and indents.` : file.bytes ? `Read “${s.title}” from the PDF. Look it over: a PDF does not say which line is which.` : `Opened “${s.title}”.`);
     platform().buzz('confirm');
   } catch (e) {
     toast(e instanceof Error ? e.message : 'That file could not be read.');
@@ -512,6 +538,14 @@ export const hooks = {
   wrote: (_before: readonly Block[], _after: readonly Block[]) => {}, bootMore: async (_firstRun: boolean) => {},
   /** Filled in by src/ui/desk.ts: a reader's notes file. Answers true when the file was one (whether or not its script is here). */
   notesFile: async (_text: string): Promise<boolean> => false,
+  /** Filled in by src/ui/kit.ts: the bin's count for the menu; a Word file into a script; words written (for a sprint). */
+  binChanged: async () => {},
+  docxFile: async (_file: PickedFile): Promise<Script> => { throw new Error('That file could not be read.'); },
+  words: (_delta: number) => {},
+  /** Filled in by src/ui/kit.ts: the lock, shortcuts, sprints, automatic backups and the update notice. */
+  bootKit: async () => {},
+  /** Filled in by src/ui/kit.ts: whether a PIN is set, asked before anything is shown. */
+  lockAtStart: async (): Promise<boolean> => false,
   /** Filled in by src/ui/studio.ts: a PDF into a script. */
   pdfFile: async (_file: PickedFile): Promise<Script> => { throw new Error('That file could not be read.'); },
 };
@@ -519,13 +553,16 @@ export const hooks = {
 export async function boot(): Promise<void> {
   const saved = await getSetting<Partial<Settings>>('settings', {});
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
+  if (!(settings.theme in THEME_BG)) settings.theme = 'linen';
   const firstRun = !saved.deviceId;
   if (!settings.deviceId) settings.deviceId = uid();
   if (!settings.deviceName) settings.deviceName = platform().kind === 'android' ? 'Phone' : platform().kind === 'windows' ? 'PC' : 'Browser';
   setDevice(settings.deviceId);
   app.setState({ settings });
   applyTheme(settings.theme);
-  void putSetting('settings', settings);
+  applyTextSize(settings.textSize);
+  onWrites((writing) => { if (app.getState().writing !== writing) app.setState({ writing }); });
+  writeSettings();
 
   let list = await listScripts();
   let script = settings.lastScript ? await loadScript(settings.lastScript) : null;
@@ -536,10 +573,12 @@ export async function boot(): Promise<void> {
     list = await listScripts();
   }
   setRevision(script.revisions.active);
-  app.setState({ list, script, blocks: script.blocks, loadToken: 1, ready: true });
+  // The lock is known before anything is shown, so a script is never seen behind it.
+  const locked = await hooks.lockAtStart().catch(() => false);
+  app.setState({ list, script, blocks: script.blocks, loadToken: 1, ready: true, locked });
 
   // Never lose writing: save when the app goes to the background or closes.
-  const leave = () => void saveNow();
+  const leave = () => void flushAll();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leave(); });
   window.addEventListener('pagehide', leave);
 
@@ -547,6 +586,8 @@ export async function boot(): Promise<void> {
   p.onOpenFile((f) => void importFile(f));
   p.onBack(() => {
     const st = app.getState();
+    // Behind the lock, Back leaves the app: nothing behind it may be reached.
+    if (st.locked) return false;
     if (st.sheet) { closeSheet(); return true; }
     if (st.readState !== 'off') { hooks.stopRead(); return true; }
     if (st.drawer) { setDrawer(false); return true; }
@@ -558,4 +599,5 @@ export async function boot(): Promise<void> {
   if (opened) await importFile(opened);
   await hooks.bootMore(firstRun);
   await hooks.bootSync();
+  await hooks.bootKit();
 }

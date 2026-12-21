@@ -129,6 +129,7 @@ hooks.wrote = (before, after) => {
   if (uncounted) { uncounted = false; return; }
   const delta = wordCount(after) - wordCount(before);
   if (!delta) return;
+  hooks.words(delta);
   const days: Days = addWords(app.getState().days, dayOf(new Date()), delta);
   app.setState({ days });
   void putSetting(DAYS, days);

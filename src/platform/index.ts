@@ -2,7 +2,8 @@
 import { browser } from './browser';
 import type { Platform } from './types';
 
-export type { Buzz, PickedFile, Platform, SaveResult } from './types';
+export type { Buzz, Fingerprint, Folder, KeptFile, PickedFile, Platform, SaveResult } from './types';
+export { isZip } from './types';
 
 let current: Platform = browser;
 

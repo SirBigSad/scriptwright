@@ -38,6 +38,9 @@ importers:
       '@capawesome/capacitor-file-picker':
         specifier: ^9.0.0
         version: 9.0.0(@capacitor/core@9.2.0)
+      '@capgo/capacitor-native-biometric':
+        specifier: ^9.0.2
+        version: 9.0.2(@capacitor/core@9.2.0)
       '@pdf-lib/fontkit':
         specifier: ^1.1.1
         version: 1.1.1
@@ -53,6 +56,9 @@ importers:
       capacitor-secure-storage-plugin:
         specifier: 0.15.0
         version: 0.15.0(@capacitor/core@9.2.0)
+      fflate:
+        specifier: ^0.8.4
+        version: 0.8.4
       idb:
         specifier: ^8.0.4
         version: 8.0.4
@@ -254,6 +260,11 @@ packages:
     resolution: {integrity: sha512-zGSwDbj/NwhDwUrIpSGsmlyp7CsSTBxKw2jndv/nL5visf7K6N23W2p5kkSgqwvKW+zQtSGuvgag5PdATPEOfQ==}
     peerDependencies:
       '@capacitor/core': '>=9.0.0'
+
+  '@capgo/capacitor-native-biometric@9.0.2':
+    resolution: {integrity: sha512-nDIpdTvoKVmgjHRHMwAG6FMWYV71VlyVuGqKz9NuN6WOEos48TgjOVfi50e1n0tqKLnGpaSr6ZzN1ufjHxHQZQ==}
+    peerDependencies:
+      '@capacitor/core': ^9.0.0
 
   '@eslint-community/eslint-utils@4.10.1':
     resolution: {integrity: sha512-cuadcxVFE8sDK6iWJbs8Sn0av2Nrh2QSGQhVlBW9AaAHqHwjWsZHT8LJ4hFGPh7ASBV2deFdM7H/DPjulmh8rg==}
@@ -1089,6 +1100,9 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
+
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
 
   file-entry-cache@11.1.7:
     resolution: {integrity: sha512-aSZGs82wJcgA4Glc/SYnd93U8Odp/p2NhksStVjstLTS4aqKShQ2MKP13iE+yVibPCAhr/kePUSceis7dcSs3A==}
@@ -1941,6 +1955,10 @@ snapshots:
     dependencies:
       '@capacitor/core': 9.2.0
 
+  '@capgo/capacitor-native-biometric@9.0.2(@capacitor/core@9.2.0)':
+    dependencies:
+      '@capacitor/core': 9.2.0
+
   '@eslint-community/eslint-utils@4.10.1(eslint@10.17.0(jiti@2.7.0))':
     dependencies:
       eslint: 10.17.0(jiti@2.7.0)
@@ -2699,6 +2717,8 @@ snapshots:
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
       picomatch: 4.0.7
+
+  fflate@0.8.4: {}
 
   file-entry-cache@11.1.7:
     dependencies:

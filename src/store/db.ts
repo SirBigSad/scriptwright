@@ -10,6 +10,8 @@ import type { Picture } from '../features/research';
 import type { SyncState } from '../sync/engine';
 import { stable } from '../sync/merge';
 import type { Kept, Library } from '../sync/merge';
+import { revived } from '../features/bin';
+import type { Binned } from '../features/bin';
 
 export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number }
 /** A named copy of a whole script, made on purpose. They stay on the device they were made on. */
@@ -53,6 +55,27 @@ function db(): Promise<IDBPDatabase<Schema>> {
   });
   return dbp;
 }
+// ---------- writes in flight ----------
+// "Saved" on screen must mean "on the device": every write is counted from the moment it starts
+// until its transaction has finished, and the screen says "saving…" while the count is above zero.
+let writes = 0;
+let writesChanged: (n: number) => void = () => {};
+/** Tells the screen how many writes are still on their way to storage. */
+export function onWrites(f: (n: number) => void): void { writesChanged = f; f(writes); }
+export const writesPending = (): number => writes;
+const idle: (() => void)[] = [];
+function w<T>(p: Promise<T>): Promise<T> {
+  writes++; writesChanged(writes);
+  const done = () => { writes--; writesChanged(writes); if (!writes) for (const f of idle.splice(0)) f(); };
+  p.then(done, done);
+  return p;
+}
+/** Ends when every write that has started is on the device. */
+export function settled(): Promise<void> {
+  if (!writes) return Promise.resolve();
+  return new Promise((r) => idle.push(r));
+}
+
 /** Tests start from an empty database. */
 export async function closeDb(): Promise<void> { if (dbp) { (await dbp).close(); dbp = null; } }
 
@@ -66,7 +89,8 @@ export function metaOf(s: Script): ScriptMeta {
 }
 
 /** Saves a script. The version it replaces is kept (the newest three). All in one transaction: all or nothing. */
-export async function saveScript(s: Script): Promise<void> {
+export function saveScript(s: Script): Promise<void> { return w(saveScriptNow(s)); }
+async function saveScriptNow(s: Script): Promise<void> {
   const d = await db();
   const tx = d.transaction(['scripts', 'meta', 'versions'], 'readwrite');
   const old = await tx.objectStore('scripts').get(s.id);
@@ -110,6 +134,74 @@ export async function deleteScript(id: string): Promise<void> {
   await tx.objectStore('meta').delete(id);
   for (const k of await tx.objectStore('versions').index('byScript').getAllKeys(id)) await tx.objectStore('versions').delete(k);
   await tx.done;
+}
+
+// ---------- the bin ----------
+// A script deleted on this device waits 30 days as a row "bin:<id>" among the settings (so the
+// layout of the database does not change). Its snapshots and research pictures wait with it.
+const BIN = 'bin:';
+const binRange = () => IDBKeyRange.bound(BIN, `${BIN}\uffff`);
+
+/** Moves a script to the bin. Its kept saves go; its snapshots and pictures stay until it is deleted for good. */
+export function binScript(id: string, at: string): Promise<boolean> {
+  return w((async () => {
+    const d = await db();
+    const tx = d.transaction(['scripts', 'meta', 'versions', 'settings'], 'readwrite');
+    const s = await tx.objectStore('scripts').get(id);
+    if (s) await tx.objectStore('settings').put({ key: BIN + id, value: { id, at, script: s } satisfies Binned });
+    await tx.objectStore('scripts').delete(id);
+    await tx.objectStore('meta').delete(id);
+    for (const k of await tx.objectStore('versions').index('byScript').getAllKeys(id)) await tx.objectStore('versions').delete(k);
+    await tx.done;
+    return !!s;
+  })());
+}
+/** What is in the bin, the most recently deleted first. */
+export async function listBin(): Promise<Binned[]> {
+  const rows = await (await db()).getAll('settings', binRange());
+  return rows.map((r) => r.value as Binned).filter((b) => !!b && typeof b.id === 'string' && !!b.script && Array.isArray(b.script.blocks))
+    .map((b) => ({ ...b, script: tidyScript(b.script) })).sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+/**
+ * Puts a binned script back among the scripts, marked as changed now, and takes away the note that
+ * it was deleted, so the next sync brings it back on the other device instead of deleting it again.
+ * If a script with its id is here again already (it came back through sync because the other device
+ * had gone on writing it), nothing is written over: the bin's copy comes back as a script of its own.
+ */
+export async function restoreBin(id: string, at: string, newId: string): Promise<{ how: 'back' | 'copy'; script: Script } | null> {
+  const d = await db();
+  const row = (await d.get('settings', BIN + id))?.value as Binned | undefined;
+  if (!row?.script) return null;
+  const s = tidyScript(row.script);
+  const live = await d.get('scripts', id);
+  let out: { how: 'back' | 'copy'; script: Script };
+  if (live) {
+    const title = `${s.title} (from the bin)`;
+    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, rev: 1, createdAt: at, updatedAt: at } };
+    await saveScript(out.script);
+  } else {
+    out = { how: 'back', script: revived(s, at) };
+    await saveScript(out.script);
+    await unmarkDeleted(id);
+  }
+  await w(d.delete('settings', BIN + id));
+  return out;
+}
+/** Removes a script from the bin for good, with the snapshots and pictures that were waiting with it. */
+export function purgeBin(id: string): Promise<void> {
+  return w((async () => {
+    const d = await db();
+    const live = await d.get('scripts', id);
+    const tx = d.transaction(['settings', 'snapshots', 'pictures'], 'readwrite');
+    await tx.objectStore('settings').delete(BIN + id);
+    // Not if a script with this id is living here again: then they are its own.
+    if (!live) {
+      for (const row of await tx.objectStore('snapshots').getAll()) if (row.scriptId === id) await tx.objectStore('snapshots').delete(row.id);
+      const pics = tx.objectStore('pictures');
+      for (const key of await pics.getAllKeys()) if ((await pics.get(key))?.scriptId === id) await pics.delete(key);
+    }
+    await tx.done;
+  })());
 }
 
 // ---------- snapshots ----------
@@ -162,7 +254,9 @@ export async function applyLibrary(merged: Library, kept: readonly Kept[], befor
     if (!was || stable(was) !== stable(s)) await saveScript(s);
     old.delete(s.id);
   }
-  for (const id of old.keys()) await deleteScript(id);
+  // A script the merge removed (it was deleted on the other device) waits in this device's bin too.
+  const at = new Date().toISOString();
+  for (const id of old.keys()) await binScript(id, at);
   const rows = async <T extends { id: string }>(store: 'shows' | 'scratch' | 'sketches', now: readonly T[], then: readonly T[]) => {
     const had = new Map(then.map((r) => [r.id, r]));
     for (const r of now) if (!had.has(r.id) || stable(had.get(r.id)) !== stable(r)) await d.put(store, r as never);
@@ -199,8 +293,8 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
   const row = await (await db()).get('settings', key);
   return row ? (row.value as T) : fallback;
 }
-export async function putSetting(key: string, value: unknown): Promise<void> {
-  await (await db()).put('settings', { key, value });
+export function putSetting(key: string, value: unknown): Promise<void> {
+  return w((async () => { await (await db()).put('settings', { key, value }); })());
 }
 
 // ---------- series, scratchpad, sketches ----------

@@ -1,0 +1,408 @@
+// The actions for automatic backups, the bin, the lock, Word files, the writing sprint, text
+// shortcuts, the update notice and the tester's checklist. Builds on actions.ts (never the other
+// way round). The pure parts are in src/features/ (autobackup, bin, lock, sprint, shortcuts,
+// update, tryout) and src/formats/docx.ts.
+import { autoDue, autoFiles, libraryMark, writeAuto } from '../features/autobackup';
+import { expired } from '../features/bin';
+import type { Binned } from '../features/bin';
+import { checkPin, makePin, shouldLock, validPin, waitAfter } from '../features/lock';
+import { setShortcut, tidyShortcuts } from '../features/shortcuts';
+import type { Shortcut } from '../features/shortcuts';
+import { addSprint, sprintSaid, tidyMinutes, tidySprints } from '../features/sprint';
+import type { SprintRun } from '../features/sprint';
+import { STANDING, setResult, stepsFor, tidyResults, tryText } from '../features/tryout';
+import type { TryResults, Verdict } from '../features/tryout';
+import { RELEASES_API, checkDue, newer, stillNewer } from '../features/update';
+import { emptyTitlePage, newScript, now, uid } from '../model/ast';
+import type { Script } from '../model/ast';
+import { platform } from '../platform';
+import type { KeptFile } from '../platform';
+import { getSetting, listBin, listPictures, listScripts, purgeBin, putSetting, readLibrary, restoreBin } from '../store/db';
+import { isLocked, makeBackup } from '../sync/backup';
+import { closeSheet, editor, hooks, openScript, safeName, saveNow, setSettings, toast } from './actions';
+import { NEWS } from './news';
+import { app } from './state';
+import { openBackup } from './syncing';
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// ---------- the bin ----------
+hooks.binChanged = async () => { app.setState({ binCount: (await listBin()).length }); };
+export const loadBin = (): Promise<Binned[]> => listBin();
+
+/** Puts a deleted script back among the scripts and opens it. */
+export async function putBackFromBin(id: string): Promise<void> {
+  await saveNow();
+  const r = await restoreBin(id, now(), uid()).catch((e) => { console.error(e); return null; });
+  if (!r) { toast('That script could not be put back.'); return; }
+  app.setState({ list: await listScripts() });
+  await hooks.binChanged();
+  await openScript(r.script.id);
+  toast(r.how === 'back' ? `“${r.script.title}” is back in your scripts.` : `A script with that name is here again already, so the bin’s copy was added as “${r.script.title}”.`);
+  platform().buzz('confirm');
+}
+export async function deleteForGood(id: string): Promise<void> {
+  await purgeBin(id);
+  await hooks.binChanged();
+  toast('Deleted for good.');
+}
+export async function emptyBin(): Promise<void> {
+  for (const b of await listBin()) await purgeBin(b.id);
+  await hooks.binChanged();
+  toast('The bin is empty.');
+}
+
+// ---------- automatic backups ----------
+const AUTO_PASS = 'auto-backup-password';
+let autoRunning = false;
+
+/** Whether this device gives the app a folder to write backups into by itself. */
+export const canAutoBackup = (): boolean => !!platform().backups;
+
+/**
+ * Writes an automatic backup if one is due (or now, when asked by hand). Never throws: a backup
+ * that could not be written is said once, and tried again the next time.
+ */
+export async function runAutoBackup(byHand = false): Promise<'made' | 'not-due' | 'failed' | 'none'> {
+  const folder = platform().backups;
+  if (!folder) return 'none';
+  if (autoRunning) return 'not-due';
+  const s = app.getState().settings;
+  if (!byHand && !s.autoBackup) return 'not-due';
+  autoRunning = true;
+  try {
+    await saveNow();
+    const lib = await readLibrary();
+    const mark = libraryMark(lib);
+    if (!byHand && !autoDue({ on: s.autoBackup, lastAt: s.autoBackupAt, lastMark: s.autoBackupMark, mark }, Date.now())) return 'not-due';
+    const password = (await platform().secret(AUTO_PASS).catch(() => null)) || undefined;
+    const text = await makeBackup(lib, s.deviceName, now(), password, await listPictures());
+    await writeAuto(folder, text, new Date());
+    setSettings({ autoBackupAt: now(), autoBackupMark: mark, autoBackupFailed: false });
+    if (byHand) { toast(password ? 'Backup made, locked with your password.' : 'Backup made.'); platform().buzz('confirm'); }
+    return 'made';
+  } catch (e) {
+    console.error(e);
+    // Said once, not at every try.
+    if (byHand || !app.getState().settings.autoBackupFailed) toast('The automatic backup could not be written. Your scripts are safe here; it will try again.');
+    setSettings({ autoBackupFailed: true });
+    return 'failed';
+  } finally { autoRunning = false; }
+}
+export function setAutoBackup(on: boolean): void {
+  setSettings({ autoBackup: on });
+  if (on) void runAutoBackup();
+}
+/** The password for automatic backups lives only in the device's secure storage. Null or empty takes it away. */
+export async function setAutoPassword(password: string | null): Promise<boolean> {
+  try { await platform().setSecret(AUTO_PASS, password || null); }
+  catch { toast('This device could not store the password safely, so it was not kept.'); return false; }
+  app.setState({ autoLocked: !!password });
+  toast(password ? 'From now on automatic backups are locked with that password.' : 'Automatic backups are no longer locked. The ones already made keep their password.');
+  return true;
+}
+export async function listAuto(): Promise<{ files: KeptFile[]; where: string }> {
+  const folder = platform().backups;
+  if (!folder) return { files: [], where: '' };
+  try { return { files: autoFiles(await folder.list()), where: await folder.where() }; }
+  catch (e) { console.error(e); return { files: [], where: '' }; }
+}
+/** Opens one automatic backup: what is in it is added to what is here, like any backup file. */
+export async function openAuto(name: string): Promise<void> {
+  const folder = platform().backups;
+  if (!folder) return;
+  let text: string;
+  try { text = await folder.read(name); } catch (e) { console.error(e); toast('That backup could not be read.'); return; }
+  if (isLocked(text)) {
+    // The stored password is tried first; if the file was locked with another one, the app asks.
+    const stored = await platform().secret(AUTO_PASS).catch(() => null);
+    if (stored && (await openBackup(text, stored)) === 'done') return;
+  }
+  await openBackup(text);
+}
+export async function dropAuto(name: string): Promise<void> {
+  try { await platform().backups?.remove(name); } catch (e) { console.error(e); toast('That file could not be removed.'); }
+}
+
+// ---------- the lock ----------
+const PIN = 'lock-pin';
+// Wrong tries are remembered across a restart, so closing the app does not give fresh guesses.
+const TRIES = 'lockTries';
+let wrong = 0, hiddenAt: number | null = null;
+function tries(n: number, until: number): void {
+  wrong = n;
+  app.setState({ lockWait: until });
+  void putSetting(TRIES, { wrong: n, until }).catch(() => {});
+}
+
+/** Asked once while starting, before anything is shown. */
+hooks.lockAtStart = async () => {
+  const has = !!(await platform().secret(PIN).catch(() => null));
+  if (has) {
+    const t = await getSetting<{ wrong?: unknown; until?: unknown }>(TRIES, {});
+    wrong = Math.max(0, Math.min(1000, Math.round(Number(t.wrong)) || 0));
+    // A wait can never be longer than the longest one the app gives (a clock set forward must not lock the writer out).
+    const until = Number(t.until) || 0;
+    app.setState({ lockWait: until > Date.now() ? Math.min(until, Date.now() + 300000) : 0 });
+  }
+  app.setState({ hasPin: has, canFinger: has && !!platform().fingerprint && (await platform().fingerprint!.available().catch(() => false)) });
+  return has;
+};
+/** Sets (or changes) the PIN. Only a salted slow hash is stored, in the device's secure storage. */
+export async function setPin(pin: string): Promise<boolean> {
+  if (!validPin(pin)) { toast('A PIN is four to eight digits.'); return false; }
+  try {
+    await platform().setSecret(PIN, await makePin(pin));
+    // Read back: only if it is really stored may the app ever ask for it.
+    if (!(await checkPin(pin, await platform().secret(PIN)))) throw new Error('The PIN was not stored');
+  } catch (e) {
+    console.error(e instanceof Error ? e : new Error('The PIN was not stored'));
+    try { await platform().setSecret(PIN, null); } catch { /* nothing was stored */ }
+    toast('This device could not store the PIN safely, so the lock is off.');
+    app.setState({ hasPin: false });
+    return false;
+  }
+  tries(0, 0);
+  app.setState({ hasPin: true, canFinger: !!platform().fingerprint && (await platform().fingerprint!.available().catch(() => false)) });
+  toast('The lock is on. The app asks for the PIN when it opens, and after five minutes away.');
+  return true;
+}
+/** Takes the lock off. The PIN is asked once more first. */
+export async function removePin(pin: string): Promise<boolean> {
+  if (!(await checkPin(pin, await platform().secret(PIN).catch(() => null)))) { toast('That is not the PIN.'); platform().buzz('reject'); return false; }
+  try { await platform().setSecret(PIN, null); } catch { toast('The lock could not be taken off.'); return false; }
+  setSettings({ fingerprint: false });
+  tries(0, 0);
+  app.setState({ hasPin: false, locked: false, canFinger: false });
+  toast('The lock is off.');
+  return true;
+}
+/** Changes the PIN: the one in use is asked first. */
+export async function changePin(old: string, pin: string): Promise<boolean> {
+  if (!(await checkPin(old, await platform().secret(PIN).catch(() => null)))) { toast('That is not the PIN in use now.'); platform().buzz('reject'); return false; }
+  return setPin(pin);
+}
+/** The way back for a forgotten PIN, where the fingerprint was switched on: the finger takes the lock off. */
+export async function removePinByFinger(): Promise<boolean> {
+  const f = platform().fingerprint;
+  if (!f || !app.getState().settings.fingerprint) return false;
+  if (!(await f.ask('Take the lock off Scriptwright').catch(() => false))) { toast('The fingerprint was not read, so the lock stays.'); return false; }
+  try { await platform().setSecret(PIN, null); } catch { toast('The lock could not be taken off.'); return false; }
+  setSettings({ fingerprint: false });
+  tries(0, 0);
+  app.setState({ hasPin: false, locked: false, canFinger: false });
+  toast('The lock is off. Set a new PIN in Settings if you want one.');
+  return true;
+}
+/** One try at the lock screen. 'wait' when too many wrong tries came before; lockWait says until when. */
+export async function tryUnlock(pin: string): Promise<'ok' | 'wrong' | 'wait'> {
+  if (Date.now() < app.getState().lockWait) return 'wait';
+  if (await checkPin(pin, await platform().secret(PIN).catch(() => null))) {
+    tries(0, 0);
+    app.setState({ locked: false });
+    return 'ok';
+  }
+  const wait = waitAfter(wrong + 1);
+  tries(wrong + 1, wait ? Date.now() + wait : 0);
+  platform().buzz('reject');
+  return 'wrong';
+}
+/** The device's own fingerprint check in place of typing the PIN. */
+export async function tryFingerprint(): Promise<boolean> {
+  const st = app.getState();
+  const f = platform().fingerprint;
+  if (!f || !st.settings.fingerprint || !st.locked) return false;
+  if (!(await f.ask('Open Scriptwright').catch(() => false))) return false;
+  tries(0, 0);
+  app.setState({ locked: false });
+  return true;
+}
+export async function setFingerprint(on: boolean): Promise<void> {
+  const f = platform().fingerprint;
+  if (on && !(f && (await f.available().catch(() => false)))) { toast('No fingerprint is set up on this device.'); return; }
+  // Turning it on asks for the finger once, so it is known to work before the app relies on it.
+  if (on && !(await f!.ask('Use your fingerprint to open Scriptwright').catch(() => false))) { toast('The fingerprint was not read, so this stays off.'); return; }
+  setSettings({ fingerprint: on });
+}
+/** Locks now (the row in Settings). */
+export function lockNow(): void {
+  if (!app.getState().hasPin) return;
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  closeSheet();
+  app.setState({ locked: true, drawer: false });
+}
+
+// ---------- Word files ----------
+hooks.docxFile = async (file) => {
+  // The zip reader is fetched only now (it is inside the app, not on the internet).
+  const { readDocx, titleFromDocx } = await import('../formats/docx');
+  const read = readDocx(file.bytes!);
+  if (!read.blocks.length) throw new Error('No writing could be found in that Word file.');
+  const { title, titlePage } = titleFromDocx(read, file.name.replace(/\.[^.]+$/, '').trim() || 'Imported script');
+  const s: Script = newScript(title, read.blocks);
+  s.titlePage = read.own ? titlePage : emptyTitlePage(title);
+  return s;
+};
+export async function exportDocx(): Promise<void> {
+  await saveNow();
+  const s = app.getState().script;
+  if (!s) return;
+  try {
+    const { writeDocx } = await import('../formats/docx');
+    // Counted headings (PAGE ONE) are written into the words by the file maker itself, from the format.
+    const bytes = writeDocx({ ...s, blocks: editor.getBlocks() });
+    const r = await platform().saveBytes(`${safeName(s.title)}.docx`, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', bytes);
+    if (r === 'saved') toast('Word file saved.');
+    if (r !== 'cancelled') closeSheet();
+  } catch (e) { console.error(e); toast('The Word file could not be made.'); }
+}
+
+// ---------- the writing sprint ----------
+const SPRINTS = 'sprints';
+let sprintTimer = 0;
+
+export function startSprint(minutes: number): void {
+  const m = tidyMinutes(minutes);
+  window.clearTimeout(sprintTimer);
+  setSettings({ sprintMinutes: m });
+  app.setState({ sprint: { startedAt: Date.now(), minutes: m, words: 0 } });
+  sprintTimer = window.setTimeout(() => void endSprint(false), m * 60000);
+  closeSheet();
+  toast(`${plural(m, 'minute')} on the clock. Write.`);
+  platform().buzz('click');
+}
+/** Ends the sprint: when the time is up, or by hand before that. */
+export async function endSprint(early: boolean): Promise<void> {
+  const sp = app.getState().sprint;
+  if (!sp) return;
+  window.clearTimeout(sprintTimer);
+  // The words are counted when the script is saved: save what has been typed, then read the count.
+  await saveNow();
+  const words = app.getState().sprint?.words ?? sp.words;
+  const run: SprintRun = { at: now(), minutes: sp.minutes, words, ...(early ? { early: true, ran: Math.round((Date.now() - sp.startedAt) / 1000) } : {}) };
+  const sprints = addSprint(app.getState().sprints, run);
+  app.setState({ sprint: null, sprints });
+  void putSetting(SPRINTS, sprints);
+  toast(sprintSaid(run));
+  platform().buzz('confirm');
+}
+hooks.words = (delta) => {
+  const sp = app.getState().sprint;
+  if (sp) app.setState({ sprint: { ...sp, words: sp.words + delta } });
+};
+export function clearSprints(): void {
+  app.setState({ sprints: [] });
+  void putSetting(SPRINTS, []);
+}
+
+// ---------- text shortcuts ----------
+const SHORTCUTS = 'shortcuts';
+function applyShortcuts(list: Shortcut[]): void {
+  app.setState({ shortcuts: list });
+  editor.shortcuts = app.getState().settings.shortcutsOn ? list : [];
+}
+export function saveShortcut(from: string, to: string): boolean {
+  const had = app.getState().shortcuts;
+  const next = setShortcut(had, from, to);
+  if (JSON.stringify(next) === JSON.stringify(had)) { toast('Write the letters (no spaces) and the phrase they stand for.'); return false; }
+  applyShortcuts(next);
+  void putSetting(SHORTCUTS, next);
+  return true;
+}
+export function dropShortcut(from: string): void {
+  const next = app.getState().shortcuts.filter((s) => s.from !== from);
+  applyShortcuts(next);
+  void putSetting(SHORTCUTS, next);
+}
+export function setShortcutsOn(on: boolean): void {
+  setSettings({ shortcutsOn: on });
+  applyShortcuts(app.getState().shortcuts);
+}
+
+// ---------- the update notice ----------
+let asking = false;
+/**
+ * Asks GitHub's public releases address whether a newer build is out. Only when the writer turned
+ * this on, and at most once a day. The request carries nothing about the writer or the scripts.
+ */
+export async function checkUpdate(byHand = false): Promise<void> {
+  const s = app.getState().settings;
+  if (!s.updates || asking) return;
+  if (!byHand && !checkDue(s.updateAsked, Date.now())) return;
+  if (navigator.onLine === false) { if (byHand) toast('No connection. It will look again when there is one.'); return; }
+  asking = true;
+  try {
+    const r = await fetch(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', cache: 'no-store' });
+    if (!r.ok) throw new Error(`The releases page answered ${r.status}`);
+    const found = newer(await r.json(), __BUILD__);
+    setSettings({ updateAsked: now(), updateFound: found });
+    if (byHand) toast(found ? `Build ${found.build} is out. The menu has a row that opens its page.` : 'This is the newest build.');
+  } catch (e) {
+    // Not a problem to write down: the app is simply offline, or GitHub is busy. It asks again tomorrow.
+    void e;
+    setSettings({ updateAsked: now() });
+    if (byHand) toast('GitHub could not be reached just now.');
+  } finally { asking = false; }
+}
+export function setUpdates(on: boolean): void {
+  setSettings(on ? { updates: true } : { updates: false, updateFound: null, updateAsked: null });
+  if (on) void checkUpdate(true);
+}
+/** The newer build that was found, if it is still newer than the one running. */
+export const updateFound = () => { const s = app.getState().settings; return s.updates ? stillNewer(s.updateFound, __BUILD__) : null; };
+export function openRelease(): void {
+  const f = updateFound();
+  if (f) platform().openLink(f.url);
+}
+
+// ---------- the tester's checklist ----------
+const TRY = 'tryResults';
+export const trySteps = () => ({ fresh: stepsFor(platform().kind, NEWS.try), standing: stepsFor(platform().kind, STANDING) });
+export function markStep(stepId: string, v: Verdict | null, note = ''): void {
+  const results: TryResults = setResult(app.getState().tryResults, __BUILD__, stepId, v, note, now());
+  app.setState({ tryResults: results });
+  void putSetting(TRY, results);
+}
+/** The results as a plain text file: the build, the device, the steps and the tester's own notes. Nothing from a script. */
+export async function shareTry(): Promise<void> {
+  const st = app.getState();
+  const { fresh, standing } = trySteps();
+  const text = tryText({ build: __BUILD__, device: `${platform().kind} (${st.settings.deviceName})`, agent: navigator.userAgent, fresh, standing, results: st.tryResults[__BUILD__], at: new Date().toISOString() });
+  try {
+    const r = await platform().saveFile(`Scriptwright build ${__BUILD__} tester results.txt`, 'text/plain', text);
+    if (r === 'saved') toast('Saved as a text file.');
+  } catch (e) { console.error(e); toast('The results could not be saved.'); }
+}
+
+// ---------- starting up ----------
+hooks.bootKit = async () => {
+  const st = app.getState();
+  const shortcuts = tidyShortcuts(await getSetting<unknown>(SHORTCUTS, []));
+  app.setState({
+    sprints: tidySprints(await getSetting<unknown>(SPRINTS, [])), tryResults: tidyResults(await getSetting<unknown>(TRY, {})),
+    autoLocked: !!platform().backups && !!(await platform().secret(AUTO_PASS).catch(() => null)),
+  });
+  applyShortcuts(shortcuts);
+  // The bin: what has waited its 30 days goes now.
+  try {
+    for (const id of expired(await listBin(), Date.now())) await purgeBin(id);
+    await hooks.binChanged();
+  } catch (e) { console.error(e); }
+  // A device that cannot keep automatic backups (a browser) never has the switch on.
+  if (st.settings.autoBackup && !platform().backups) setSettings({ autoBackup: false });
+  void runAutoBackup();
+  void checkUpdate();
+  document.addEventListener('visibilitychange', () => {
+    const s = app.getState();
+    if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+    // Back after five minutes or more: the lock asks again.
+    if (s.hasPin && !s.locked && shouldLock(hiddenAt, Date.now())) lockNow();
+    hiddenAt = null;
+    // A sprint whose time ran out while the app was out of sight ends now.
+    if (s.sprint && Date.now() >= s.sprint.startedAt + s.sprint.minutes * 60000) void endSprint(false);
+    void runAutoBackup();
+    void checkUpdate();
+  });
+  // While the app stays open all day: look once an hour whether a backup is due.
+  window.setInterval(() => { if (document.visibilityState === 'visible') void runAutoBackup(); }, 3600 * 1000);
+};

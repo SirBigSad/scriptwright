@@ -1,0 +1,161 @@
+// Word files out and in again, Word files from elsewhere, and what a PDF gives back: dual dialogue
+// and bold and italic words.
+import { readFileSync } from 'node:fs';
+import { strToU8, unzipSync, strFromU8, zipSync } from 'fflate';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { describe, expect, it } from 'vitest';
+import { makeBlock as B, newScript } from '../model/ast';
+import type { Block } from '../model/ast';
+import { FORMAT_IDS } from '../model/formats';
+import { isZip } from '../platform/types';
+import { readDocx, titleFromDocx, writeDocx } from './docx';
+import { makePdf } from './pdf';
+import { blocksFromPdf, linesOf, wordsOfPdf } from './pdfin';
+
+const read = (b: readonly Block[]) => b.map((x) => `${x.type}|${x.text}${x.dualSide ? `|${x.dualSide}` : ''}`);
+const sample = (): Block[] => {
+  const g = 'pair';
+  return [
+    B('section', 'ACT ONE'), B('scene', 'INT. KITCHEN - DAY', { sceneNumber: '1' }), B('action', 'A kettle **screams** and *nobody* moves. _Nobody_. ***All of it.***'),
+    B('character', 'MAYA (V.O.)'), B('paren', '(quietly)'), B('dialogue', 'I said *no*. Twice — “twice”. Café, 日本.'),
+    B('character', 'JO', { dualGroup: g, dualSide: 'L' }), B('dialogue', 'You go left and keep on going until the road ends.', { dualGroup: g, dualSide: 'L' }),
+    B('character', 'SAM', { dualGroup: g, dualSide: 'R' }), B('paren', '(over her)', { dualGroup: g, dualSide: 'R' }), B('dialogue', 'I go right, **always** right, whatever you say.', { dualGroup: g, dualSide: 'R' }),
+    B('action', '> THE END OF THE DAY <'), B('transition', 'CUT TO:'), B('pageBreak', ''), B('scene', 'EXT. ROAD - NIGHT'), B('shot', 'CLOSE ON THE KETTLE'),
+    B('action', 'Lowercase action & <tags> "quotes" stay as they were typed.'),
+  ];
+};
+
+describe('Word files (.docx)', () => {
+  it('a script goes out and comes back line for line: kinds, words, emphasis, dual dialogue, page breaks', () => {
+    const blocks = sample();
+    const s = newScript('The Kettle', blocks);
+    s.titlePage.author = 'Sam Reed'; s.titlePage.draft = 'Second draft'; s.titlePage.contact = 'sam@example.com\n12 Road';
+    const bytes = writeDocx(s);
+    expect(isZip(bytes)).toBe(true);
+    const back = readDocx(bytes);
+    expect(back.own).toBe(true);
+    expect(read(back.blocks)).toEqual(read(blocks));
+    // The pair is still one pair.
+    const pair = back.blocks.filter((b) => b.dualGroup);
+    expect(new Set(pair.map((b) => b.dualGroup)).size).toBe(1);
+    expect(pair.map((b) => b.dualSide).join('')).toBe('LLRRR');
+    expect(titleFromDocx(back, 'fallback')).toMatchObject({ title: 'The Kettle', titlePage: { title: 'The Kettle', author: 'Sam Reed', draft: 'Second draft', contact: 'sam@example.com\n12 Road', credit: 'Written by' } });
+    // Twice round changes nothing more.
+    const again = readDocx(writeDocx({ ...s, blocks: back.blocks }));
+    expect(read(again.blocks)).toEqual(read(blocks));
+  });
+  it('is a real Word file: the parts Word looks for, Courier, capitals as a style and not retyped', () => {
+    const s = newScript('Caps', [B('scene', 'int. kitchen - day'), B('character', 'Maya'), B('dialogue', 'Hello.')]);
+    const files = unzipSync(writeDocx(s));
+    expect(Object.keys(files).sort()).toEqual(['[Content_Types].xml', '_rels/.rels', 'word/_rels/document.xml.rels', 'word/document.xml', 'word/styles.xml']);
+    const doc = strFromU8(files['word/document.xml']), styles = strFromU8(files['word/styles.xml']);
+    expect(doc).toContain('int. kitchen - day'); // as typed
+    expect(styles).toContain('<w:caps/>');
+    expect(styles).toContain('Courier Prime');
+    expect(read(readDocx(writeDocx(s)).blocks)).toEqual(['scene|int. kitchen - day', 'character|Maya', 'dialogue|Hello.']);
+  });
+  it('notes and one-line summaries stay out of the file; an omitted scene goes out as OMITTED', () => {
+    const s = newScript('Quiet', [B('scene', 'INT. A - DAY'), B('synopsis', 'Secret plan.'), B('note', 'Do not print me.'), B('action', 'Seen.'), B('scene', 'INT. B - DAY', { omitted: true }), B('action', 'Hidden away.'), B('scene', 'INT. C - DAY'), B('action', 'Seen again.')]);
+    const doc = strFromU8(unzipSync(writeDocx(s))['word/document.xml']);
+    expect(doc).not.toContain('Secret plan');
+    expect(doc).not.toContain('Do not print me');
+    expect(doc).not.toContain('Hidden away');
+    expect(read(readDocx(writeDocx(s)).blocks)).toEqual(['scene|INT. A - DAY', 'action|Seen.', 'scene|OMITTED', 'scene|INT. C - DAY', 'action|Seen again.']);
+  });
+  it('a script without a title page has none in the file, and takes the file’s name', () => {
+    const s = newScript('', [B('action', 'Only this.')]);
+    s.titlePage.title = ''; s.titlePage.author = '';
+    const back = readDocx(writeDocx(s));
+    expect(back.titlePage).toEqual({});
+    expect(titleFromDocx(back, 'From the file name').title).toBe('From the file name');
+  });
+  it('every format goes out with every printed word in it', () => {
+    for (const format of FORMAT_IDS) {
+      const s = { ...newScript('Any', [B('section', 'ACT ONE'), B('scene', 'THE KITCHEN'), B('shot', 'A DOOR SLAMS'), B('action', 'Maya comes in.'), B('character', 'MAYA'), B('paren', 'tired'), B('dialogue', 'Is anyone home?'), B('transition', 'BLACKOUT.')]), ...(format === 'screenplay' ? {} : { format }) };
+      const text = readDocx(writeDocx(s)).blocks.map((b) => b.text).join('\n');
+      for (const w of ['KITCHEN', 'DOOR SLAMS', 'Maya comes in.', 'MAYA', 'tired', 'Is anyone home?'])
+        expect(text, `${format}: ${w}`).toContain(w);
+    }
+  });
+
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const docx = (body: string, styles?: string) => zipSync({ 'word/document.xml': strToU8(`<?xml version="1.0"?><w:document ${W}><w:body>${body}</w:body></w:document>`), ...(styles ? { 'word/styles.xml': strToU8(`<?xml version="1.0"?><w:styles ${W}>${styles}</w:styles>`) } : {}) });
+  const p = (text: string, pPr = '', rPr = '') => `<w:p><w:pPr>${pPr}</w:pPr><w:r><w:rPr>${rPr}</w:rPr><w:t xml:space="preserve">${text}</w:t></w:r></w:p>`;
+  const ind = (inches: number) => `<w:ind w:left="${Math.round(inches * 1440)}"/>`;
+
+  it('a Word file from elsewhere is read by how far in each line starts', () => {
+    const bytes = docx([
+      p('INT. KITCHEN - DAY'), p('A kettle screams.'), p('MAYA', ind(2.2)), p('(quietly)', ind(1.6)), p('Not again.', ind(1)), p('It goes on.', ind(1)),
+      p('CUT TO:', '<w:jc w:val="right"/>'), p(''), p('EXT. ROAD - NIGHT'), p('Rain.'), p('JO', ind(2.2)), p('Where to?', ind(1)),
+    ].join(''));
+    const back = readDocx(bytes);
+    expect(back.own).toBe(false);
+    expect(read(back.blocks)).toEqual(['scene|INT. KITCHEN - DAY', 'action|A kettle screams.', 'character|MAYA', 'paren|(quietly)', 'dialogue|Not again.', 'dialogue|It goes on.', 'transition|CUT TO:', 'scene|EXT. ROAD - NIGHT', 'action|Rain.', 'character|JO', 'dialogue|Where to?']);
+  });
+  it('named styles from a screenwriting template are believed first, and bold and italic words come through', () => {
+    const style = (id: string, name: string) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/></w:style>`;
+    const bytes = docx([
+      p('int. kitchen - day', '<w:pStyle w:val="S1"/>'), p('A kettle screams.', '<w:pStyle w:val="S2"/>'), p('Maya', '<w:pStyle w:val="S3"/>'),
+      `<w:p><w:pPr><w:pStyle w:val="S4"/></w:pPr><w:r><w:t xml:space="preserve">Not </w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>again</w:t></w:r><w:r><w:t xml:space="preserve">, </w:t></w:r><w:r><w:rPr><w:i/></w:rPr><w:t>please</w:t></w:r><w:r><w:t>.</w:t></w:r></w:p>`,
+    ].join(''), style('S1', 'Scene Heading') + style('S2', 'Action') + style('S3', 'Character') + style('S4', 'Dialogue'));
+    expect(read(readDocx(bytes).blocks)).toEqual(['scene|int. kitchen - day', 'action|A kettle screams.', 'character|Maya', 'dialogue|Not **again**, *please*.']);
+  });
+  it('a file with no indents and no styles is told apart by its words, and nothing is dropped', () => {
+    const lines = ['INT. KITCHEN - DAY', 'A kettle screams.', 'MAYA', '(quietly)', 'Not again.', 'She pours.', 'CUT TO:'];
+    const back = readDocx(docx(lines.map((l) => p(l)).join('')));
+    expect(back.blocks.map((b) => b.text)).toEqual(lines);
+    expect(back.blocks.map((b) => b.type)).toEqual(['scene', 'action', 'character', 'paren', 'dialogue', 'action', 'transition']);
+  });
+  it('a two-column table is two speeches side by side', () => {
+    const cell = (...ps: string[]) => `<w:tc>${ps.join('')}</w:tc>`;
+    const back = readDocx(docx(p('INT. A - DAY') + `<w:tbl><w:tr>${cell(p('JO'), p('Left.'))}${cell(p('SAM'), p('(loud)'), p('Right.'))}</w:tr></w:tbl>` + p('After.')));
+    expect(read(back.blocks)).toEqual(['scene|INT. A - DAY', 'character|JO|L', 'dialogue|Left.|L', 'character|SAM|R', 'paren|(loud)|R', 'dialogue|Right.|R', 'action|After.']);
+  });
+  it('says plainly when the file is not a Word file', () => {
+    expect(() => readDocx(strToU8('just some text'))).toThrow('could not be opened');
+    expect(() => readDocx(zipSync({ 'hello.txt': strToU8('hi') }))).toThrow('not a Word document');
+    expect(() => readDocx(zipSync({ 'word/document.xml': strToU8('<oops') }))).toThrow('could not be read');
+    expect(isZip(strToU8('%PDF-1.7'))).toBe(false);
+  });
+});
+
+const font = (n: string) => new Uint8Array(readFileSync(new URL(`../../public/fonts/CourierPrime-${n}.ttf`, import.meta.url)));
+const fonts = { regular: font('Regular'), bold: font('Bold'), italic: font('Italic'), boldItalic: font('BoldItalic') };
+
+describe('reading a PDF: side-by-side speeches and emphasis', () => {
+  it('two speeches side by side come back as one dual pair, each side whole', async () => {
+    const g = 'pair';
+    const blocks = [
+      B('scene', 'INT. KITCHEN - DAY'), B('action', 'They both talk at once.'),
+      B('character', 'JO', { dualGroup: g, dualSide: 'L' }), B('dialogue', 'You go left and keep on going until the road ends, and then you stop and wait for me there.', { dualGroup: g, dualSide: 'L' }),
+      B('character', 'SAM', { dualGroup: g, dualSide: 'R' }), B('paren', '(over her)', { dualGroup: g, dualSide: 'R' }), B('dialogue', 'I go right, always right, whatever you say, and I do not stop for anybody at all.', { dualGroup: g, dualSide: 'R' }),
+      B('action', 'Silence after.'), B('character', 'JO'), B('dialogue', 'Fine.'),
+    ];
+    const pdf = await makePdf(newScript('Pair', blocks), fonts, {});
+    const got = blocksFromPdf(await wordsOfPdf(pdfjs as never, pdf.bytes)).blocks;
+    expect(read(got)).toEqual(read(blocks));
+    const pair = got.filter((b) => b.dualGroup);
+    expect(new Set(pair.map((b) => b.dualGroup)).size).toBe(1);
+    expect(got[got.length - 1].dualGroup).toBeUndefined();
+    // No word was lost or doubled.
+    expect(got.map((b) => b.text).join(' ').split(/\s+/).sort()).toEqual(blocks.map((b) => b.text).join(' ').split(/\s+/).sort());
+  });
+  it('bold and italic words come back marked; underlining does not, and the words stay', async () => {
+    const blocks = [B('scene', 'INT. KITCHEN - DAY'), B('action', 'A kettle **screams** and *nobody at all* moves. ***Both.*** _Under_ stays as words.'), B('character', 'MAYA'), B('dialogue', 'I said *no*.')];
+    const pdf = await makePdf(newScript('Marks', blocks), fonts, {});
+    const got = blocksFromPdf(await wordsOfPdf(pdfjs as never, pdf.bytes)).blocks;
+    expect(read(got)).toEqual(['scene|INT. KITCHEN - DAY', 'action|A kettle **screams** and *nobody at all* moves. ***Both.*** Under stays as words.', 'character|MAYA', 'dialogue|I said *no*.']);
+  });
+  it('words with no font told are read plain, as before', () => {
+    const lines = linesOf([{ x: 108, y: 700, w: 36, text: 'Hello' }, { x: 150, y: 700, w: 36, text: 'world', bold: true }]);
+    expect(lines.map((l) => l.text)).toEqual(['Hello world']);
+  });
+  it('two names on one line with nothing under them are not taken for a pair', () => {
+    // Two words far apart on an action line: stays one line of action.
+    const y = 700, words = [{ x: 108, y, w: 28.8, text: 'LEFT' }, { x: 380, y, w: 36, text: 'RIGHT' }, { x: 108, y: y - 24, w: 100, text: 'Then a plain line of action.' }];
+    const got = blocksFromPdf([words]).blocks;
+    expect(got.map((b) => b.text).join(' ')).toContain('LEFT');
+    expect(got.map((b) => b.text).join(' ')).toContain('RIGHT');
+    expect(got.some((b) => b.dualGroup)).toBe(false);
+  });
+});

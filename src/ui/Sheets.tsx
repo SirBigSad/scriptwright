@@ -1,6 +1,6 @@
 // The sheets that slide up from the bottom: Look, Export, Title page, New script, Help.
 // The planning and production sheets are in src/planning/PlanSheets.tsx.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { TitlePage } from '../model/ast';
 import { ToolSheets } from '../features/ToolSheets';
@@ -8,7 +8,7 @@ import { PlanSheets } from '../planning/PlanSheets';
 import { revisionCounts } from '../features/production';
 import { FORMAT_IDS, PROFILES, profileOf } from '../model/formats';
 import type { FormatId } from '../model/formats';
-import { closeSheet, openSheet, createScript, exportPdf, exportScript, setFormat, setPaper, setSettings, setTitlePage } from './actions';
+import { TEXT_SIZES, closeSheet, openSheet, createScript, exportPdf, exportScript, setFormat, setPaper, setSettings, setTitlePage } from './actions';
 import { IconClose } from './icons';
 import { useApp } from './state';
 import { exportPlan } from './more';
@@ -18,13 +18,33 @@ import { StudioSheets } from '../features/StudioSheets';
 import { DeskSheets } from '../features/DeskSheets';
 import { exportReadersCopy } from './desk';
 import { exportRich } from './studio';
+import { KitSheets } from '../features/KitSheets';
+import { exportDocx } from './kit';
 import type { Theme } from './state';
 
+/**
+ * A sheet is a dialog: when it opens, the keyboard's place moves into it (unless a field inside
+ * asked for it already), Escape closes it, and afterwards the place goes back to the button that
+ * opened it. The phone's Back button closes it too (onBack in actions.ts).
+ */
 export function Sheet({ title, children }: { title: string; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const before = document.activeElement as HTMLElement | null;
+    const el = box.current;
+    if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closeSheet(); } };
+    window.addEventListener('keydown', key);
+    return () => {
+      window.removeEventListener('keydown', key);
+      // Back to where it was, but never into the page itself: on a phone that would raise the keyboard.
+      if (before && before.isConnected && before !== document.body && !before.isContentEditable && !before.closest('[contenteditable="true"]')) before.focus({ preventScroll: true });
+    };
+  }, []);
   return (
     <>
       <div className="scrim" onClick={closeSheet} />
-      <div className="sheet" role="dialog" aria-label={title} data-testid="sheet">
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box} data-testid="sheet">
         <header><h2>{title}</h2><button className="icon-btn" aria-label="Close" onClick={closeSheet}><IconClose /></button></header>
         <div className="content">{children}</div>
       </div>
@@ -44,6 +64,7 @@ const THEMES: { id: Theme; name: string; bg: string; ink: string }[] = [
   { id: 'linen', name: 'Soft Linen', bg: '#FAF7F0', ink: '#1E1B18' },
   { id: 'sepia', name: 'Warm Sepia', bg: '#F4ECD8', ink: '#2C2218' },
   { id: 'black', name: 'True Black Ink', bg: '#000000', ink: '#E4DFD7' },
+  { id: 'contrast', name: 'High contrast', bg: '#FFFFFF', ink: '#000000' },
 ];
 
 function Look() {
@@ -59,6 +80,12 @@ function Look() {
             onClick={() => setSettings({ theme: t.id })} data-theme={t.id}>{t.name}</button>
         ))}
       </div>
+      <p className="hint">High contrast is black on white with stronger lines and no faded text.</p>
+      <div className="lbl">Text size</div>
+      <div className="seg" role="group" aria-label="Text size" data-testid="text-size">
+        {TEXT_SIZES.map((n) => <button key={n} className={s.textSize === n ? 'on' : ''} aria-pressed={s.textSize === n} onClick={() => setSettings({ textSize: n })} data-size={n}>{n === 100 ? 'Normal' : `${n}%`}</button>)}
+      </div>
+      <p className="hint">Makes the words of the app and of the page you write in larger. The page view and the PDF stay as they print: 12 point Courier. On this device only.</p>
       <div className="lbl">Writing</div>
       <Toggle label="Focus fade" hint="Everything but the line you are writing steps back." on={s.focusFade} set={(v) => setSettings({ focusFade: v })} />
       <Toggle label="Typewriter" hint="The line you are writing stays at one height." on={s.typewriter} set={(v) => setSettings({ typewriter: v })} />
@@ -118,15 +145,18 @@ function Files() {
         <button className="btn" onClick={() => void exportPlan('outline')} data-act="plan-outline">Outline</button>
       </div>
       <div className="lbl">Other formats</div>
-      {P.fileNote && <p className="hint" data-testid="export-format-note">The files below have no {P.name.toLowerCase()} layout of their own. Final Draft and Fountain know only screenplays: there this script opens with {P.fileNote}. Every word is in the file. The word-processor file and the web page are set out as a {P.name.toLowerCase()}.</p>}
+      {P.fileNote && <p className="hint" data-testid="export-format-note">The files below have no {P.name.toLowerCase()} layout of their own. Final Draft and Fountain know only screenplays: there this script opens with {P.fileNote}. Every word is in the file. The Word file, the word-processor file and the web page are set out as a {P.name.toLowerCase()}.</p>}
       <button className="row" onClick={() => void exportScript('fdx')} data-act="export-fdx">
         <span className="grow"><b>Final Draft (.fdx)</b><small>Opens in Final Draft and most screenwriting apps.</small></span>
       </button>
       <button className="row" onClick={() => void exportScript('fountain')} data-act="export-fountain">
         <span className="grow"><b>Fountain (.fountain)</b><small>Plain text that any editor can read.</small></span>
       </button>
+      <button className="row" onClick={() => void exportDocx()} data-act="export-docx">
+        <span className="grow"><b>Word (.docx)</b><small>A Word file, with each kind of line as a named style. Scriptwright can open it again.</small></span>
+      </button>
       <button className="row" onClick={() => void exportRich('rtf')} data-act="export-rtf">
-        <span className="grow"><b>Word-processor file (.rtf)</b><small>Opens in Word, Google Docs, Pages and LibreOffice.</small></span>
+        <span className="grow"><b>Word-processor file (.rtf)</b><small>For older word processors. Opens in Word, Google Docs, Pages and LibreOffice.</small></span>
       </button>
       <button className="row" onClick={() => void exportRich('html')} data-act="export-html">
         <span className="grow"><b>Web page (.html)</b><small>Opens in any browser, on any phone.</small></span>
@@ -220,8 +250,9 @@ function Help() {
           <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats, this scene's takes or your pinned character cards open beside the page.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
-          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, PDF and backups. Export writes Final Draft, Fountain, PDF, a word-processor file (.rtf, for Word and Google Docs) and a web page. A Final Draft file keeps everything it came with. Final Draft and Fountain files know only screenplays: a script in another format goes out with the same lines under their screenplay names, and comes back as a screenplay until you set its format again in Look.</td></tr>
-          <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Bold, italics and side-by-side dialogue do not come through.</td></tr>
+          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, Word (.docx), PDF and backups. Export writes Final Draft, Fountain, PDF, Word (.docx), a word-processor file (.rtf) and a web page. A Final Draft file keeps everything it came with. Final Draft and Fountain files know only screenplays: a script in another format goes out with the same lines under their screenplay names, and comes back as a screenplay until you set its format again in Look.</td></tr>
+          <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Two speeches side by side come back as dual dialogue, and bold and italic words come back marked, when the PDF names its fonts in the usual way. Underlining is drawn as a line in a PDF, not kept with the words, so it does not come back.</td></tr>
+          <tr><td>Word files</td><td>Export, Word (.docx) saves the script as a Word file in Courier, with each kind of line as a named style, dual dialogue side by side, and bold, italic and underline kept. Open a file reads a .docx: one this app wrote comes back line for line; any other Word file is read by its style names, then by how far in each line starts, so look it over afterwards. Notes and one-line summaries are not put in a Word file. A stage play, sitcom, radio show or graphic novel comes back as a screenplay with its counted headings typed in; set the format again in Look. Old .doc files cannot be read: save them as .docx in Word first.</td></tr>
           <tr><td>Compare drafts</td><td>In the menu. Pick a snapshot, an earlier save or a file, and see every line changed, added or removed since, scene by scene. Each one can be put back on its own; that is one step of undo.</td></tr>
           <tr><td>Check the format</td><td>In the menu. Lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself. It goes by the script’s format: only a screenplay or a sitcom is asked for INT. or EXT., and a comic is checked for empty pages and panels.</td></tr>
           <tr><td>Breakdown</td><td>In the menu, or Needs on a scene's card. Write down what each scene needs (props, wardrobe, vehicles, extras, effects, sound and more). The speaking cast is read from the script. The whole list saves as text or a PDF.</td></tr>
@@ -239,11 +270,20 @@ function Help() {
           <tr><td>Groups</td><td>A character card has a line for groups, in any words you choose, with commas. Reports, Groups then shows how much of the talk each group gets.</td></tr>
           <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other, or turn on Sync by itself and it runs when the app opens and when you come back to it. If both devices changed different lines of one scene, both changes are kept. If both changed the same line, the newer one goes into the script and the other version of the scene is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
           <tr><td>Backup</td><td>Save a backup makes one file with everything, with a password if you want one. There is no way to reset a forgotten password. Open a backup adds what is in it to what is here. Backups from the old Scriptwright open too.</td></tr>
-          <tr><td>Backup reminder</td><td>If nothing has left this device for two weeks (no backup file and no sync), the app says so once a week, and the menu shows it. It never makes a backup file by itself.</td></tr>
+          <tr><td>Backup reminder</td><td>If nothing has left this device for two weeks (no backup file and no sync), the app says so once a week, and the menu shows it. It makes a backup file by itself only if you turn on Automatic backups in Settings.</td></tr>
+          <tr><td>Settings</td><td>In the menu. The lock, automatic backups, the bin, the writing sprint, text shortcuts, the notice about new builds, and Try this build.</td></tr>
+          <tr><td>Automatic backups</td><td>Settings, in the phone app and the Windows app. Off until you turn it on. Then at most once a day, and only when something changed, the app writes one backup file with every script into its own folder (Documents, Scriptwright) and keeps the newest ten. The sheet lists them; tap one to open it, which adds what is in it to what is here. You can give them a password; it is kept in the device’s secure storage and nowhere else. The files stay on the device, so they do not help if the device is lost: sync, or copy a backup elsewhere. A browser gives the app no folder, so there the switch is not shown.</td></tr>
+          <tr><td>Bin</td><td>Settings. A deleted script waits in the bin for 30 days, on this device only; put it back or delete it for good. What has waited 30 days is removed when the app next starts. With sync, deleting a script here deletes it on your other devices at the next sync, unless it was changed there since; a script that sync deletes on a device waits in that device’s bin. Put one back and the next sync brings it back everywhere. If the same script is here again already (a sync brought it back), the bin’s copy comes back as a script of its own, so nothing is written over.</td></tr>
+          <tr><td>Lock</td><td>Settings. A PIN of four to eight digits, asked when the app opens and when you come back after five minutes away. In the phone app your fingerprint can stand in for it. The lock keeps other people out of the app; it does not encrypt, so the scripts stay stored on the device as before, and backup files and sync are not covered by it. Only a scrambled form of the PIN is kept, in the device’s secure storage. The sheet says what to do about a forgotten PIN on your device before you set one: on Windows, remove the Scriptwright “lock-pin” entry in Credential Manager; on a phone, your fingerprint if you switched it on, otherwise clearing the app’s storage, which also removes the scripts on the phone.</td></tr>
+          <tr><td>Writing sprint</td><td>Settings, or Tools in the menu. Pick a number of minutes and write. A small clock counts down at the top; tap it to see the words so far or to stop. At the end the app says how many words you wrote. Words are counted when the script saves, the same way as your writing goal. The last 30 sprints are listed, on this device only.</td></tr>
+          <tr><td>Text shortcuts</td><td>Settings. A few letters that become a phrase: type them, then a space or a punctuation mark. They only fire when the letters stand alone, never inside a word, and one undo brings the letters back. They can be switched off. Kept on this device only: not in sync, not in a backup.</td></tr>
+          <tr><td>Text size and contrast</td><td>Look. Text size makes the words of the app and of the page you write in up to half again as large; the page view and the PDF stay as they print. High contrast is black on white with stronger lines. Sheets can be closed with <kbd>Esc</kbd> or the phone’s Back button, and every button has a name a screen reader can say.</td></tr>
+          <tr><td>New builds</td><td>Settings, Tell me about new builds. Off unless you turn it on. Then, at most once a day, the app asks GitHub’s public address for the newest Scriptwright release (api.github.com/repos/SirBigSad/scriptwright/releases/latest). Nothing about you or your scripts is sent; like any web request, GitHub sees the internet address it came from. If a newer build is out, a row in the menu opens its page. The app never installs anything itself.</td></tr>
+          <tr><td>Try this build</td><td>Settings. A checklist of things to try on your device, the new ones first. Mark each Works, Wrong or Skip, with a note when it is wrong. Share results saves it as plain text, with the build and the device and nothing from your scripts.</td></tr>
           <tr><td>Problems</td><td>In the menu. If something goes wrong inside the app, it is written down with the names of the last buttons pressed, never with your writing. You can save or share the list as a text file, or clear it.</td></tr>
           <tr><td>Old scripts</td><td>Scripts written with the first Scriptwright on this phone are copied in the first time this one starts. Bring in scripts from the old app, under Sync and backup, does it again by hand. Its plotlines and character cards come with each script, and a series keeps its facts and relationships in the bible. Its snapshots are not carried over.</td></tr>
         </tbody></table>
-        <p>Your scripts are saved on this device as you write. Nothing is sent anywhere unless you set up sync, and then only to your own private repo when you press Sync.</p>
+        <p>Your scripts are saved on this device as you write. Nothing is sent anywhere unless you set up sync, and then only to your own private repo when you press Sync. The one other request the app can make is the look for a new build, and only if you turn that on in Settings.</p>
         <div className="btns"><button className="btn" onClick={() => openSheet('news')} data-act="news">What’s new in this build</button></div>
         <p style={{ fontSize: 12 }}>Scriptwright 2 · build {__BUILD__}</p>
       </div>
@@ -258,5 +298,5 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
-  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /><DeskSheets /></>;
+  return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /><DeskSheets /><KitSheets /></>;
 }

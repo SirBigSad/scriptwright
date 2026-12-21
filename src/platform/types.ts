@@ -1,14 +1,40 @@
 // Everything the app needs from the device, behind one interface. Nothing outside src/platform/
 // imports Capacitor or Tauri.
-/** A file the writer picked. `bytes` is there only for a PDF, which is not text. */
+/** A file the writer picked. `bytes` is there only for a file that is not text: a PDF, or a Word file (a zip). */
 export interface PickedFile { name: string; text: string; bytes?: Uint8Array }
 
-/** A picked file from its bytes: read as text, and kept as bytes too when it is a PDF. */
+/** Whether these bytes start like a zip, which is what a Word file (.docx) is. */
+export const isZip = (bytes: Uint8Array | undefined): boolean => !!bytes && bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
+
+/** A picked file from its bytes: read as text, or kept as bytes when it is a PDF or a zip. */
 export function picked(name: string, bytes: Uint8Array): PickedFile {
+  if (isZip(bytes)) return { name, text: '', bytes };
   // "%PDF" near the start (a few bytes may come before it).
   let pdf = false;
   for (let i = 0; i < Math.min(bytes.length - 4, 1024) && !pdf; i++) pdf = bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46;
   return pdf ? { name, text: '', bytes } : { name, text: new TextDecoder('utf-8').decode(bytes) };
+}
+
+/** A file in the folder the app keeps by itself. `at` is when it was last written (ms), 0 when the device does not say. */
+export interface KeptFile { name: string; at: number; size: number }
+/**
+ * A folder the app may write to without asking each time: where automatic backups go. Not every
+ * device has one (a browser does not).
+ */
+export interface Folder {
+  /** Where the files are, in words the writer can follow on their device. */
+  where(): Promise<string>;
+  list(): Promise<KeptFile[]>;
+  read(name: string): Promise<string>;
+  write(name: string, text: string): Promise<void>;
+  remove(name: string): Promise<void>;
+}
+/** The device's fingerprint (or face) check, where it has one. */
+export interface Fingerprint {
+  /** Whether a fingerprint or face is set up on this device right now. */
+  available(): Promise<boolean>;
+  /** Shows the device's own check. True when it was passed. */
+  ask(reason: string): Promise<boolean>;
 }
 export type SaveResult = 'saved' | 'shared' | 'cancelled';
 export type Buzz = 'tick' | 'click' | 'confirm' | 'reject';
@@ -58,6 +84,10 @@ export interface Platform extends Speech {
   setSecret(name: string, value: string | null): Promise<void>;
   /** Opens a web address in the device's own browser, outside the app. Only http and https addresses. */
   openLink(url: string): void;
+  /** The folder for automatic backups, or null where the app has no folder of its own to write to. */
+  backups: Folder | null;
+  /** The device's fingerprint check, or null where there is none the app can use. */
+  fingerprint: Fingerprint | null;
   /** The files the first Scriptwright left on this device (name → text), read only. Empty when there are none. */
   legacyFiles(): Promise<Record<string, string>>;
 }

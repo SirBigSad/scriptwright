@@ -9,8 +9,12 @@ import type { Caret } from '../editor/core';
 import type { ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
 import type { Days } from '../features/stats';
+import type { Shortcut } from '../features/shortcuts';
+import type { SprintRun } from '../features/sprint';
+import type { TryResults } from '../features/tryout';
+import type { Found } from '../features/update';
 
-export type Theme = 'linen' | 'sepia' | 'black';
+export type Theme = 'linen' | 'sepia' | 'black' | 'contrast';
 export type View = 'write' | 'pages' | 'board' | 'series';
 export type RefTab = 'bible' | 'beats' | 'takes' | 'scratch' | 'cast';
 export type SeriesTab = 'episodes' | 'bible' | 'ledger' | 'search';
@@ -20,6 +24,7 @@ export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene'
   | 'sync' | 'kept' | 'unlock'
   | 'snapshots' | 'find' | 'reports' | 'goals' | 'cast' | 'char' | 'plots' | 'news' | 'diary'
   | 'compare' | 'breakdown' | 'check' | 'marks'
+  | 'settings' | 'autobackups' | 'bin' | 'lock' | 'sprint' | 'shortcuts' | 'tryout'
   | 'desk' | 'pitch' | 'readers' | 'sides' | 'strips' | 'days' | 'places' | 'place' | 'print' | 'research';
 
 export interface Settings {
@@ -47,8 +52,25 @@ export interface Settings {
   lastBackup: string | null;
   backupAsked: string | null;
   since: string | null;
+  /** Automatic backups: on or off, when the last one was written, a mark of what it held, and whether the last try failed. */
+  autoBackup: boolean;
+  autoBackupAt: string | null;
+  autoBackupMark: string | null;
+  autoBackupFailed: boolean;
+  /** The lock may be opened with the device's fingerprint check. (Whether there is a PIN is in the secure storage, not here.) */
+  fingerprint: boolean;
+  /** The size of the writing and of the app's words, in percent: 100, 115, 130 or 150. */
+  textSize: number;
+  /** Text shortcuts are filled in while writing. */
+  shortcutsOn: boolean;
+  /** The minutes last chosen for a sprint. */
+  sprintMinutes: number;
+  /** Ask GitHub once a day whether a newer build is out; when it was last asked; what it found. */
+  updates: boolean;
+  updateAsked: string | null;
+  updateFound: Found | null;
 }
-export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null };
+export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null };
 
 export interface AppState {
   ready: boolean;
@@ -92,9 +114,26 @@ export interface AppState {
   days: Days;
   /** How many problems the crash diary holds. */
   diaryCount: number;
+  /** The lock: whether a PIN is set, whether the app is locked now, until when wrong tries must wait (ms), and whether a fingerprint can open it. */
+  hasPin: boolean;
+  locked: boolean;
+  lockWait: number;
+  canFinger: boolean;
+  /** How many scripts wait in the bin. */
+  binCount: number;
+  /** Automatic backups are locked with a password (it is in the secure storage, never here). */
+  autoLocked: boolean;
+  /** The sprint that is running: when it started (ms), how long it is, and the words written in it so far. */
+  sprint: { startedAt: number; minutes: number; words: number } | null;
+  sprints: SprintRun[];
+  shortcuts: Shortcut[];
+  /** The tester's marks, by build. */
+  tryResults: TryResults;
   drawer: boolean;
   toast: string | null;
   saveState: 'saved' | 'dirty' | 'failed';
+  /** Writes to storage that have started and not yet finished. "Saved" is only said at zero. */
+  writing: number;
   canUndo: boolean;
   canRedo: boolean;
 }
@@ -102,7 +141,7 @@ export interface AppState {
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
   caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
-  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, drawer: false, toast: null, saveState: 'saved', canUndo: false, canRedo: false,
+  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, sprint: null, sprints: [], shortcuts: [], tryResults: {}, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

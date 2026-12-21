@@ -8,9 +8,10 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import { FilePicker } from '@capawesome/capacitor-file-picker';
 import { SpeechRecognition } from '@capacitor-community/speech-recognition';
 import { TextToSpeech } from '@capacitor-community/text-to-speech';
+import { NativeBiometric } from '@capgo/capacitor-native-biometric';
 import { SecureStoragePlugin } from 'capacitor-secure-storage-plugin';
 import { picked } from './types';
-import type { PickedFile, Platform, VoiceInfo } from './types';
+import type { Folder, KeptFile, PickedFile, Platform, VoiceInfo } from './types';
 
 // The phone's voices, as the text-to-speech plugin lists them. It wants a voice by its place in this list.
 let ttsVoices: Promise<{ voiceURI: string; name: string; lang: string }[]> | null = null;
@@ -42,6 +43,49 @@ async function fromUrl(url: string | undefined): Promise<PickedFile | null> {
     return picked(/\.[a-z]{2,10}$/i.test(tail) ? tail : '', bytes);
   } catch { return null; }
 }
+
+// Automatic backups. First choice: Documents/Scriptwright on the phone's shared storage, which the
+// writer can see in My Files and which stays when the app is removed. From Android 13 an app may
+// write files of its own there without a permission. Where that is refused (Android 12 and older
+// without the storage permission, which this app does not ask for), the app's own files folder is
+// used instead: no permission is ever needed there, but it goes when the app is uninstalled.
+const HOME = 'Scriptwright';
+let home: Directory | null = null;
+const plainName = (name: string) => name.replace(/[\\/]/g, '');
+async function homeDir(): Promise<Directory> {
+  if (home) return home;
+  for (const directory of [Directory.Documents, Directory.External]) {
+    try {
+      await Filesystem.mkdir({ path: HOME, directory, recursive: true }).catch(() => { /* it is there already */ });
+      await Filesystem.writeFile({ path: `${HOME}/.probe`, data: '1', directory, encoding: Encoding.UTF8 });
+      await Filesystem.deleteFile({ path: `${HOME}/.probe`, directory }).catch(() => {});
+      home = directory;
+      return directory;
+    } catch { /* try the next place */ }
+  }
+  throw new Error('no-folder');
+}
+const backups: Folder = {
+  async where() {
+    return (await homeDir()) === Directory.Documents
+      ? 'the Documents folder of this phone, in a folder called Scriptwright (My Files, Internal storage, Documents, Scriptwright)'
+      : 'this app’s own files folder on the phone (Android, data, com.sirbigsad.scriptwright, files, Scriptwright). It is removed with the app, so copy a backup somewhere else now and then';
+  },
+  async list() {
+    const directory = await homeDir();
+    let files;
+    try { files = (await Filesystem.readdir({ path: HOME, directory })).files; } catch { return []; }
+    return files.filter((f) => f.type === 'file').map((f): KeptFile => ({ name: f.name, at: f.mtime || 0, size: f.size || 0 }));
+  },
+  async read(name) {
+    const r = await Filesystem.readFile({ path: `${HOME}/${plainName(name)}`, directory: await homeDir(), encoding: Encoding.UTF8 });
+    return typeof r.data === 'string' ? r.data : await r.data.text();
+  },
+  async write(name, text) {
+    await Filesystem.writeFile({ path: `${HOME}/${plainName(name)}`, data: text, directory: await homeDir(), encoding: Encoding.UTF8, recursive: true });
+  },
+  async remove(name) { await Filesystem.deleteFile({ path: `${HOME}/${plainName(name)}`, directory: await homeDir() }); },
+};
 
 export const capacitor: Platform = {
   async voices(): Promise<VoiceInfo[]> {
@@ -117,6 +161,15 @@ export const capacitor: Platform = {
     void StatusBar.setBackgroundColor({ color: background }).catch(() => {});
   },
   onBack(f) { void App.addListener('backButton', () => { if (!f()) void App.minimizeApp(); }); },
+  backups,
+  // The phone's own fingerprint (or face) check. It only answers yes or no; the app never sees the print.
+  fingerprint: {
+    async available() { try { return (await NativeBiometric.isAvailable({ useFallback: false })).isAvailable; } catch { return false; } },
+    async ask(reason) {
+      try { await NativeBiometric.verifyIdentity({ title: 'Scriptwright', reason, negativeButtonText: 'Use the PIN', maxAttempts: 3 }); return true; }
+      catch { return false; }
+    },
+  },
   // No plugin is needed: the Android shell hands any address outside the app to the phone's browser.
   openLink(url) { if (/^https?:\/\//i.test(url)) window.open(url, '_blank'); },
   // Encrypted with a key held in the Android Keystore; it never leaves the phone and is not in backups.

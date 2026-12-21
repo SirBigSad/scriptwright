@@ -9,7 +9,7 @@ import type { PdfReader } from '../formats/pdfin';
 import { writeHtml, writeRtf } from '../formats/rich';
 import { emptyTitlePage, newScript, now, uid } from '../model/ast';
 import type { Block, Bookmark, Script } from '../model/ast';
-import { platform } from '../platform';
+import { isZip, platform } from '../platform';
 import type { PickedFile } from '../platform';
 import { apply, closeSheet, editor, goToBlock, hooks, loadPdfFonts, safeName, saveNow, scriptFromFile, setSceneMeta, toast, updateScript } from './actions';
 import { app } from './state';
@@ -36,7 +36,7 @@ export async function pickDraft(): Promise<{ name: string; blocks: Block[] } | n
   try {
     const file = await platform().openFile();
     if (!file) return null;
-    const s = file.bytes ? await scriptFromPdf(file) : scriptFromFile(file);
+    const s = file.bytes ? (isZip(file.bytes) ? await hooks.docxFile(file) : await scriptFromPdf(file)) : scriptFromFile(file);
     return { name: file.name || s.title, blocks: s.blocks };
   } catch (e) { toast(e instanceof Error ? e.message : 'That file could not be read.'); return null; }
 }

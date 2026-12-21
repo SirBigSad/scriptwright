@@ -1707,6 +1707,394 @@ const run = async () => {
   await D.close();
   await ctx7.close();
 
+  // =====================================================================================
+  // Settings: the bin, the lock, the sprint, text shortcuts, text size and contrast, the notice
+  // about new builds, Try this build, Word files, names for every button, and saves that are on
+  // the device before the status says so.
+  // =====================================================================================
+  {
+  const ctx8 = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
+  const asked = [];
+  await ctx8.route('**/api.github.com/**', (r) => {
+    asked.push({ url: r.request().url(), headers: r.request().headers() });
+    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ tag_name: 'build-999999', name: 'Scriptwright build 999999', html_url: 'https://github.com/SirBigSad/scriptwright/releases/tag/build-999999' }) });
+  });
+  await ctx8.route('**/github.com/SirBigSad/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', body: '<title>release</title>the release page' }));
+  const kt = await ctx8.newPage();
+  kt.on('pageerror', (e) => errors.push(`kit: ${e}`));
+  kt.on('console', (c) => { if (c.type() === 'error') errors.push(`kit: ${c.text()}`); });
+  kt.on('dialog', (g) => g.accept());
+  const KT = on(kt);
+  const kToast = (re) => kt.waitForFunction((src) => new RegExp(src).test(document.querySelector('[data-testid=toast]')?.textContent ?? ''), re.source);
+  const kSaved = () => kt.waitForFunction(() => / saved$/.test(document.querySelector('[data-testid=status]')?.textContent ?? ''));
+  const settings = async (act) => {
+    if (await kt.$('[data-testid=sheet]')) await KT.close();
+    await KT.menu(); await kt.click(`${scope} [data-act=settings]`); await kt.waitForSelector('[data-act=set-bin]'); await kt.waitForTimeout(320);
+    if (act) { await kt.click(`[data-act=${act}]`); await kt.waitForTimeout(250); }
+  };
+  const newScript = async (title) => {
+    await KT.menu(); await kt.click(`${scope} [data-act=new]`);
+    await kt.fill('[data-testid=new-title]', title);
+    await kt.click('[data-testid=sheet] button[type=submit]');
+    await kt.waitForFunction((t) => document.querySelector('[data-testid=title]')?.textContent === t, title);
+    await kt.click('[data-testid=script] > .b');
+  };
+  /** Types at the very end of line k (counted from 1). */
+  const typeAt = async (k, text) => {
+    await kt.click(`[data-testid=script] > .b:nth-child(${k})`);
+    await kt.evaluate((n) => { const el = document.querySelectorAll('[data-testid=script] > .b')[n - 1]; const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r); }, k);
+    await kt.keyboard.type(text);
+  };
+  /** Buttons and fields in view that a screen reader could not name. */
+  const nameless = (root = 'body') => kt.$$eval(`${root} button, ${root} [role=button], ${root} input, ${root} select, ${root} textarea`, (els) => els.filter((e) => {
+    const r = e.getBoundingClientRect();
+    if (!r.width || !r.height || getComputedStyle(e).visibility === 'hidden' || e.closest('[inert]')) return false;
+    const label = e.getAttribute('aria-label') || e.getAttribute('title') || (e.getAttribute('aria-labelledby') && document.getElementById(e.getAttribute('aria-labelledby'))?.textContent) || '';
+    const own = e.matches('button, [role=button]') ? (e.textContent || '').trim() : '';
+    const wrapped = e.matches('input, select, textarea') ? (e.closest('label')?.textContent || (e.id && document.querySelector(`label[for="${e.id}"]`)?.textContent) || e.getAttribute('placeholder') || '').trim() : '';
+    return !(label.trim() || own || wrapped);
+  }).map((e) => `${e.tagName.toLowerCase()}${e.dataset.act ? `[data-act=${e.dataset.act}]` : ''}${e.dataset.testid ? `[data-testid=${e.dataset.testid}]` : ''}.${String(e.className).replace(/\s+/g, '.')} in ${e.parentElement?.className || e.parentElement?.tagName}`));
+
+  await kt.goto(`http://localhost:${PORT}/`);
+  await kt.waitForSelector('[data-testid=script] > .b');
+  await kt.evaluate(() => document.fonts.ready);
+  console.log('Settings, the bin, the lock and the rest');
+
+  // ----- nothing asks the internet unless it was switched on -----
+  await kt.waitForTimeout(400);
+  eq(asked.length, 0, 'with the notice about new builds off (as it starts), nothing is asked of GitHub');
+
+  // ----- Settings, and what a browser cannot do -----
+  await settings();
+  ok(!!(await kt.$('[data-testid=auto-none]')) && !(await kt.$('[data-act=set-autobackups]')), 'in a browser the automatic backup switch is not shown, and the sheet says why');
+  ok(await kt.evaluate(() => document.querySelector('[data-testid=sheet]').contains(document.activeElement)), 'opening a sheet moves the keyboard’s place into it');
+  eq(await kt.getAttribute('[data-testid=sheet]', 'role'), 'dialog', 'a sheet is a dialog');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button in Settings has a name');
+  await kt.screenshot({ path: `${DIR}/80-settings.png` });
+  await kt.keyboard.press('Escape');
+  await kt.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+  ok(true, 'Escape closes a sheet');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+
+  // ----- the bin -----
+  await newScript('Bin Me');
+  await kt.keyboard.type('INT. SHED - DAY');
+  await kt.keyboard.press('Enter');
+  await kt.keyboard.type('A spade leans on the wall.');
+  await kSaved();
+  await KT.menu();
+  await kt.click(`${scope} [aria-label="Delete Bin Me"]`);
+  await kToast(/Moved to the bin/);
+  ok(!(await KT.scripts()).includes('Bin Me'), 'a deleted script leaves the list');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  await settings();
+  ok((await kt.textContent('[data-testid=bin-count]')).startsWith('1 deleted script'), 'Settings says one script waits in the bin, also after the app was closed');
+  await kt.click('[data-act=set-bin]');
+  await kt.waitForSelector('[data-testid=bin-list]');
+  ok(/Bin Me/.test(await kt.textContent('[data-testid=bin-list]')) && /30 days left/.test(await kt.textContent('[data-testid=bin-list]')), 'the bin lists it with its days left');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button in the bin has a name');
+  await kt.screenshot({ path: `${DIR}/81-bin.png` });
+  await kt.click('[data-act=bin-back]');
+  await kt.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Bin Me');
+  eq(await KT.lines(), ['scene|INT. SHED - DAY', 'action|A spade leans on the wall.'], 'Put back brings the script back whole, and opens it');
+  await KT.menu();
+  await kt.click(`${scope} [aria-label="Delete Bin Me"]`);
+  await kToast(/Moved to the bin/);
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await settings('set-bin');
+  await kt.click('[data-act=bin-purge]');
+  await kt.waitForSelector('[data-testid=bin-empty]');
+  ok(true, 'Delete for good empties it from the bin');
+  await KT.close();
+
+  // ----- text shortcuts -----
+  await newScript('Kit Draft');
+  await kt.keyboard.type('INT. KITCHEN - DAY');
+  await kt.keyboard.press('Enter');
+  await settings('set-shortcuts');
+  await kt.fill('[data-testid=short-from]', 'mk');
+  await kt.fill('[data-testid=short-to]', 'MAYA KOWALSKI');
+  await kt.click('[data-act=short-add]');
+  await kt.waitForSelector('[data-testid=short-list]');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Text shortcuts has a name');
+  await kt.screenshot({ path: `${DIR}/82-shortcuts.png` });
+  await KT.close();
+  await typeAt(2, 'Enter mk ');
+  eq((await KT.lines())[1], 'action|Enter MAYA KOWALSKI ', 'the letters and a space become the phrase');
+  await kt.keyboard.press('Control+z');
+  eq((await KT.lines())[1], 'action|Enter mk ', 'one undo gives the letters back');
+  await kt.keyboard.type('and amk, then mk.');
+  eq((await KT.lines())[1], 'action|Enter mk and amk, then MAYA KOWALSKI.', 'never inside a longer word; a full stop works like a space');
+  await settings('set-shortcuts');
+  await kt.click('[data-testid=sheet] [role=switch]');
+  await KT.close();
+  await typeAt(2, ' mk ');
+  ok((await KT.lines())[1].endsWith('MAYA KOWALSKI. mk '), 'switched off, the letters stay letters');
+  await settings('set-shortcuts');
+  await kt.click('[data-testid=sheet] [role=switch]');
+  await KT.close();
+
+  // ----- the writing sprint -----
+  await kSaved();
+  await KT.menu(); await kt.click(`${scope} [data-act=sprint]`); await kt.waitForSelector('[data-act=sprint-start]');
+  ok(!!(await kt.$('[data-testid=sprint-none]')), 'no sprints yet');
+  await kt.click('[data-testid=sheet] [data-min="5"]');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in the sprint sheet has a name');
+  await kt.click('[data-act=sprint-start]');
+  await kt.waitForSelector('[data-act=sprint-chip]');
+  ok(/^[45]:\d\d$/.test(await kt.textContent('[data-act=sprint-chip]')), 'a small clock counts down in the top bar');
+  ok(/Writing sprint: \d:\d\d left/.test(await kt.getAttribute('[data-act=sprint-chip]', 'aria-label')), 'and it has a name that says what it is');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await typeAt(2, 'four more words here');
+  await kt.waitForFunction(() => /saving/.test(document.querySelector('[data-testid=status]')?.textContent ?? '')).catch(() => {});
+  await kSaved();
+  await kt.screenshot({ path: `${DIR}/83-sprint-running.png` });
+  await kt.click('[data-act=sprint-chip]');
+  await kt.waitForSelector('[data-testid=sprint-words]');
+  eq((await kt.textContent('[data-testid=sprint-words] b')), '4', 'the sprint counts the words written since it started');
+  await kt.click('[data-act=sprint-stop]');
+  await kToast(/Sprint stopped: 4 words/);
+  await kt.waitForSelector('[data-testid=sprint-list]');
+  ok(/4 words/.test((await kt.textContent('[data-testid=sprint-list]')).replace(/\s+/g, ' ')) && !(await kt.$('[data-act=sprint-chip]')), 'stopped, it says the words, lists the sprint and the clock goes');
+  await kt.screenshot({ path: `${DIR}/84-sprint-done.png` });
+  await KT.close();
+
+  // ----- Word files out and in -----
+  const before8 = await KT.lines();
+  await KT.menu(); await kt.click(`${scope} .row:has-text("Export")`); await kt.waitForSelector('[data-act=export-docx]');
+  const [wd] = await Promise.all([kt.waitForEvent('download'), kt.click('[data-act=export-docx]')]);
+  const wordFile = join(tmpdir(), `sw-kit-${Date.now()}.docx`);
+  await wd.saveAs(wordFile);
+  const wordBytes = readFileSync(wordFile);
+  ok(wd.suggestedFilename() === 'Kit Draft.docx' && wordBytes.subarray(0, 2).toString() === 'PK' && wordBytes.length > 1500, `Export saves a Word file (${wordBytes.length} bytes)`);
+  if (await kt.$('[data-testid=sheet]')) await KT.close();
+  await KT.menu();
+  const [wch] = await Promise.all([kt.waitForEvent('filechooser'), kt.click(`${scope} [data-act=import]`)]);
+  await wch.setFiles(wordFile);
+  await kt.waitForFunction(() => document.querySelectorAll('[data-testid=script-list] b').length >= 3);
+  await kt.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Kit Draft');
+  await kt.waitForTimeout(200);
+  eq((await KT.lines()).map((l) => l.trimEnd()), before8.map((l) => l.trimEnd()), 'the Word file opens again as the same lines');
+  eq((await KT.scripts()).filter((t) => t === 'Kit Draft').length, 2, 'as a script of its own');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+
+  // ----- text size and high contrast -----
+  const sizeOf = (sel) => kt.$eval(sel, (e) => parseFloat(getComputedStyle(e).fontSize));
+  const normal = await sizeOf('[data-testid=script]');
+  await KT.menu(); await kt.click(`${scope} .row:has-text("Look")`); await kt.waitForSelector('[data-testid=text-size]');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Look has a name');
+  await kt.click('[data-testid=text-size] [data-size="150"]');
+  await kt.waitForTimeout(100);
+  await kt.screenshot({ path: `${DIR}/85-look-large.png` });
+  ok(Math.abs((await sizeOf('[data-testid=script]')) - normal * 1.5) < 0.1 && Math.abs((await sizeOf('[data-testid=sheet] h2')) - 17 * 1.5) < 0.1, 'Text size makes the page you write in and the app’s own words larger');
+  ok(await kt.$$eval('[data-testid=sheet] button', (els) => els.every((e) => e.scrollWidth <= e.clientWidth + 1)), 'at the largest size no button’s words are cut off in Look');
+  await kt.click('[data-theme=contrast]');
+  eq(await kt.evaluate(() => [document.documentElement.classList.contains('theme-contrast'), getComputedStyle(document.body).backgroundColor, getComputedStyle(document.body).color, getComputedStyle(document.querySelector('[data-testid=sheet] .hint')).color]), [true, 'rgb(255, 255, 255)', 'rgb(0, 0, 0)', 'rgb(26, 26, 26)'], 'High contrast is black on white, with no faded text');
+  await KT.close();
+  await kSaved();
+  await kt.screenshot({ path: `${DIR}/86-contrast-large.png` });
+  await kt.click('[data-act=pages]');
+  await kt.waitForSelector('.sheet-page');
+  eq(await sizeOf('.sheet-page'), 16, 'the page view stays as it prints');
+  await kt.screenshot({ path: `${DIR}/87-contrast-pages.png` });
+  await kt.click('[data-act=write]');
+  await kSaved();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  ok(Math.abs((await sizeOf('[data-testid=script]')) - normal * 1.5) < 0.1 && await kt.evaluate(() => document.documentElement.classList.contains('theme-contrast')), 'both are kept when the app is opened again');
+  await KT.menu();
+  await kt.waitForTimeout(320);
+  await kt.screenshot({ path: `${DIR}/88-contrast-menu.png` });
+  await kt.click(`${scope} .row:has-text("Look")`); await kt.waitForSelector('[data-testid=text-size]');
+  await kt.click('[data-testid=text-size] [data-size="100"]');
+  await kt.click('[data-theme=linen]');
+  await KT.close();
+  eq(await sizeOf('[data-testid=script]'), normal, 'Normal puts the size back');
+
+  // ----- every button on the main screens has a name -----
+  eq(await nameless(), [], 'every button in the writing view has a name');
+  await KT.menu();
+  eq(await nameless(), [], 'every button in the menu has a name');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await kt.click('[data-act=pages]'); await kt.waitForSelector('.sheet-page');
+  eq(await nameless(), [], 'every button in the page view has a name');
+  await kt.click('[data-act=board]'); await kt.waitForSelector('[data-testid=board]');
+  eq(await nameless(), [], 'every button on the cards has a name');
+  await kt.click('[data-act=write]');
+  for (const [row, what] of [['.row:has-text("Export")', 'Export'], ['.row:has-text("Help")', 'Help'], ['[data-act=sync]', 'Sync and backup'], ['[data-act=find]', 'Find and replace'], ['[data-act=goals]', 'Writing goals']]) {
+    await KT.menu(); await kt.click(`${scope} ${row}`); await kt.waitForSelector('[data-testid=sheet]');
+    eq(await nameless('[data-testid=sheet]'), [], `every button and field in ${what} has a name`);
+    await kt.keyboard.press('Escape');
+    await kt.waitForSelector('[data-testid=sheet]', { state: 'detached' });
+    if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  }
+
+  // ----- saved means saved: a setting changed just before the app closes is there afterwards -----
+  let kept = 0;
+  for (let i = 0; i < 6; i++) {
+    const want = i % 2 ? 'write' : 'pages';
+    await kt.click(`[data-act=${want}]`);
+    await kSaved();
+    await kt.reload();
+    await kt.waitForSelector('[data-testid=status]');
+    await kt.waitForSelector(want === 'pages' ? '.sheet-page' : '[data-testid=script] > .b');
+    if ((await kt.getAttribute(`[data-act=${want}]`, 'aria-pressed')) === 'true') kept++;
+  }
+  eq(kept, 6, 'six times over, the view chosen just before closing is the view after opening');
+  await kt.click('[data-act=write]');
+
+  // ----- the notice about new builds -----
+  await settings();
+  eq(asked.length, 0, 'still nothing was asked of GitHub');
+  await kt.click('[data-testid=sheet] [role=switch]:has-text("Tell me about new builds")');
+  await kToast(/Build 999999 is out/);
+  eq(asked.map((a) => a.url), ['https://api.github.com/repos/SirBigSad/scriptwright/releases/latest'], 'switched on, it asks the one public address, once');
+  ok(!asked[0].headers.authorization && !asked[0].headers.cookie, 'and sends no token and no cookie with it');
+  await kt.waitForSelector('[data-act=update-open]');
+  await kt.screenshot({ path: `${DIR}/89-update.png` });
+  await KT.close();
+  await KT.menu();
+  await kt.waitForSelector(`${scope} [data-act=update-row]`);
+  const [pop] = await Promise.all([ctx8.waitForEvent('page'), kt.click(`${scope} [data-act=update-row]`)]);
+  await pop.waitForLoadState().catch(() => {});
+  eq(pop.url(), 'https://github.com/SirBigSad/scriptwright/releases/tag/build-999999', 'the row in the menu opens the release’s page');
+  await pop.close();
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+  await kSaved();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  await kt.waitForTimeout(500);
+  eq(asked.length, 1, 'opened again the same day, it does not ask again');
+  await settings();
+  await kt.click('[data-testid=sheet] [role=switch]:has-text("Tell me about new builds")');
+  ok(!(await kt.$('[data-act=update-open]')), 'switched off, the notice goes');
+  await KT.close();
+  await KT.menu();
+  ok(!(await kt.$(`${scope} [data-act=update-row]`)), 'and so does the row in the menu');
+  if (!wide) await kt.evaluate(() => document.querySelector('.scrim')?.click());
+
+  // ----- Try this build -----
+  await settings('set-tryout');
+  await kt.waitForSelector('.try-step');
+  const steps8 = await kt.$$eval('.try-step', (els) => els.map((e) => e.dataset.step));
+  ok(steps8.includes('bin') && steps8.includes('s-write') && !steps8.includes('s-pen') && !steps8.includes('autobackup'), 'the checklist has this build’s steps and the standing ones, without those a browser cannot do');
+  await kt.click(`.try-step[data-step="${steps8[0]}"] [data-v=works]`);
+  await kt.click(`.try-step[data-step="${steps8[1]}"] [data-v=wrong]`);
+  await kt.fill(`.try-step[data-step="${steps8[1]}"] [data-testid=try-note]`, 'the toast was cut off');
+  await kt.click(`.try-step[data-step="${steps8[2]}"] [data-v=skip]`);
+  ok(/^1 work · 1 wrong · 1 skipped · \d+ not tried$/.test((await kt.textContent('[data-testid=try-tally]')).trim()), 'Works, Wrong and Skip are counted');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Try this build has a name');
+  await kt.screenshot({ path: `${DIR}/90-tryout.png` });
+  const [td] = await Promise.all([kt.waitForEvent('download'), kt.click('[data-act=try-share]')]);
+  const tryFile = join(tmpdir(), `sw-kit-${Date.now()}-try.txt`);
+  await td.saveAs(tryFile);
+  const tryText = readFileSync(tryFile, 'utf8');
+  ok(tryText.includes(`[WORKS] ${steps8[0]}:`) && tryText.includes('Note: the toast was cut off') && tryText.includes('tester results · build'), 'Share results saves the steps, the marks and the note as text');
+  ok(!tryText.includes('MAYA KOWALSKI') && !tryText.includes('KITCHEN - DAY') && !tryText.includes('Kit Draft'), 'with nothing from the scripts in it');
+  await KT.close();
+  await kSaved();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  await settings('set-tryout');
+  eq(await kt.getAttribute(`.try-step[data-step="${steps8[0]}"] [data-v=works]`, 'aria-pressed'), 'true', 'the marks are kept on the device');
+  await KT.close();
+
+  // ----- the lock -----
+  await settings('set-lock');
+  ok(/does not encrypt/.test(await kt.textContent('[data-testid=lock-honest]')) && /forget the PIN/.test(await kt.textContent('[data-testid=lock-forgot]')), 'before a PIN is set, the sheet says what the lock does not do and what a forgotten PIN means');
+  ok(await kt.isDisabled('[data-act=pin-set]'), 'the lock cannot be turned on without a PIN');
+  await kt.fill('[data-testid=pin-new]', '4821');
+  await kt.fill('[data-testid=pin-again]', '4822');
+  ok(await kt.isDisabled('[data-act=pin-set]'), 'nor when the two PINs differ');
+  await kt.fill('[data-testid=pin-again]', '4821');
+  eq(await nameless('[data-testid=sheet]'), [], 'every button and field in Lock has a name');
+  await kt.screenshot({ path: `${DIR}/91-lock-setup.png` });
+  await kt.click('[data-act=pin-set]');
+  await kToast(/The lock is on/);
+  await kt.waitForSelector('[data-testid=lock-on]');
+  const stored = await kt.evaluate(() => localStorage.getItem('sw2.secret.lock-pin'));
+  ok(!!stored && !stored.includes('4821') && JSON.parse(stored).kdf === 'PBKDF2-SHA256' && JSON.parse(stored).hash.length === 64, 'only a salted, slow hash of the PIN is kept, in the secret store');
+  const inDb = await kt.evaluate(() => new Promise((res) => { const q = indexedDB.open('scriptwright_v1'); q.onsuccess = () => { const g = q.result.transaction('settings').objectStore('settings').getAll(); g.onsuccess = () => res(JSON.stringify(g.result)); }; }));
+  ok(!inDb.includes('PBKDF2') && !inDb.includes(JSON.parse(stored).hash), 'and nothing of it is in the settings');
+  await KT.close();
+  await kSaved();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  ok(await kt.evaluate(() => document.querySelector('.app').inert === true && document.activeElement === document.querySelector('[data-testid=lock-pin]')), 'opened again, the app is locked: nothing behind the lock screen can be reached');
+  eq(await nameless('[data-testid=lockscreen]'), [], 'every button and field on the lock screen has a name');
+  await kt.fill('[data-testid=lock-pin]', '1111');
+  await kt.click('[data-act=lock-open]');
+  await kt.waitForFunction(() => /not the PIN/.test(document.querySelector('[data-testid=lock-said]')?.textContent ?? ''));
+  ok(!!(await kt.$('[data-testid=lockscreen]')), 'a wrong PIN does not open it');
+  await kt.keyboard.press('Escape');
+  await kt.keyboard.press('Control+f');
+  ok(!!(await kt.$('[data-testid=lockscreen]')) && !(await kt.$('[data-testid=sheet]')), 'nor do Escape or a keyboard shortcut');
+  await kt.click('[data-act=lock-help]');
+  ok(/forget the PIN/.test(await kt.textContent('[data-testid=lock-help]')), 'the lock screen says what to do about a forgotten PIN');
+  await kt.screenshot({ path: `${DIR}/92-locked.png` });
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  ok(await kt.evaluate(() => document.querySelector('.app').inert === false) && (await KT.lines()).length > 0, 'the right PIN opens it, and the script is there');
+  // Away for less than five minutes: no lock. Away for longer: locked.
+  const away = (minutes) => kt.evaluate((min) => {
+    const real = Date.now;
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = () => real() + min * 60000;
+    Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Date.now = real;
+  }, minutes);
+  await away(4);
+  await kt.waitForTimeout(150);
+  ok(!(await kt.$('[data-testid=lockscreen]')), 'back after four minutes, it does not ask');
+  await away(6);
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  ok(true, 'back after six minutes, it asks for the PIN again');
+  for (let i = 0; i < 5; i++) { await kt.fill('[data-testid=lock-pin]', '0000'); await kt.keyboard.press('Enter'); await kt.waitForFunction(() => /not the PIN|Too many/.test(document.querySelector('[data-testid=lock-said]')?.textContent ?? '')); await kt.waitForTimeout(60); }
+  ok(/Too many wrong tries. Try again in \d+ seconds/.test(await kt.textContent('[data-testid=lock-said]')) && await kt.isDisabled('[data-testid=lockscreen] [data-act=lock-open]'), 'five wrong tries make it wait');
+  // The wait is on the clock: let it pass, then the right PIN opens.
+  await kt.evaluate(() => { const real = Date.now; Date.now = () => real() + 31000; window.__realNow = real; });
+  await kt.waitForFunction(() => !/Too many/.test(document.querySelector('[data-testid=lock-said]')?.textContent ?? ''));
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  await kt.evaluate(() => { Date.now = window.__realNow; });
+  ok(true, 'after the wait the right PIN opens it');
+  await settings('set-lock');
+  await kt.click('[data-act=lock-now]');
+  await kt.waitForSelector('[data-testid=lockscreen]');
+  await kt.fill('[data-testid=lock-pin]', '4821');
+  await kt.keyboard.press('Enter');
+  await kt.waitForSelector('[data-testid=lockscreen]', { state: 'detached' });
+  ok(true, 'Lock now locks at once');
+  await settings('set-lock');
+  await kt.fill('[data-testid=pin-old]', '9999');
+  await kt.click('[data-act=pin-off]');
+  await kToast(/not the PIN/);
+  ok(!!(await kt.$('[data-testid=lock-on]')), 'the lock cannot be taken off with a wrong PIN');
+  await kt.fill('[data-testid=pin-old]', '4821');
+  await kt.click('[data-act=pin-off]');
+  await kToast(/The lock is off/);
+  eq(await kt.evaluate(() => localStorage.getItem('sw2.secret.lock-pin')), null, 'taken off with the PIN, nothing of it stays stored');
+  await KT.close();
+  await kt.reload();
+  await kt.waitForSelector('[data-testid=script] > .b');
+  ok(!(await kt.$('[data-testid=lockscreen]')), 'and the app opens without asking');
+
+  // ----- the help says all this -----
+  await KT.menu(); await kt.click(`${scope} .row:has-text("Help")`); await kt.waitForSelector('.help');
+  const help8 = (await kt.textContent('.help')).replace(/\s+/g, ' ');
+  for (const w of ['Automatic backups', 'Bin', 'Lock', 'does not encrypt', 'Writing sprint', 'Text shortcuts', 'Text size and contrast', 'New builds', 'api.github.com/repos/SirBigSad/scriptwright/releases/latest', 'Try this build', 'Word files', 'Underlining is drawn as a line'])
+    ok(help8.includes(w), `Help explains: ${w}`);
+  ok(!help8.includes('It never makes a backup file by itself') && !/\bclick/i.test(help8), 'and no longer says the app never makes a backup by itself');
+  await KT.close();
+  await ctx8.close();
+  }
+
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();
 };

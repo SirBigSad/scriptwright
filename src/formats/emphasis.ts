@@ -53,6 +53,23 @@ export function fromRuns(runs: Run[]): string {
   }).join('');
 }
 
+/**
+ * Runs that sit side by side with the same look become one, so three slanted words in a row come
+ * out as one slanted stretch and not three. Used when reading files that cut a line into many
+ * small pieces (Word, PDF); never on a Final Draft file, which is written back as it came.
+ */
+export function joinRuns(runs: readonly Run[]): Run[] {
+  const out: Run[] = [];
+  const look = (r: Run) => `${r.bold ? 'b' : ''}${r.italic ? 'i' : ''}${r.underline ? 'u' : ''}`;
+  for (const r of runs) {
+    if (!r.text) continue;
+    const last = out[out.length - 1];
+    if (last && look(last) === look(r)) last.text += r.text;
+    else out.push({ ...r });
+  }
+  return out;
+}
+
 /** The text with the marks taken out. */
 export function plain(text: string): string {
   return toRuns(text).map((r) => r.text).join('');

@@ -3,14 +3,16 @@ import { Pill } from '../editor/Pill';
 import { Component, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { openSheet, redo, setDrawer, setView, undo } from './actions';
+import { LockScreen, useSprintLeft } from '../features/KitSheets';
 import { RefDrawer } from '../features/RefDrawer';
+import { clock } from '../features/sprint';
 import { Series } from '../features/Series';
 import { Board } from '../planning/Board';
 import { IconCards, IconDrawer, IconMenu, IconPages, IconPen, IconRedo, IconUndo } from './icons';
 import { PageView } from './PageView';
 import { Panel } from './Panel';
 import { Sheets } from './Sheets';
-import { useApp } from './state';
+import { app, useApp } from './state';
 import { pauseRead, resumeRead, stopRead, toggleRef } from './tools';
 
 function TopBar() {
@@ -20,9 +22,11 @@ function TopBar() {
   const blocks = useApp((s) => s.blocks);
   const view = useApp((s) => s.settings.view);
   const saveState = useApp((s) => s.saveState);
+  const writing = useApp((s) => s.writing);
   const canUndo = useApp((s) => s.canUndo);
   const canRedo = useApp((s) => s.canRedo);
   const refOpen = useApp((s) => s.refOpen);
+  const left = useSprintLeft();
   const pages = layout?.pages.length ?? 1;
   // The page the caret is on: the page of the nearest printed block at or before it.
   let page = 1;
@@ -36,8 +40,9 @@ function TopBar() {
       <button className="icon-btn only-narrow" aria-label="Menu" onClick={() => setDrawer(true)} data-act="menu"><IconMenu /></button>
       <div className="title">
         <b data-testid="title">{script?.title ?? ''}</b>
-        <span data-testid="status">Page {label} of {pages}{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' ? ' · saving…' : ' · saved'}</span>
+        <span data-testid="status">Page {label} of {pages}{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' || writing > 0 ? ' · saving…' : ' · saved'}</span>
       </div>
+      {left !== null && <button className="sprint-chip" aria-label={`Writing sprint: ${clock(left)} left. Opens the sprint.`} onClick={() => openSheet('sprint')} data-act="sprint-chip">{clock(left)}</button>}
       <button className="icon-btn only-wide" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}><IconUndo /></button>
       <button className="icon-btn only-wide" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!canRedo} onClick={redo}><IconRedo /></button>
       <button className={`icon-btn${view === 'write' ? ' on' : ''}`} aria-label="Write" title="Write" aria-pressed={view === 'write'} onClick={() => setView('write')} data-act="write"><IconPen /></button>
@@ -89,7 +94,7 @@ class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
 export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openSheet('find'); }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); if (!app.getState().locked) openSheet('find'); }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
@@ -105,9 +110,12 @@ function Shell() {
   const syncing = useApp((s) => s.syncing);
   const refOpen = useApp((s) => s.refOpen);
   const readState = useApp((s) => s.readState);
+  const locked = useApp((s) => s.locked);
   if (!ready) return null;
   return (
-    <div className="app">
+    <>
+    {/* While locked, everything behind the lock screen is out of reach of taps, keys and screen readers. */}
+    <div className="app" inert={locked}>
       <TopBar />
       <div className="body">
         <aside className="side"><Panel /></aside>
@@ -130,7 +138,10 @@ function Shell() {
       )}
       <Sheets />
       {syncing && <div className="busy" role="status" data-testid="syncing"><div><b>Syncing…</b><span>Reading the repo, merging, and sending what changed.</span></div></div>}
-      {toast && <div className="toast" role="status" data-testid="toast">{toast}</div>}
+      {toast && !locked && <div className="toast" role="status" data-testid="toast">{toast}</div>}
     </div>
+    {locked && <LockScreen />}
+    {toast && locked && <div className="toast" role="status" data-testid="toast">{toast}</div>}
+    </>
   );
 }

@@ -51,8 +51,10 @@
 
     <!-- Permissions -->
 
-    <!-- Internet is used only when the writer presses Sync, and only to reach api.github.com. -->
+    <!-- Internet is used only to reach api.github.com: when the writer presses Sync (or a sync was left waiting), and, only if they turn it on in Settings, to look once a day for a newer build. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The microphone is used only while Dictate is listening, after the writer taps "Start listening". -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The lock: the phone's own fingerprint check, only if the writer turns it on in Settings, Lock. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 </manifest>
