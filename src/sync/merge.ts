@@ -305,7 +305,7 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
   }
   const voices: Script['voices'] = {};
   for (const name of new Set([...Object.keys(mine.voices), ...Object.keys(theirs.voices)])) {
-    const a = mine.voices[name], b = theirs.voices[name], z = base?.voices[name];
+    const a = mine.voices[name], b = theirs.voices[name], z = base?.voices?.[name];
     const v = !a || !b
       ? (z && same(a ?? b, z) ? undefined : a ?? b)
       : pick3(z, a, b, !!z, mineNewer, (loser, side) => { lost[`voice of ${name || 'the narrator'}`] = loser; loserSide = side; });
@@ -315,7 +315,7 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
   // Character cards, one by one.
   const cast: Script['cast'] = {};
   for (const name of new Set([...Object.keys(mine.cast), ...Object.keys(theirs.cast)])) {
-    const a = mine.cast[name], b = theirs.cast[name], z = base?.cast[name];
+    const a = mine.cast[name], b = theirs.cast[name], z = base?.cast?.[name];
     const v = !a || !b
       ? (z && same(a ?? b, z) ? undefined : a ?? b)
       : pick3(z, a, b, !!z, newerRow(a, b), (loser, side) => keep({ kind: 'details', thingId: `cast-${name}`, device: who(side), label: `Character card: ${name} — ${who(side)} ${hhmm(ctx.at)}`, text: short([loser.role, loser.goal, loser.notes].filter(Boolean).join(' · ')), value: { cast: { [name]: loser } } }));

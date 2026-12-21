@@ -57,6 +57,7 @@ export interface PdfResult { bytes: Uint8Array; pages: number; scriptPages: numb
 /** Breaks text into lines of at most `width` letters, at spaces where it can. */
 export function wrapText(text: string, width: number): string[] {
   const out: string[] = [];
+  width = Math.max(1, Math.floor(width));
   for (const para of text.split('\n')) {
     let line = '';
     for (const word of para.split(/\s+/).filter(Boolean)) {
@@ -200,7 +201,10 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
   /** A printed line of a block, with its bold, italic and underline. Every letter keeps its own column. */
   const styled = (pg: PDFPage, text: string, x: number, y: number, base: PDFFont, blockId: string | null, cue = false) => {
     const b = blockId ? byId.get(blockId) : undefined;
-    if (!b || !/[*_]/.test(b.text)) { draw(pg, text, x, y, base); return; }
+    // The letters are settled first, so every one of them has its column before the styles are read.
+    text = safe(base, text);
+    // OMITTED is printed in place of the heading: it has none of the heading's emphasis.
+    if (!b || !/[*_]/.test(b.text) || (b.type === 'scene' && b.omitted)) { draw(pg, text, x, y, base); return; }
     let e = emph.get(b.id);
     if (!e) { e = new Emphasis(b.text); emph.set(b.id, e); }
     // A name is printed again at the top of the next page: read it from its start each time.
@@ -219,10 +223,25 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
   const pinOf = new Map((opts.ink && sketches ? script.pins : []).map((p) => [p.blockId, sketches!.get(p.sketchId)]));
   const inked = new Set<string>();
 
+  /** A page that is not printed is still read, so a paragraph that runs on to a printed page keeps its place. */
+  const pass = (text: string, blockId: string | null | undefined, cue = false) => {
+    const b = blockId ? byId.get(blockId) : undefined;
+    if (!b || !/[*_]/.test(b.text)) return;
+    let e = emph.get(b.id);
+    if (!e) { e = new Emphasis(b.text); emph.set(b.id, e); }
+    if (cue) e.restart();
+    e.line(safe(regular, text));
+  };
   let scriptPages = 0;
   lay.pages.forEach((p, index) => {
     const revised = p.rows.some((r) => rowRevs(r).length > 0);
-    if (opts.revisedOnly && !revised) return;
+    if (opts.revisedOnly && !revised) {
+      for (const r of p.rows) {
+        if (r.kind === 'dual') { if (r.l) pass(r.l.text, r.l.blockId, r.l.kind === 'character'); if (r.r) pass(r.r.text, r.r.blockId, r.r.kind === 'character'); }
+        else if (r.kind !== 'blank') pass(r.text, r.blockId, r.kind === 'character');
+      }
+      return;
+    }
     scriptPages++;
     const pg = doc.addPage([W, H]);
     const top = H - 0.5 * IN - 9;

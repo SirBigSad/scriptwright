@@ -11,7 +11,8 @@ import { scenes } from '../model/rules';
 import { tidyScript } from '../model/tidy';
 import { paginate } from '../pagination/paginate';
 import type { Sketch } from '../spen/ink';
-import { MAX_SNAPSHOTS, closeDb, deleteScript, listSnapshots, putSnapshot, saveScript } from '../store/db';
+import { MAX_SNAPSHOTS, closeDb, deleteScript, getSyncState, listSnapshots, putSnapshot, putSyncState, saveScript } from '../store/db';
+import { mergeLibrary } from '../sync/merge';
 import { MAX_PROBLEMS, diaryText, note, tidyStack } from './diary';
 import type { Problem } from './diary';
 import { findAll, renameCharacter, replace } from './find';
@@ -24,7 +25,7 @@ function content(bytes: Uint8Array): string {
   const s = Buffer.from(bytes).toString('latin1');
   let out = '';
   for (const m of s.matchAll(/\/Filter \/FlateDecode[\s\S]*?stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
-    try { out += inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1') + '\n'; } catch { /* a font file */ }
+    try { const t = inflateSync(Buffer.from(m[1], 'latin1')).toString('latin1'); if (/\bBT\n|\nre\n|\nf\n|\nS\n/.test(t)) out += t + '\n'; } catch { /* a font file */ }
   }
   return out;
 }
@@ -271,4 +272,66 @@ describe('the crash diary', () => {
     expect(text).toContain('Before it: t25 > t26');
     expect(diaryText([], { build: '1', device: 'd', agent: 'a' })).toContain('No problems recorded.');
   });
+});
+
+/** The fonts a page is drawn with. */
+const faces = (c: string) => [...new Set([...c.matchAll(/\/([A-Za-z-]+)-\d+ \d+ Tf/g)].map((m) => m[1]))].sort();
+
+describe('faults a review found', () => {
+  beforeEach(async () => { await closeDb(); globalThis.indexedDB = new IDBFactory(); });
+  it('a sync base stored by an older build (no plotlines or cards) does not stop the sync', async () => {
+    const mine = newScript('S', [B('scene', 'INT. A - DAY')]);
+    const old = { ...mine } as unknown as Record<string, unknown>;
+    delete old.cast; delete old.plots;
+    await putSyncState({ repo: 'a/b', head: 'h', shas: {}, at: 't', base: { scripts: [old as never], shows: [], scratch: [], sketches: [], deleted: {} } });
+    const base = (await getSyncState())!.base;
+    expect(base.scripts[0].cast).toEqual({});
+    const withCard = { ...mine, rev: 2, cast: { MAYA: { role: 'Lead', age: '', job: '', goal: '', conflict: '', voice: '', notes: '', rev: 1, updatedAt: 't' } } };
+    const lib = (scripts: unknown[]) => ({ scripts: scripts as never[], shows: [], scratch: [], sketches: [], deleted: {} });
+    const ctx = { at: '2026-12-21T00:00:00Z', mine: 'Phone', theirs: 'PC' };
+    expect(mergeLibrary(base, lib([withCard]), lib([mine]), ctx).library.scripts[0].cast.MAYA.role).toBe('Lead');
+    expect(mergeLibrary(base, lib([mine]), lib([withCard]), ctx).library.scripts[0].cast.MAYA.role).toBe('Lead');
+    // Even a base that slipped through untidied is read, not thrown on.
+    expect(() => mergeLibrary(lib([old]) as never, lib([withCard]), lib([mine]), ctx)).not.toThrow();
+  });
+  it('renaming WILL leaves the word "will" alone', () => {
+    const blocks = [B('scene', 'INT. A - DAY'), B('character', 'WILL'), B('dialogue', 'I will go. Where there is a will, Will finds a way. WILL!')];
+    const r = renameCharacter(blocks, 'WILL', 'BOB');
+    expect(r.blocks[1].text).toBe('BOB');
+    expect(r.blocks[2].text).toBe('I will go. Where there is a will, Bob finds a way. BOB!');
+  });
+  it('new scene numbers stay in one scheme and are never given out twice', () => {
+    const num = (list: (string | null)[]) => scenes(list.map((n) => B('scene', 'X', n ? { sceneNumber: n } : {}))).map((s) => s.n);
+    expect(num(['12', '12A', null, null, '12B', '13'])).toEqual(['12', '12A', '12AA', '12AB', '12B', '13']);
+    const odd = num(['12', null, null, '12A', null, '13']);
+    expect(new Set(odd).size).toBe(odd.length);
+    expect(odd.slice(3)).toEqual(['12A', '12AA', '13']);
+    expect(num([null, 'A1', null, '2'])).toEqual(['B1', 'A1', 'A1A', '2']);
+  });
+  it('the PDF keeps every letter in its column in dual dialogue with "…" and emphasis', async () => {
+    const g = 'g1';
+    const blocks = [B('scene', 'INT. A - DAY'), B('character', 'JO', { dualGroup: g, dualSide: 'L' }), B('dialogue', 'Wait\u2026 *no*', { dualGroup: g, dualSide: 'L' }),
+      B('character', 'MAYA', { dualGroup: g, dualSide: 'R' }), B('dialogue', 'Yes.', { dualGroup: g, dualSide: 'R' })];
+    const c = content((await makePdf(newScript('D', blocks), fonts, { titlePage: false })).bytes);
+    const xs = [...c.matchAll(/1 0 0 1 ([\d.]+) [\d.]+ Tm/g)].map((m) => +m[1]);
+    const start = Math.min(...xs.filter((x) => x > 90 && x < 130));
+    // "Wait... " is eight letters wide, so the slanted "no" starts eight columns on.
+    expect(xs.some((x) => Math.abs(x - (start + 8 * 7.2)) < 0.01)).toBe(true);
+    expect(xs.some((x) => Math.abs(x - (start + 6 * 7.2)) < 0.01)).toBe(false);
+  });
+  it('revised pages only: a paragraph that began on a page left out keeps its emphasis', async () => {
+    const long = 'Plain words go on and on here. '.repeat(120) + '*and the slanted ending comes at last, well on to the second page of the script*';
+    const blocks = [B('action', long), B('action', 'A changed line.', { revisionSetId: 'blue' })];
+    const s = newScript('R', blocks);
+    expect(paginate(blocks).pages.length).toBe(2);
+    const only = await makePdf(s, fonts, { titlePage: false, revisedOnly: true });
+    expect(only.scriptPages).toBe(1);
+    expect(faces(content(only.bytes))).toEqual(['CourierPrime-Italic', 'CourierPrime-Regular']);
+  });
+  it('an omitted scene prints OMITTED in one weight even when its heading had emphasis', async () => {
+    const blocks = [B('scene', 'INT. *KITCHEN* - DAY', { omitted: true }), B('action', 'Gone.'), B('scene', 'INT. B - DAY'), B('action', 'Here.')];
+    const c = content((await makePdf(newScript('O', blocks), fonts, { titlePage: false, sceneNumbers: false })).bytes);
+    expect(faces(c)).toEqual(['CourierPrime-Bold', 'CourierPrime-Regular']);
+  });
+  it('wrapping never hangs on a width of nothing', () => { expect(wrapText('abc', 0)).toEqual(['a', 'b', 'c']); });
 });

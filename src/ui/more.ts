@@ -66,6 +66,8 @@ export function renameCharacter(from: string, to: string): number {
   const s = app.getState().script;
   const a = from.trim().toUpperCase(), b = to.trim().toUpperCase();
   if (!s || !a || !b || a === b) return 0;
+  // Two cards cannot become one: say so instead of dropping one of them.
+  if (s.cast[a] && s.cast[b]) { toast(`${b} already has a card. Delete one of the two cards first, or pick another name.`); return 0; }
   const r = find.renameCharacter(editor.getBlocks(), a, b);
   const move = <T,>(map: Record<string, T>): Record<string, T> => {
     if (!(a in map)) return map;
@@ -77,8 +79,9 @@ export function renameCharacter(from: string, to: string): number {
   const cast = move(s.cast), voices = move(s.voices);
   if (cast !== s.cast || voices !== s.voices) updateScript({ cast, voices });
   if (r.count) apply(r.blocks);
-  toast(r.count ? `${a} is now ${b} in ${r.count} ${r.count === 1 ? 'place' : 'places'}. Undo puts the lines back.` : `${a} is not in the script.`);
-  return r.count;
+  const moved = cast !== s.cast;
+  toast(r.count ? `${a} is now ${b} in ${r.count} ${r.count === 1 ? 'place' : 'places'}. Undo puts the lines back.` : moved ? `${a}’s card is now ${b}’s. The name is not in the script.` : `${a} is not in the script.`);
+  return r.count || (moved ? 1 : 0);
 }
 
 // ---------- reports and the plan on paper ----------
@@ -179,19 +182,20 @@ export function toggleScenePlot(sceneId: string, plotId: string): void {
 const DIARY = 'diary';
 let problems: Problem[] = [];
 const taps: string[] = [];
-let listening = false;
+let listening = false, loaded = false;
 
 function record(what: string, stack?: string): void {
   problems = note(problems, { what, stack, at: now(), build: __BUILD__, taps });
   app.setState({ diaryCount: problems.length });
-  void putSetting(DIARY, problems).catch(() => {});
+  // Not written until the stored diary has been read, or a problem while starting would wipe it.
+  if (loaded) void putSetting(DIARY, problems).catch(() => {});
 }
 /** Starts keeping the diary. Called before anything else, so a problem while starting is kept too. */
 export function startDiary(): void {
   if (listening) return;
   listening = true;
-  window.addEventListener('error', (e) => record(e.message || String(e.error), e.error instanceof Error ? e.error.stack : `${e.filename}:${e.lineno}`));
-  window.addEventListener('unhandledrejection', (e) => { const r: unknown = e.reason; record(r instanceof Error ? r.message : String(r), r instanceof Error ? r.stack : undefined); });
+  window.addEventListener('error', (e) => { try { record(e.message || String(e.error), e.error instanceof Error ? e.error.stack : `${e.filename}:${e.lineno}`); } catch { /* the diary must never be the problem */ } });
+  window.addEventListener('unhandledrejection', (e) => { const r: unknown = e.reason; try { record(r instanceof Error ? r.message : String(r), r instanceof Error ? r.stack : undefined); } catch { /* the same */ } });
   // Problems the app caught and carried on from are written to the console: keep those too.
   const was = console.error.bind(console);
   console.error = (...args: unknown[]) => {
@@ -229,11 +233,14 @@ hooks.bootMore = async (firstRun) => {
   // Problems from before the diary was read (while starting) stay on top.
   for (const p of [...problems].reverse()) kept.unshift(p);
   problems = kept.filter((p, k) => kept.findIndex((x) => x.key === p.key) === k).slice(0, 30);
+  loaded = true;
+  if (problems.length) void putSetting(DIARY, problems).catch(() => {});
   app.setState({ days: await getSetting<Days>(DAYS, {}), diaryCount: problems.length });
   if (!st.settings.since) setSettings({ since: now() });
   // A new writer has nothing "new" to be told; someone updating sees the card once.
   if (firstRun) setSettings({ newsSeen: NEWS.id });
-  else if (st.settings.newsSeen !== NEWS.id) { setSettings({ newsSeen: NEWS.id }); openSheet('news'); }
+  // Not over a sheet that is already open (a backup waiting for its password): it waits for the next start.
+  else if (st.settings.newsSeen !== NEWS.id && !app.getState().sheet) { setSettings({ newsSeen: NEWS.id }); openSheet('news'); }
   const days = backupDue(app.getState().settings, Date.now());
   if (days !== null) {
     setSettings({ backupAsked: now() });

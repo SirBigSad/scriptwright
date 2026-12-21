@@ -47,7 +47,7 @@ export function replace(blocks: readonly Block[], query: string, to: string, o: 
 const cap = (s: string) => s.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_m, a: string, c: string) => a + c.toUpperCase());
 /**
  * Renames a character: every cue (keeping (V.O.) and the like), and every mention of the name as
- * a whole word, in the capitals it was written with (MAYA → ANA, Maya → Ana).
+ * a whole word, written as a name (MAYA → ANA, Maya → Ana; "maya" in small letters is left alone).
  */
 export function renameCharacter(blocks: readonly Block[], from: string, to: string): { blocks: Block[]; count: number } {
   const a = from.trim().toUpperCase(), b = to.trim().toUpperCase();
@@ -63,7 +63,12 @@ export function renameCharacter(blocks: readonly Block[], from: string, to: stri
       text = blk.text.slice(0, k) + b + blk.text.slice(k + a.length);
       count++;
     } else {
-      text = blk.text.replace(re, (found: string) => { count++; return found === found.toUpperCase() ? b : cap(b); });
+      // Only the name as a name: MAYA or Maya. "will" and "rose" in a sentence are words, not people.
+      text = blk.text.replace(re, (found: string) => {
+        if (found === a) { count++; return b; }
+        if (found === cap(a)) { count++; return cap(b); }
+        return found;
+      });
     }
     return text === blk.text ? blk : editBlock(blk, { text });
   });

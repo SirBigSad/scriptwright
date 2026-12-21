@@ -113,7 +113,7 @@ export interface SceneRow {
 export function scenes(blocks: readonly Block[]): SceneRow[] {
   const out: SceneRow[] = [];
   let cur: SceneRow | null = null;
-  let n = 0, base = '', extra = 0;
+  let n = 0, base = '', extra = 0, plain = false;
   const taken = new Set<string>();
   for (const b of blocks) if (b.type === 'scene' && b.sceneNumber) taken.add(b.sceneNumber);
   const locked = taken.size > 0;
@@ -124,13 +124,18 @@ export function scenes(blocks: readonly Block[]): SceneRow[] {
       n++;
       let no: string;
       if (!locked) no = String(n);
-      else if (b.sceneNumber) { no = b.sceneNumber; base = b.sceneNumber; extra = 0; }
+      else if (b.sceneNumber) { no = b.sceneNumber; base = b.sceneNumber; extra = 0; plain = false; }
       else {
-        extra++;
-        // After 12A comes 12B, as on a set; only where 12B is already a scene does it become 12AA.
+        // After 12A comes 12B, as on a set. Where 12B is already a scene, this one and the new scenes
+        // after it take 12AA, 12AB instead. A number is never given out twice.
         const m = base.match(/^(\d+)([A-Z]+)$/);
-        const next = m ? m[1] + letters(unletters(m[2]) + extra) : '';
-        no = !base ? letters(extra) + '1' : next && !taken.has(next) ? next : base + letters(extra);
+        no = '';
+        if (m && !plain) {
+          const next = m[1] + letters(unletters(m[2]) + extra + 1);
+          if (taken.has(next)) { plain = true; extra = 0; } else { extra++; no = next; }
+        }
+        while (!no || taken.has(no)) { extra++; no = base ? base + letters(extra) : letters(extra) + '1'; }
+        taken.add(no);
       }
       cur = { i, end: blocks.length, id: b.id, n: no, head: b.text.trim().toUpperCase(), syn: '', who: [] };
       out.push(cur);

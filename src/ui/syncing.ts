@@ -1,7 +1,7 @@
 // The actions of Phase 4: sync with a private GitHub repo, the backup file, bringing in what the
 // first Scriptwright left on this device, and the kept copies. Builds on actions.ts.
 import { now, uid } from '../model/ast';
-import type { Beat, Pin, SceneMeta, Script } from '../model/ast';
+import type { Beat, CharCard, Pin, Plot, SceneMeta, Script } from '../model/ast';
 import type { BibleEntry, ScratchNote } from '../features/shows';
 import { platform } from '../platform';
 import type { Sketch } from '../spen/ink';
@@ -232,11 +232,26 @@ export async function restoreKept(k: Kept): Promise<void> {
       await saveScript(bump(script, { pins: old ? script.pins.map((x) => (x.id === p.id ? next : x)) : [...script.pins, next] }));
     } else {
       const v = k.value as Record<string, unknown>;
+      if (v.plot) {
+        const p = v.plot as Plot, old = script.plots.find((x) => x.id === p.id);
+        if (old) await swap({ plot: old }, old.name);
+        const next = { ...p, rev: Math.max(p.rev, old?.rev ?? 0) + 1, updatedAt: at };
+        await saveScript(bump(script, { plots: old ? script.plots.map((x) => (x.id === p.id ? next : x)) : [...script.plots, next] }));
+      } else if (v.cast) {
+        const cards = v.cast as Record<string, CharCard>, was: Record<string, CharCard> = {}, cast = { ...script.cast };
+        for (const [name, card] of Object.entries(cards)) {
+          if (cast[name]) was[name] = cast[name];
+          cast[name] = { ...card, rev: Math.max(card.rev, cast[name]?.rev ?? 0) + 1, updatedAt: at };
+        }
+        if (Object.keys(was).length) await swap({ cast: was }, Object.keys(was).join(', '));
+        await saveScript(bump(script, { cast }));
+      } else {
       const change: Record<string, unknown> = {}, was: Record<string, unknown> = {};
       for (const f of ['title', 'titlePage', 'paper', 'lockedPages', 'beatTemplate', 'revisions'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
       if (!Object.keys(change).length) { toast('There is nothing in this one that can be put back.'); return; }
       await swap(was, Object.keys(was).join(', '));
       await saveScript(bump(script, change as Partial<Script>));
+      }
     }
   } else if (k.kind === 'entry' || k.kind === 'show') {
     const show = (await readLibrary()).shows.find((s) => s.id === k.showId && !s.deleted);
@@ -275,6 +290,7 @@ export async function restoreKept(k: Kept): Promise<void> {
 
 // ---------- starting up ----------
 const AUTO_GAP = 10 * 60 * 1000;
+let autoTried = 0;
 hooks.bootSync = async () => {
   const st = app.getState();
   app.setState({ hasToken: !!(await platform().secret(TOKEN).catch(() => null)), keptCount: (await listKept()).length });
@@ -287,6 +303,7 @@ hooks.bootSync = async () => {
   document.addEventListener('visibilitychange', () => {
     const s = app.getState();
     if (document.visibilityState !== 'visible' || !s.settings.autoSync || !can() || s.sheet || s.readState !== 'off') return;
-    if (Date.now() - (Date.parse(s.settings.lastSync ?? '') || 0) >= AUTO_GAP) void syncNow(true);
+    // Ten minutes since the last sync, and since the last try: a sync that keeps failing is not tried at every return.
+    if (Date.now() - Math.max(Date.parse(s.settings.lastSync ?? '') || 0, autoTried) >= AUTO_GAP) { autoTried = Date.now(); void syncNow(true); }
   });
 };

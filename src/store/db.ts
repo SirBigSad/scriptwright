@@ -169,7 +169,11 @@ export async function listKept(): Promise<Kept[]> {
 }
 export async function deleteKept(id: string): Promise<void> { await (await db()).delete('conflicts', id); }
 
-export async function getSyncState(): Promise<SyncState | null> { return (await (await db()).get('syncState', 'github'))?.state ?? null; }
+export async function getSyncState(): Promise<SyncState | null> {
+  const state = (await (await db()).get('syncState', 'github'))?.state ?? null;
+  // The library as it stood after the last sync may have been stored by an older build: give it today's fields.
+  return state ? { ...state, base: { ...state.base, scripts: state.base.scripts.map(tidyScript) } } : null;
+}
 export async function putSyncState(state: SyncState | null): Promise<void> {
   const d = await db();
   if (state) await d.put('syncState', { id: 'github', state }); else await d.delete('syncState', 'github');

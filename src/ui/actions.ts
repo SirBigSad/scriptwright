@@ -82,7 +82,7 @@ export function saveNow(): Promise<void> {
   const inWas = new Set(was), inIs = new Set(is);
   if (was.filter((x) => inIs.has(x)).join() !== is.filter((x) => inWas.has(x)).join()) next.orderAt = next.updatedAt;
   app.setState({ script: next, saveState: 'saved' });
-  hooks.wrote(st.script.blocks, next.blocks);
+  try { hooks.wrote(st.script.blocks, next.blocks); } catch (e) { console.error(e); }
   saving = saving.then(() => saveScript(next)).then(
     async () => { app.setState({ list: await listScripts() }); },
     (e) => { console.error(e); app.setState({ saveState: 'failed' }); toast('Could not save. Your writing is still here; it will try again.'); },
