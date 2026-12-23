@@ -55,6 +55,23 @@ export function moveUnit(blocks: Block[], id: string, beforeId: string | null): 
   return [...rest.slice(0, at), ...piece, ...rest.slice(at)];
 }
 
+/**
+ * Moves several scenes or act lines together, in the order they have in the script, to just before
+ * the unit `beforeId` (the end when null). Where that unit is one of them, they go before the next
+ * one that is not. Answers the same list when nothing would move.
+ */
+export function moveUnits(blocks: Block[], ids: readonly string[], beforeId: string | null): Block[] {
+  const us = units(blocks), set = new Set(ids.filter((id) => us.some((u) => u.id === id && u.kind !== 'pre')));
+  if (!set.size) return blocks;
+  let k = beforeId ? us.findIndex((u) => u.id === beforeId) : us.length;
+  if (k < 0) return blocks;
+  while (k < us.length && set.has(us[k].id)) k++;
+  const cut = (list: typeof us) => list.flatMap((u) => blocks.slice(u.from, u.to));
+  const mine = us.filter((u) => u.kind !== 'pre' && set.has(u.id)), left = (list: typeof us) => list.filter((u) => u.kind === 'pre' || !set.has(u.id));
+  const out = [...cut(left(us.slice(0, k))), ...cut(mine), ...cut(left(us.slice(k)))];
+  return out.every((b, i) => b === blocks[i]) ? blocks : out;
+}
+
 /** Moves a scene one place up or down among the scenes and act lines. */
 export function nudgeUnit(blocks: Block[], id: string, dir: -1 | 1): Block[] {
   const us = units(blocks).filter((u) => u.kind !== 'pre');

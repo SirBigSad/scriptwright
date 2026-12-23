@@ -35,6 +35,10 @@ export function Colors({ value, set }: { value?: string; set: (v: string | undef
 /** A text field that writes its value when you leave it or the sheet closes, so one change is one step of undo. */
 export function Late({ label, value, commit, many, placeholder, testid }: { label: string; value: string; commit: (v: string) => void; many?: boolean; placeholder?: string; testid?: string }) {
   const [v, setV] = useState(value);
+  // What it holds may change from outside while it stands there (the same heading typed on the page):
+  // a field nobody has touched follows, so it never writes an older wording back.
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) { setSeen(value); if (v === seen) setV(value); }
   const live = useRef({ v, value, commit });
   useEffect(() => { live.current = { v, value, commit }; });
   const done = () => { const c = live.current; if (c.v !== c.value) { c.value = c.v; c.commit(c.v); } };

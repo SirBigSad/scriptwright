@@ -1,0 +1,97 @@
+// The two bars of the PC workspace: the top one (what is open, the four views, the panels) and the
+// slim one at the foot (where you are, words, saved, zoom).
+import { useDeferredValue, useMemo } from 'react';
+import { useSprintLeft } from '../features/KitSheets';
+import { clock } from '../features/sprint';
+import { dayOf, wordCount } from '../features/stats';
+import { profileOf } from '../model/formats';
+import { sceneOf } from '../model/rules';
+import { openSheet, redo, undo } from '../ui/actions';
+import { IconCards, IconDrawer, IconFind, IconFocus, IconPages, IconPen, IconRedo, IconSeries, IconSide, IconSplit, IconUndo } from '../ui/icons';
+import { useApp } from '../ui/state';
+import type { View } from '../ui/state';
+import type { CommandId } from './commandList';
+import { RUN, show, toggleReference, zoom } from './commands';
+import type { Spread } from './layout';
+import { useTip } from './parts';
+import { setPc, useArranged, useWide } from './store';
+
+const VIEWS: { id: View; label: string; act: string; by: CommandId; icon: React.ReactNode }[] = [
+  { id: 'write', label: 'Write', act: 'write', by: 'view-write', icon: <IconPen /> }, { id: 'pages', label: 'Pages', act: 'pages', by: 'view-pages', icon: <IconPages /> },
+  { id: 'board', label: 'Board', act: 'board', by: 'view-cards', icon: <IconCards /> }, { id: 'series', label: 'Series', act: 'view-series', by: 'view-series', icon: <IconSeries /> },
+];
+
+export function Bar() {
+  const script = useApp((s) => s.script);
+  const view = useApp((s) => s.settings.view), dockTab = useApp((s) => s.settings.pc.dockTab);
+  const canUndo = useApp((s) => s.canUndo), canRedo = useApp((s) => s.canRedo);
+  const { focus, peek } = useWide();
+  const a = useArranged();
+  const left = useSprintLeft();
+  const tip = useTip();
+  if (focus && !peek) return null;
+  return (
+    <div className={`topbar${focus ? ' over' : ''}`}>
+      <div className="tb-left">
+        <button className={`tb${a.nav ? ' on' : ''}`} aria-label="Left sidebar" title={tip('nav')} aria-pressed={!!a.nav} onClick={RUN.nav} data-act="nav-toggle"><IconSide /></button>
+        <div className="title"><b data-testid="title" title={script?.title}>{script?.title ?? ''}</b><small>{profileOf(script?.format).name}</small></div>
+      </div>
+      <div className="views" role="group" aria-label="Views">
+        {VIEWS.map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} aria-pressed={view === v.id} title={tip(v.by, v.id === 'write' ? 'Write' : v.id === 'pages' ? 'The pages as they print' : v.id === 'board' ? 'Cards, beats, outline and map' : 'Series')} onClick={() => show(v.id)} data-act={v.act}>{v.icon}<span>{v.label}</span></button>)}
+      </div>
+      <div className="tb-right">
+        {left !== null && <button className="sprint-chip" aria-label={`Writing sprint: ${clock(left)} left. Opens the sprint.`} onClick={() => openSheet('sprint')} data-act="sprint-chip">{clock(left)}</button>}
+        {view !== 'write' && <><button className="tb" aria-label="Undo" title={tip('undo')} disabled={!canUndo} onClick={undo}><IconUndo /></button><button className="tb" aria-label="Redo" title={tip('redo')} disabled={!canRedo} onClick={redo}><IconRedo /></button></>}
+        <button className="find-any" onClick={RUN.palette} title={tip('palette')} data-act="palette"><IconFind /><span>Find anything</span><kbd>Ctrl+K</kbd></button>
+        <button className={`tb${a.split ? ' on' : ''}`} aria-label="Split view" title={tip('split')} aria-pressed={a.split} onClick={RUN.split} data-act="split"><IconSplit /></button>
+        <button className={`tb${focus ? ' on' : ''}`} aria-label="Focus mode" title={tip('focus')} aria-pressed={focus} onClick={RUN.focus} data-act="focus"><IconFocus /></button>
+        <button className={`tb${a.dock && dockTab === 'ref' ? ' on' : ''}`} aria-label="Reference drawer" title={tip('ref')} aria-pressed={!!a.dock && dockTab === 'ref'} onClick={toggleReference} data-act="ref"><IconRef /></button>
+        <button className={`tb${a.dock ? ' on' : ''}`} aria-label="Right sidebar" title={tip('dock')} aria-pressed={!!a.dock} onClick={RUN.dock} data-act="dock"><IconDrawer /></button>
+      </div>
+    </div>
+  );
+}
+const IconRef = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-4.6-2-8-2v14c3.4 0 6 .4 8 2 2-1.6 4.6-2 8-2V4c-3.4 0-6 .4-8 2zM12 6v14" /></svg>;
+
+export function Foot() {
+  const layout = useApp((s) => s.layout), blocks = useApp((s) => s.blocks), scenes = useApp((s) => s.scenes), at = useApp((s) => s.caret.i);
+  const view = useApp((s) => s.settings.view), pc = useApp((s) => s.settings.pc), goal = useApp((s) => s.settings.goal);
+  const saveState = useApp((s) => s.saveState), writing = useApp((s) => s.writing), days = useApp((s) => s.days);
+  const format = useApp((s) => s.script?.format);
+  const { fit, focus } = useWide();
+  const tip = useTip();
+  const settled = useDeferredValue(blocks), words = useMemo(() => wordCount(settled), [settled]);
+  const P = profileOf(format), [one, many] = P.unit;
+  if (focus) return null;
+  let page = 1;
+  if (layout) for (let i = Math.min(at, blocks.length - 1); i >= 0; i--) { const p = layout.start.get(blocks[i].id); if (p) { page = p; break; } }
+  const k = sceneOf(scenes, at), type = blocks[Math.min(at, blocks.length - 1)]?.type;
+  const today = days[dayOf(new Date())] ?? 0;
+  const kind = !type ? '' : type === 'note' ? 'Note' : type === 'synopsis' ? 'Summary line' : type === 'pageBreak' ? 'Page break' : P.el[type].name;
+  const percent = view === 'pages' ? fit.percent : view === 'board' ? Math.round((pc.card / 250) * 100) : pc.zoom;
+  const usual = view === 'pages' ? pc.pageZoom === 0 : percent === 100;
+  const spreadOn: Spread = fit.cols > 1 ? 'two' : 'one';
+  return (
+    <footer className="foot">
+      <span className="status" data-testid="status"><span className="pg"><span className="pw">Page </span>{layout?.pages[page - 1]?.label ?? '1'} of {layout?.pages.length ?? 1}</span><span className="sv">{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' || writing > 0 ? ' · saving…' : ' · saved'}</span></span>
+      {scenes.length > 0 && <button onClick={RUN.goto} title={tip('goto')} data-testid="foot-scene">{k < 0 ? `${scenes.length} ${scenes.length === 1 ? one : many}` : `${P.auto.shot ? 'Comic page' : one.replace(/^./, (c) => c.toUpperCase())} ${k + 1} of ${scenes.length}`}</button>}
+      {view === 'write' && <span className="soft" data-testid="foot-kind">{kind}</span>}
+      <span className="gap" />
+      <span className="soft" data-testid="foot-words">{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>
+      <button onClick={() => openSheet('goals')} title="Writing goals" data-testid="foot-today">{goal ? <><i className="meter" style={{ '--done': Math.min(1, today / goal) } as React.CSSProperties} />{today.toLocaleString()} of {goal.toLocaleString()} today</> : `${today.toLocaleString()} today`}</button>
+      {view === 'pages' && (
+        <span className="mini-seg" role="group" aria-label="Pages side by side">
+          <button aria-pressed={spreadOn === 'one'} className={spreadOn === 'one' ? 'on' : ''} onClick={() => setPc({ spread: 'one' })} data-act="spread-one">One page</button>
+          <button aria-pressed={spreadOn === 'two'} className={spreadOn === 'two' ? 'on' : ''} onClick={() => setPc({ spread: 'two' })} data-act="spread-two">Two pages</button>
+        </span>
+      )}
+      {view !== 'series' && (
+        <span className="zoom" role="group" aria-label="Zoom">
+          <button aria-label="Smaller" title={tip('zoom-out')} onClick={() => zoom(-1)} data-act="zoom-out">−</button>
+          <button className="pc-num" title={`${view === 'pages' ? 'Fit the pages to the window' : 'Back to the usual size'} (Ctrl+0)`} disabled={usual} onClick={() => { zoom(0); if (view === 'pages') setPc({ spread: 'auto' }); }} data-act="zoom-reset" data-testid="zoom">{percent}%</button>
+          <button aria-label="Larger" title={tip('zoom-in')} onClick={() => zoom(1)} data-act="zoom-in">+</button>
+        </span>
+      )}
+    </footer>
+  );
+}

@@ -408,6 +408,55 @@ export class EditorCore {
     this.done('paste', true);
   }
 
+  // ---------- the PC's menus and shortcuts ----------
+  /** What is chosen on the page: the line it starts in and the letters, and whether it runs over more than one line. Null outside the page. */
+  selection(): { i: number; from: number; to: number; many: boolean } | null {
+    const s = window.getSelection();
+    if (!this.root || !s || !s.rangeCount || !this.root.contains(s.anchorNode) || !this.root.contains(s.focusNode)) return null;
+    const c = this.getCaret();
+    if (!c) return null;
+    const r = s.getRangeAt(0), many = !!r.toString() && this.blockEl(r.endContainer) !== c.el;
+    return { i: c.i, from: c.o, to: many ? c.o : c.o + r.toString().length, many };
+  }
+  /** Chooses letters of one line, with the keyboard's place on the page. */
+  select(i: number, from: number, to: number): void {
+    this.root.focus({ preventScroll: true });
+    this.setCaret(i, from);
+    const s = window.getSelection(), el = this.root.children[i];
+    if (!s || !el || to <= from) return;
+    const at = { node: s.anchorNode!, o: s.anchorOffset };
+    this.setCaretIn(el, to);
+    const end = { node: s.anchorNode!, o: s.anchorOffset };
+    s.setBaseAndExtent(at.node, at.o, end.node, end.o);
+  }
+  /** Changes the words of one line as one step of undo, and chooses letters in it afterwards. */
+  rewrite(i: number, text: string, from: number, to: number): void {
+    this.flush();
+    if (!this.blocks[i] || this.blocks[i].text === text) return;
+    this.blocks[i] = editBlock(this.blocks[i], { text });
+    this.replaceEl(i);
+    this.select(i, from, to);
+    this.done('replace');
+  }
+  /** Notes where the caret should be without showing the page (it is hidden behind another view). */
+  place(i: number): void {
+    this.flush();
+    i = Math.max(0, Math.min(i, this.blocks.length - 1));
+    this.caretPos = { i, o: this.blocks[i].text.length };
+    this.onCaret({ ...this.caretPos });
+  }
+  /** Takes note of where the caret is now: the browser tells of a move a moment late, and a shortcut may come first. */
+  settle(): void { this.onSelection(); }
+  /** Gives the keyboard back to the page, with the caret where it was and nothing scrolled. */
+  refocus(): void {
+    if (!this.root || !this.root.offsetParent || this.hasFocus()) return;
+    const { i, o } = this.caretPos;
+    this.root.focus({ preventScroll: true });
+    this.setCaret(Math.min(i, this.blocks.length - 1), o);
+  }
+  /** Puts text in at the caret, the way pasting does. */
+  pasteText(text: string): void { this.root.focus({ preventScroll: true }); if (text) this.paste(text); }
+
   // ---------- events ----------
   private onBeforeInput = (e: InputEvent): void => {
     const tp = e.inputType;

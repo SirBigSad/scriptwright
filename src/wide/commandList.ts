@@ -1,0 +1,122 @@
+// Every command of the PC workspace, in one list: its name, where it is filed, and its keys. The
+// command palette, the keyboard and the sheet of shortcuts all read this list, so they cannot
+// disagree. What a command does is in commands.ts, which must have one entry for each id here (the
+// compiler checks it). Pure.
+import { matches } from './keys';
+import type { Press } from './keys';
+
+export type Group = 'Go' | 'Write' | 'Scenes' | 'See' | 'Script' | 'Tools' | 'App';
+export const GROUPS: readonly Group[] = ['Write', 'Go', 'Scenes', 'See', 'Script', 'Tools', 'App'];
+
+export interface Command {
+  id: string;
+  name: string;
+  group: Group;
+  keys?: readonly string[];
+  /** Other words someone might type to find it. */
+  words?: string;
+  /** Left to a text field while the writer is in one (undo there undoes the field). */
+  field?: true;
+  /** Works while a dialog is open. */
+  always?: true;
+  /** The kind of line it sets, so its name can follow the script's format. */
+  el?: 'scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot';
+}
+
+const LIST = [
+  { id: 'el-scene', name: 'Scene heading', group: 'Write', keys: ['Ctrl+1'], field: true, el: 'scene' },
+  { id: 'el-action', name: 'Action', group: 'Write', keys: ['Ctrl+2'], field: true, el: 'action' },
+  { id: 'el-character', name: 'Character', group: 'Write', keys: ['Ctrl+3'], field: true, el: 'character' },
+  { id: 'el-paren', name: 'Parenthetical', group: 'Write', keys: ['Ctrl+4'], field: true, el: 'paren' },
+  { id: 'el-dialogue', name: 'Dialogue', group: 'Write', keys: ['Ctrl+5'], field: true, el: 'dialogue' },
+  { id: 'el-transition', name: 'Transition', group: 'Write', keys: ['Ctrl+6'], field: true, el: 'transition' },
+  { id: 'el-shot', name: 'Shot', group: 'Write', keys: ['Ctrl+7'], field: true, el: 'shot' },
+  { id: 'dual', name: 'Dual dialogue on or off', group: 'Write', keys: ['Ctrl+Shift+D'], field: true, words: 'side by side two speeches' },
+  { id: 'offer', name: 'Take the first suggestion', group: 'Write', keys: ['Ctrl+Space'], field: true, words: 'autocomplete name place' },
+  { id: 'bold', name: 'Bold', group: 'Write', keys: ['Ctrl+B'], field: true, words: 'emphasis' },
+  { id: 'italic', name: 'Italic', group: 'Write', keys: ['Ctrl+I'], field: true, words: 'emphasis slanted' },
+  { id: 'underline', name: 'Underline', group: 'Write', keys: ['Ctrl+U'], field: true, words: 'emphasis' },
+  { id: 'undo', name: 'Undo', group: 'Write', keys: ['Ctrl+Z'], field: true },
+  { id: 'redo', name: 'Redo', group: 'Write', keys: ['Ctrl+Y', 'Ctrl+Shift+Z'], field: true },
+  { id: 'note', name: 'Add a note under this line', group: 'Write', keys: ['Ctrl+M'], words: 'comment' },
+  { id: 'bookmark', name: 'Bookmark this line', group: 'Write', keys: ['Ctrl+D'], words: 'keep place' },
+  { id: 'line-take', name: 'Keep this wording as a take', group: 'Write', keys: ['Alt+T'], words: 'alternative version line' },
+  { id: 'line-copy', name: 'Duplicate this line', group: 'Write', words: 'copy' },
+  { id: 'ink', name: 'Ink on this line', group: 'Write', words: 'draw margin pen' },
+
+  { id: 'palette', name: 'Find anything', group: 'Go', keys: ['Ctrl+K'], always: true, words: 'command palette search action' },
+  { id: 'goto', name: 'Go to a scene or page, bookmarks, notes', group: 'Go', keys: ['Ctrl+G'], words: 'jump number' },
+  { id: 'find', name: 'Find and replace', group: 'Go', keys: ['Ctrl+F', 'Ctrl+H'], always: true, words: 'search words rename' },
+  { id: 'scene-next', name: 'Next scene', group: 'Go', keys: ['Alt+Down'] },
+  { id: 'scene-prev', name: 'Previous scene', group: 'Go', keys: ['Alt+Up'] },
+
+  { id: 'scene-card', name: 'Open this scene’s card', group: 'Scenes', keys: ['Alt+Enter'], words: 'summary colour status' },
+  { id: 'scene-new', name: 'New scene after this one', group: 'Scenes', keys: ['Ctrl+Shift+Enter'], words: 'add page' },
+  { id: 'scene-up', name: 'Move this scene earlier', group: 'Scenes', keys: ['Alt+Shift+Up'] },
+  { id: 'scene-down', name: 'Move this scene later', group: 'Scenes', keys: ['Alt+Shift+Down'] },
+  { id: 'scene-copy', name: 'Duplicate this scene', group: 'Scenes', words: 'copy' },
+  { id: 'scene-omit', name: 'Omit this scene, or bring it back', group: 'Scenes' },
+  { id: 'takes', name: 'Takes of this line and scene', group: 'Scenes', words: 'versions alternatives' },
+
+  { id: 'view-write', name: 'Write', group: 'See', keys: ['Alt+1'], words: 'editor script' },
+  { id: 'view-pages', name: 'Page view', group: 'See', keys: ['Alt+2'], words: 'print preview' },
+  { id: 'view-cards', name: 'Cards', group: 'See', keys: ['Alt+3'], words: 'board index corkboard' },
+  { id: 'view-beats', name: 'Beats', group: 'See', keys: ['Alt+4'], words: 'board structure' },
+  { id: 'view-outline', name: 'Outline', group: 'See', keys: ['Alt+5'], words: 'board acts' },
+  { id: 'view-map', name: 'Map', group: 'See', keys: ['Alt+6'], words: 'board length' },
+  { id: 'view-series', name: 'Series', group: 'See', keys: ['Alt+7'], words: 'episodes bible' },
+  { id: 'split', name: 'Split view on or off', group: 'See', keys: ['Alt+S'], words: 'side by side two panes' },
+  { id: 'nav', name: 'Left sidebar on or off', group: 'See', keys: ['Ctrl+\\'], words: 'navigator scenes panel hide' },
+  { id: 'dock', name: 'Right sidebar on or off', group: 'See', keys: ['Ctrl+Shift+\\'], words: 'inspector scene details panel hide' },
+  { id: 'ref', name: 'Reference: scratchpad, bible, beats, takes, cast', group: 'See', words: 'drawer' },
+  { id: 'focus', name: 'Focus mode: only the page', group: 'See', keys: ['F11'], words: 'full screen distraction free' },
+  { id: 'zoom-in', name: 'Larger', group: 'See', keys: ['Ctrl+='], words: 'zoom in bigger' },
+  { id: 'zoom-out', name: 'Smaller', group: 'See', keys: ['Ctrl+-'], words: 'zoom out' },
+  { id: 'zoom-reset', name: 'Usual size', group: 'See', keys: ['Ctrl+0'], words: 'zoom 100% fit' },
+  { id: 'fade', name: 'Focus fade on or off', group: 'See', words: 'dim lines' },
+  { id: 'typewriter', name: 'Typewriter scrolling on or off', group: 'See' },
+  { id: 'look', name: 'Look: paper, text size, format', group: 'See', words: 'theme dark black sepia contrast a4 letter' },
+
+  { id: 'new', name: 'New script', group: 'Script', keys: ['Alt+N'], words: 'create' },
+  { id: 'open', name: 'Open a file', group: 'Script', keys: ['Ctrl+O'], words: 'import final draft fountain word pdf backup' },
+  { id: 'save', name: 'Save now', group: 'Script', keys: ['Ctrl+S'], always: true },
+  { id: 'export', name: 'Export', group: 'Script', keys: ['Ctrl+E', 'Ctrl+P'], words: 'pdf print final draft fountain word web' },
+  { id: 'title', name: 'Title page', group: 'Script', words: 'author contact' },
+  { id: 'snapshots', name: 'Snapshots', group: 'Script', words: 'versions history copy' },
+  { id: 'compare', name: 'Compare drafts', group: 'Script', words: 'difference changes' },
+  { id: 'production', name: 'Revisions and locks', group: 'Script', words: 'colour marks numbers' },
+
+  { id: 'cast', name: 'Characters', group: 'Tools', words: 'people cards' },
+  { id: 'plots', name: 'Plotlines', group: 'Tools', words: 'a story b story' },
+  { id: 'templates', name: 'Story templates', group: 'Tools', words: 'beats structure' },
+  { id: 'reports', name: 'Reports', group: 'Tools', words: 'statistics who speaks' },
+  { id: 'check', name: 'Check the format', group: 'Tools', words: 'mistakes slips' },
+  { id: 'breakdown', name: 'Breakdown', group: 'Tools', words: 'props wardrobe needs' },
+  { id: 'desk', name: 'Pitch and production', group: 'Tools', words: 'stripboard call sheet sides locations research reader header footer' },
+  { id: 'goals', name: 'Writing goals', group: 'Tools', words: 'words today streak' },
+  { id: 'sprint', name: 'Writing sprint', group: 'Tools', words: 'timer' },
+  { id: 'scratch', name: 'Scratchpad', group: 'Tools', words: 'ideas notes' },
+  { id: 'read', name: 'Table read', group: 'Tools', words: 'voices aloud listen' },
+  { id: 'dictate', name: 'Dictate', group: 'Tools', words: 'speak microphone' },
+  { id: 'timing', name: 'Timing', group: 'Tools', words: 'running time stopwatch' },
+  { id: 'radar', name: 'Continuity', group: 'Tools', words: 'days first appearances' },
+
+  { id: 'keys', name: 'All keyboard shortcuts', group: 'App', keys: ['F1', 'Ctrl+/'], always: true },
+  { id: 'settings', name: 'Settings', group: 'App', keys: ['Ctrl+,'], words: 'lock backup bin shortcuts preferences' },
+  { id: 'sync', name: 'Sync and backup', group: 'App', words: 'github phone file' },
+  { id: 'help', name: 'Help', group: 'App' },
+  { id: 'news', name: 'What’s new', group: 'App' },
+  { id: 'diary', name: 'Problems', group: 'App', words: 'crash errors' },
+  { id: 'lock', name: 'Lock now', group: 'App', words: 'pin' },
+] as const satisfies readonly Command[];
+
+export type CommandId = (typeof LIST)[number]['id'];
+export const COMMANDS: readonly (Command & { id: CommandId })[] = LIST;
+const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
+export const command = (id: CommandId): Command => BY_ID.get(id)!;
+export const keysOf = (id: CommandId): readonly string[] => command(id).keys ?? [];
+
+/** The command a key press asks for, if any. */
+export function commandFor(e: Press): (Command & { id: CommandId }) | null {
+  return COMMANDS.find((c) => c.keys?.some((k) => matches(k, e))) ?? null;
+}

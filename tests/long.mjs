@@ -48,6 +48,9 @@ const run = async () => {
   await page.waitForSelector('[data-testid=script] > .b');
   await page.evaluate(() => document.fonts.ready);
   await menu();
+  // In a wide window the lists stand under tabs; pressing the tab that is open would put the sidebar away.
+  const tab = async (name) => { if (!wide) return; await page.waitForSelector('.pc .side [data-rail]'); if (!(await page.isVisible(`#nav-${name}`))) await page.click(`.side [data-rail=${name}]`); };
+  await tab('scripts');
   const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${scope} [data-act=import]`)]);
   await ch.setFiles(file);
   await page.waitForFunction(() => document.querySelectorAll('[data-testid=script-list] b').length >= 3);
@@ -74,6 +77,7 @@ const run = async () => {
       // ----- open -----
       await speed(1); await menu(); await speed(rate);
       const t0 = Date.now();
+      await tab('scripts');
       await page.click(`${scope} [data-testid=script-list] button.row:has-text("${s.title}")`);
       await page.waitForFunction((n) => document.querySelectorAll('[data-testid=script] > .b').length === n, s.blocks.length, { timeout: 120000 });
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))));
@@ -113,7 +117,7 @@ const run = async () => {
       const status = await page.textContent('[data-testid=status]');
       await page.click('[data-act=write]');
       // ----- the PDF -----
-      await speed(1); await menu(); await page.click(`${scope} .row:has-text("Export")`); await speed(rate);
+      await speed(1); await menu(); await tab('tools'); await page.click(`${scope} .row:has-text("Export")`); await speed(rate);
       const t2 = Date.now();
       const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 180000 }), page.click('[data-act=export-pdf]')]);
       const pdf = Date.now() - t2;

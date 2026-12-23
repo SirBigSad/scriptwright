@@ -8,9 +8,9 @@ import { PlanSheets } from '../planning/PlanSheets';
 import { revisionCounts } from '../features/production';
 import { FORMAT_IDS, PROFILES, profileOf } from '../model/formats';
 import type { FormatId } from '../model/formats';
-import { TEXT_SIZES, closeSheet, openSheet, createScript, exportPdf, exportScript, setFormat, setPaper, setSettings, setTitlePage } from './actions';
+import { closeSheet, createScript, editor, exportPdf, exportScript, hooks, openSheet, setFormat, setPaper, setSettings, setTitlePage, TEXT_SIZES } from './actions';
 import { IconClose } from './icons';
-import { useApp } from './state';
+import { app, useApp } from './state';
 import { exportPlan } from './more';
 import { SyncSheets } from './SyncSheets';
 import { MoreSheets } from '../features/MoreSheets';
@@ -29,6 +29,8 @@ import type { Theme } from './state';
  */
 export function Sheet({ title, children }: { title: string; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
+  // Which sheet this is, so the PC workspace can give it a width of its own.
+  const which = useApp((s) => s.sheet);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const el = box.current;
@@ -39,12 +41,14 @@ export function Sheet({ title, children }: { title: string; children: ReactNode 
       window.removeEventListener('keydown', key);
       // Back to where it was, but never into the page itself: on a phone that would raise the keyboard.
       if (before && before.isConnected && before !== document.body && !before.isContentEditable && !before.closest('[contenteditable="true"]')) before.focus({ preventScroll: true });
+      // On a PC there is no keyboard to raise: writing goes on where it was.
+      else if (hooks.wideRef && before?.isContentEditable) requestAnimationFrame(() => { if (!app.getState().sheet && document.activeElement === document.body) editor.refocus(); });
     };
   }, []);
   return (
     <>
       <div className="scrim" onClick={closeSheet} />
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box} data-testid="sheet">
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={box} data-testid="sheet" data-sheet={which ?? undefined}>
         <header><h2>{title}</h2><button className="icon-btn" aria-label="Close" onClick={closeSheet}><IconClose /></button></header>
         <div className="content">{children}</div>
       </div>
@@ -221,7 +225,7 @@ function Help() {
   return (
     <Sheet title="Help">
       <div className="help">
-        <p>Write in the page. The pill at the bottom says which element you are in; tap another to change it.</p>
+        <p>Write in the page. The pill at the bottom says which element you are in; tap another to change it. On a PC the same buttons stand above the page.</p>
         <table><tbody>
           <tr><td><kbd>Enter</kbd></td><td>The next element: a heading leads to action, a name to what they say. On an empty line it steps back to action.</td></tr>
           <tr><td><kbd>Tab</kbd></td><td>Action becomes a character name. In a speech it adds a parenthetical. <kbd>Shift+Tab</kbd> goes the other way.</td></tr>
@@ -248,10 +252,16 @@ function Help() {
           <tr><td>Continuity</td><td>In the menu. Who first appears where, the story's days, tags like <kbd>#lighter</kbd> written in notes followed from set-up to callback, and things that may not add up.</td></tr>
           <tr><td>Shot list</td><td>On a scene's card: framing, movement, lens and a drawn frame for each shot.</td></tr>
           <tr><td>Series</td><td>In the menu. Episodes on a status board, a shared bible of characters, places, relationships, facts and notes, who and where across episodes, and one search over all of them.</td></tr>
-          <tr><td>Reference drawer</td><td>In the menu, or the drawer button on a wide screen. Keeps the scratchpad, the bible, the beats, this scene's takes or your pinned character cards open beside the page.</td></tr>
+          <tr><td>Reference drawer</td><td>In the menu, or the book button at the top on a PC, where it is a tab of the right sidebar. Keeps the scratchpad, the bible, the beats, this scene's takes or your pinned character cards open beside the page.</td></tr>
           <tr><td>Emphasis</td><td><kbd>*italic*</kbd> <kbd>**bold**</kbd> <kbd>_underline_</kbd></td></tr>
-          <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo.</td></tr>
-          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, Word (.docx), PDF and backups. Export writes Final Draft, Fountain, PDF, Word (.docx), a word-processor file (.rtf) and a web page. A Final Draft file keeps everything it came with. Final Draft and Fountain files know only screenplays: a script in another format goes out with the same lines under their screenplay names, and comes back as a screenplay until you set its format again in Look.</td></tr>
+          <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo. On a PC there are many more: <kbd>F1</kbd> shows them all.</td></tr>
+          <tr><td>On a PC</td><td>In a window at least 900 wide the app becomes a workspace. The left sidebar takes the place of the menu, under Scenes (Pages in a graphic novel), Scripts and Tools: where this help says “in the menu”, look under Tools. Press a scene to go to it, drag it to move it, or type in the box to filter the list. The right sidebar shows what you know about the scene you are in and lets you change it there. Drag the edge of either to make it wider; <kbd>Ctrl+\</kbd> and <kbd>Ctrl+Shift+\</kbd> hide them. In a smaller window they take turns, so the page is not squeezed.</td></tr>
+          <tr><td>Find anything (PC)</td><td><kbd>Ctrl+K</kbd>, or the box at the top. Type a few letters of an action, a scene, a page number, a script or a character, then press <kbd>Enter</kbd>.</td></tr>
+          <tr><td>Split view and focus (PC)</td><td><kbd>Alt+S</kbd> puts the cards, beats, outline, map or pages beside the writing. They follow the caret; press a card there to go to its scene, twice to open it. <kbd>F11</kbd> leaves only the page; move the mouse to the top edge to see the bars, or press <kbd>Esc</kbd> to come back.</td></tr>
+          <tr><td>Zoom (PC)</td><td><kbd>Ctrl</kbd> with <kbd>+</kbd>, <kbd>-</kbd> or the mouse wheel makes the page, the printed pages or the cards larger or smaller; <kbd>Ctrl+0</kbd> goes back. It never changes what prints. In Pages, choose one page or two side by side at the foot of the window.</td></tr>
+          <tr><td>Right button (PC)</td><td>On a line: its kind, a note, a bookmark, a take, copy it, move it, delete it. On a card or a scene in the list: colour, how far along, move, duplicate, omit. For the spelling suggestions, hold <kbd>Shift</kbd> and press the right button.</td></tr>
+          <tr><td>Many cards at once (PC)</td><td>On the board, hold <kbd>Ctrl</kbd> and press cards to choose several, or <kbd>Shift</kbd> for all between. Drag one and the rest come along. The arrow keys step through the cards and <kbd>Enter</kbd> opens one.</td></tr>
+          <tr><td>Files</td><td>Open a file reads Final Draft (.fdx), Fountain, Word (.docx), PDF and backups. On a PC you can also drop the file on the window. Export writes Final Draft, Fountain, PDF, Word (.docx), a word-processor file (.rtf) and a web page. A Final Draft file keeps everything it came with. Final Draft and Fountain files know only screenplays: a script in another format goes out with the same lines under their screenplay names, and comes back as a screenplay until you set its format again in Look.</td></tr>
           <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Two speeches side by side come back as dual dialogue, and bold and italic words come back marked, when the PDF names its fonts in the usual way. Underlining is drawn as a line in a PDF, not kept with the words, so it does not come back.</td></tr>
           <tr><td>Word files</td><td>Export, Word (.docx) saves the script as a Word file in Courier, with each kind of line as a named style, dual dialogue side by side, and bold, italic and underline kept. Open a file reads a .docx: one this app wrote comes back line for line; any other Word file is read by its style names, then by how far in each line starts, so look it over afterwards. Notes and one-line summaries are not put in a Word file. A stage play, sitcom, radio show or graphic novel comes back as a screenplay with its counted headings typed in; set the format again in Look. Old .doc files cannot be read: save them as .docx in Word first.</td></tr>
           <tr><td>Compare drafts</td><td>In the menu. Pick a snapshot, an earlier save or a file, and see every line changed, added or removed since, scene by scene. Each one can be put back on its own; that is one step of undo.</td></tr>

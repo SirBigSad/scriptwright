@@ -61,6 +61,29 @@ async function waitForServer() {
 const run = async () => {
   await waitForServer();
   const browser = await chromium.launch();
+  if (wide) {
+    // On a PC the menu is the left sidebar, and its rows stand under three tabs (Scenes, Scripts, Tools).
+    // The way in is one press longer: the tab the row is under, then the row.
+    const makeContext = browser.newContext.bind(browser);
+    browser.newContext = async (...a) => {
+      const c = await makeContext(...a), makePage = c.newPage.bind(c);
+      c.newPage = async () => {
+        const pg = await makePage();
+        for (const f of ['click', 'waitForSelector']) {
+          const was = pg[f].bind(pg);
+          pg[f] = async (sel, ...rest) => {
+            if (typeof sel === 'string' && sel.startsWith('.side ')) {
+              const tab = await pg.$(sel).then((el) => el?.evaluate((e) => { const p = e.closest('[role=tabpanel]'); return p?.hidden ? p.id.replace('nav-', '') : null; }));
+              if (tab) await was(`[data-rail=${tab}]`);
+            }
+            return was(sel, ...rest);
+          };
+        }
+        return pg;
+      };
+      return c;
+    };
+  }
   const ctx = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2, hasTouch: !wide, acceptDownloads: true });
   const page = await ctx.newPage();
   const errors = [];
@@ -1937,7 +1960,7 @@ const run = async () => {
   await kSaved();
   await kt.screenshot({ path: `${DIR}/86-contrast-large.png` });
   // On a narrow phone with large text the status must not lose "saved" to the edge of the screen.
-  const cutOff = await kt.$eval('[data-testid=status] .sv', (e) => { const r = e.getBoundingClientRect(), box = e.closest('.title').getBoundingClientRect(); return r.width < 20 || r.right > box.right + 0.5 || e.scrollWidth > e.clientWidth + 1; });
+  const cutOff = await kt.$eval('[data-testid=status] .sv', (e) => { const r = e.getBoundingClientRect(), box = e.closest('.title, .foot').getBoundingClientRect(); return r.width < 20 || r.right > box.right + 0.5 || e.scrollWidth > e.clientWidth + 1; });
   ok(!cutOff && / saved$/.test(await kt.textContent('[data-testid=status]')), 'with the largest text the top bar still says “saved” in full');
   await kt.click('[data-act=pages]');
   await kt.waitForSelector('.sheet-page');
@@ -2407,6 +2430,277 @@ const run = async () => {
   await xs.waitForSelector('[data-testid=script] > .b');
   ok((await XS.lines()).includes('action|The door holds. Still.') && (await xs.evaluate(() => window.__xss ?? null)) === null, 'and it can be written in, saved and opened again');
   await ctx10.close();
+  }
+
+  // ---------- the PC workspace (only in a wide window) ----------
+  if (wide) {
+  console.log('The PC workspace');
+  const ctxW = await browser.newContext({ viewport: { width: W, height: H }, acceptDownloads: true });
+  await ctxW.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://localhost:${PORT}` });
+  const w = await ctxW.newPage();
+  w.on('pageerror', (e) => errors.push('wide: ' + e.message));
+  w.on('console', (m) => { if (m.type() === 'error') errors.push('wide: ' + m.text()); });
+  w.on('dialog', (d) => d.accept());
+  await w.goto(`http://localhost:${PORT}/`);
+  await w.waitForSelector('.pc [data-testid=script] > .b');
+  await w.waitForTimeout(400);
+  const wLines = () => w.$$eval('[data-testid=script] > .b', (els) => els.map((e) => `${e.dataset.t}|${e.textContent}`));
+  const wHeads = () => w.$$eval('[data-testid=script] > .b[data-t=scene]', (els) => els.map((e) => e.textContent));
+  const wSaved = () => w.waitForFunction(() => / saved$/.test(document.querySelector('[data-testid=status]')?.textContent ?? ''));
+  const box = (sel) => w.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), r: Math.round(r.right), b: Math.round(r.bottom) }; });
+  const there = (sel) => w.$eval(sel, (e) => !!e.getClientRects().length).catch(() => false);
+  const drop = (name, text, letGo = true) => w.evaluate(({ name, text, letGo }) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([text], name));
+    for (const k of letGo ? ['dragenter', 'dragover', 'drop'] : ['dragenter', 'dragover']) window.dispatchEvent(new DragEvent(k, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, { name, text, letGo });
+
+  // A file dropped on the window opens.
+  const story = 'Title: Night Ferry\n\n# Act One\n\nINT. QUAY - NIGHT\n\nFog.\n\nMARA\nIs it late?\n\nEXT. DECK - NIGHT\n\nWind.\n\nTOBIAS\nVery.\n\nINT. ENGINE ROOM - NIGHT\n\nHeat.\n\n# Act Two\n\nEXT. SHORE - DAWN\n\nGulls.\n\nMARA\nWe are here.\n\nINT. CAFE - DAY\n\nSteam.\n';
+  await drop('ferry.fountain', story, false);
+  await w.waitForSelector('[data-testid=dropping]');
+  await w.screenshot({ path: `${DIR}/w01-drop.png` });
+  await drop('ferry.fountain', story);
+  await w.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Night Ferry');
+  ok(!(await w.$('[data-testid=dropping]')), 'a file held over the window shows where to let go, and let go it opens');
+  eq(await wHeads(), ['INT. QUAY - NIGHT', 'EXT. DECK - NIGHT', 'INT. ENGINE ROOM - NIGHT', 'EXT. SHORE - DAWN', 'INT. CAFE - DAY'], 'with every scene');
+  await wSaved();
+
+  // The left sidebar.
+  const rows = () => w.$$eval('[data-testid=scene-list] .nv-row', (els) => els.map((e) => `${e.querySelector('.n').textContent} ${e.querySelector('b').textContent}`));
+  eq(await rows(), ['1 INT. QUAY - NIGHT', '2 EXT. DECK - NIGHT', '3 INT. ENGINE ROOM - NIGHT', '4 EXT. SHORE - DAWN', '5 INT. CAFE - DAY'], 'the left sidebar lists the scenes');
+  eq(await w.$$eval('[data-testid=scene-list] .nv-act', (els) => els.map((e) => e.textContent)), ['Act One', 'Act Two'], 'under their acts');
+  await w.click('[data-testid=scene-list] .nv-row:has-text("SHORE")');
+  await w.waitForFunction(() => document.querySelector('[data-testid=scene-list] [aria-current=true] b')?.textContent === 'EXT. SHORE - DAWN');
+  ok((await w.textContent('[data-testid=script] > .b.cur')) === 'EXT. SHORE - DAWN', 'pressing a scene takes the caret there, and it is lit');
+  await w.keyboard.press('Alt+ArrowUp');
+  await w.waitForFunction(() => document.querySelector('[data-testid=scene-list] [aria-current=true] b')?.textContent === 'INT. ENGINE ROOM - NIGHT');
+  await w.keyboard.press('Alt+ArrowDown'); await w.keyboard.press('Alt+ArrowDown');
+  await w.waitForFunction(() => document.querySelector('[data-testid=scene-list] [aria-current=true] b')?.textContent === 'INT. CAFE - DAY');
+  ok(true, 'Alt with the arrows steps through the scenes');
+  await w.fill('[data-testid=nav-filter]', 'tobias');
+  eq(await rows(), ['2 EXT. DECK - NIGHT'], 'the filter finds a scene by who speaks in it');
+  await w.press('[data-testid=nav-filter]', 'Escape');
+  eq((await rows()).length, 5, 'Escape clears it');
+  const from = await box('[data-testid=scene-list] .nv-row:has-text("SHORE")'), to = await box('[data-testid=scene-list] .nv-row:has-text("DECK")');
+  await w.mouse.move(from.x + 80, from.y + 10); await w.mouse.down(); await w.mouse.move(from.x + 82, from.y - 20, { steps: 4 }); await w.mouse.move(to.x + 80, to.y + 4, { steps: 8 });
+  await w.screenshot({ path: `${DIR}/w02-drag.png` });
+  await w.mouse.up();
+  await w.waitForFunction(() => document.querySelectorAll('[data-testid=script] > .b[data-t=scene]')[1]?.textContent === 'EXT. SHORE - DAWN');
+  ok((await wLines()).join('/').includes('scene|EXT. SHORE - DAWN/action|Gulls./character|MARA/dialogue|We are here./scene|EXT. DECK'), 'dragging a scene in the sidebar moves it with everything in it');
+  await w.keyboard.press('Control+z');
+  await w.waitForFunction(() => document.querySelectorAll('[data-testid=script] > .b[data-t=scene]')[1]?.textContent === 'EXT. DECK - NIGHT');
+  ok(true, 'and one undo puts it back');
+  const navW = (await box('.nv-box')).w, edge = await box('[data-edge=navW]');
+  await w.mouse.move(edge.x, 400); await w.mouse.down(); await w.mouse.move(edge.x + 60, 400, { steps: 5 }); await w.mouse.up();
+  await w.waitForTimeout(80);
+  ok(Math.abs((await box('.nv-box')).w - navW - 60) <= 2, 'its edge can be dragged wider');
+  await w.keyboard.press('Control+\\');
+  ok(!(await there('.nv-box')) && (await w.getAttribute('[data-act=nav-toggle]', 'aria-pressed')) === 'false', 'Ctrl+\\ hides it');
+  await wSaved(); await w.waitForTimeout(250);
+  await w.reload(); await w.waitForSelector('.pc [data-testid=script] > .b'); await w.waitForTimeout(300);
+  ok(!(await there('.nv-box')), 'and it is still hidden after the app was closed');
+  await w.keyboard.press('Control+\\');
+  ok(Math.abs((await box('.nv-box')).w - navW - 60) <= 2, 'back again, it has the width it was given');
+
+  // Typing a heading with the right sidebar open: neither writes over the other.
+  await w.click('[data-testid=scene-list] .nv-row:has-text("DECK")');
+  await w.waitForSelector('[data-testid=inspector]');
+  await w.keyboard.press('End'); await w.keyboard.type(', LATER', { delay: 60 }); await w.waitForTimeout(400);
+  eq([(await wHeads())[1], await w.inputValue('[data-testid=ins-heading]')], ['EXT. DECK - NIGHT, LATER', 'EXT. DECK - NIGHT, LATER'], 'a heading typed on the page is the heading in the right sidebar too');
+  await w.fill('[data-testid=ins-heading]', 'EXT. UPPER DECK - NIGHT'); await w.press('[data-testid=ins-heading]', 'Tab');
+  await w.waitForFunction(() => document.querySelectorAll('[data-testid=script] > .b[data-t=scene]')[1]?.textContent === 'EXT. UPPER DECK - NIGHT');
+  await w.fill('[data-testid=ins-synopsis]', 'They stand in the wind.');
+  await w.click('[data-testid=ins-status] button:has-text("Draft")');
+  await w.click('.dockside [aria-label=Sage]');
+  await w.fill('[data-testid=ins-thing]', 'A lantern'); await w.press('[data-testid=ins-thing]', 'Enter');
+  await w.waitForSelector('[data-testid=ins-items] .chip');
+  eq(await w.$$eval('[data-testid=ins-who] .chip', (els) => els.map((e) => e.firstChild.textContent)), ['TOBIAS'], 'the right sidebar says who is in the scene');
+  await wSaved();
+  await w.screenshot({ path: `${DIR}/w03-inspector.png` });
+  await w.click('.side [data-rail=scenes]:not(.on)', { timeout: 300 }).catch(() => {});
+  eq(await w.$eval('[data-testid=scene-list] .nv-scene.on small', (e) => e.textContent.includes('Draft')), true, 'a status set there shows in the list on the left');
+  await w.keyboard.press('Alt+3'); await w.waitForSelector('.cards .card');
+  ok((await w.textContent('.cards .card:nth-child(2)')).includes('They stand in the wind.'), 'and a summary written there is on the card');
+
+  // Cards: choosing several, moving them together, the keyboard, the size.
+  const cardHeads = () => w.$$eval('.cards [data-card-id] .head', (els) => els.map((e) => e.textContent));
+  await w.click('.cards .card:nth-child(1) .text', { modifiers: ['Control'] }); await w.click('.cards .card:nth-child(3) .text', { modifiers: ['Control'] });
+  eq(await w.textContent('[data-testid=chosen] b'), '2 scenes chosen', 'Ctrl chooses more than one card');
+  ok(!(await w.$('[data-testid=sheet]')), 'without opening any');
+  const c1 = await box('.cards .card:nth-child(1)'), c5 = await box('.cards .card:nth-child(5)');
+  await w.mouse.move(c1.x + 60, c1.y + 70); await w.mouse.down(); await w.mouse.move(c1.x + 90, c1.y + 90, { steps: 4 }); await w.mouse.move(c5.r - 12, c5.y + 40, { steps: 10 }); await w.mouse.up();
+  await w.waitForFunction(() => document.querySelectorAll('.cards .head')[0]?.textContent !== 'INT. QUAY - NIGHT');
+  eq(await cardHeads(), ['EXT. UPPER DECK - NIGHT', 'EXT. SHORE - DAWN', 'INT. CAFE - DAY', 'INT. QUAY - NIGHT', 'INT. ENGINE ROOM - NIGHT'], 'dragging one takes the others along, in their order');
+  await w.keyboard.press('Control+z');
+  await w.waitForFunction(() => document.querySelectorAll('.cards .head')[0]?.textContent === 'INT. QUAY - NIGHT');
+  await w.click('.cards .card:nth-child(1) .text', { modifiers: ['Control'] }); await w.click('.board-tools button:has-text("Clear")').catch(() => {});
+  await w.focus('.cards .card:nth-child(1)');
+  await w.keyboard.press('ArrowRight'); await w.keyboard.press('Shift+ArrowRight');
+  eq(await w.$$eval('.cards .card.sel .head', (els) => els.map((e) => e.textContent)), ['EXT. UPPER DECK - NIGHT', 'INT. ENGINE ROOM - NIGHT'], 'the arrow keys step through the cards, and with Shift choose them');
+  await w.click('[data-act=chosen-menu]'); await w.waitForSelector('[data-testid=menu]');
+  await w.screenshot({ path: `${DIR}/w04-chosen.png` });
+  await w.click('[data-testid=menu] [aria-label=Ochre]');
+  await w.waitForFunction(() => document.querySelectorAll('.cards .card')[2].style.getPropertyValue('--ribbon') === '#C9A24B');
+  ok(true, 'a colour goes on every chosen card at once');
+  await w.focus('.cards .card:nth-child(2)'); await w.keyboard.press('Enter');
+  await w.waitForSelector('[data-testid=scene-heading]');
+  eq(await w.inputValue('[data-testid=scene-heading]'), 'EXT. UPPER DECK - NIGHT', 'Enter opens the card');
+  await w.waitForTimeout(250);
+  const dlg = await box('[data-testid=sheet]');
+  ok(Math.abs(dlg.x + dlg.w / 2 - W / 2) < 2 && dlg.y > 20 && dlg.b < H - 20, 'it is a dialog in the middle of the window');
+  for (let i = 0; i < 60; i++) await w.keyboard.press('Tab');
+  ok(await w.evaluate(() => !!document.activeElement.closest('[data-testid=sheet]')), 'and Tab stays inside it');
+  await w.keyboard.press('Control+Shift+ArrowDown'); await w.keyboard.press('Alt+1');
+  ok(!!(await w.$('[data-testid=sheet]')) && !!(await w.$('.cards')), 'shortcuts wait while it is open');
+  await w.keyboard.press('Escape');
+  const cardWide = (await box('.cards .card')).w;
+  await w.$eval('[data-testid=card-size]', (e) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, '400'); e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await w.waitForTimeout(100);
+  ok((await box('.cards .card')).w > cardWide, 'the slider makes the cards larger');
+  await w.keyboard.press('Control+0');
+
+  // Find anything.
+  await w.keyboard.press('Alt+1');
+  await w.click('[data-testid=script] > .b:has-text("Fog.")'); await w.keyboard.press('End');
+  await w.keyboard.press('Control+k'); await w.waitForSelector('[data-testid=palette]');
+  await w.keyboard.type('page v');
+  await w.screenshot({ path: `${DIR}/w05-palette.png` });
+  eq(await w.$eval('[data-testid=palette] [aria-selected=true]', (e) => [e.querySelector('.grow').textContent, e.querySelector('kbd').textContent]), ['Page view', 'Alt+2'], 'Find anything finds an action and shows its keys');
+  await w.keyboard.press('Enter'); await w.waitForSelector('[data-testid=page-view]');
+  await w.keyboard.press('Alt+1'); await w.keyboard.press('Control+k'); await w.keyboard.type('cafe'); await w.keyboard.press('Enter');
+  await w.waitForFunction(() => document.querySelector('[data-testid=script] > .b.cur')?.textContent === 'INT. CAFE - DAY');
+  await w.keyboard.press('Control+k'); await w.keyboard.type('lamplighter'); await w.keyboard.press('Enter');
+  await w.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'The Lamplighter');
+  await w.keyboard.press('Control+k'); await w.keyboard.type('night ferry'); await w.keyboard.press('Enter');
+  await w.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Night Ferry');
+  await w.keyboard.press('Control+k'); await w.keyboard.type('tobias'); await w.keyboard.press('Enter');
+  await w.waitForSelector('[data-testid=sheet][aria-label*="TOBIAS"]');
+  ok(true, 'it goes to a scene, opens a script, opens a character');
+  await w.keyboard.press('Escape');
+
+  // Writing: the caret comes back, emphasis, a suggestion, the menu on a line.
+  await w.click('[data-testid=script] > .b:has-text("Fog.")'); await w.keyboard.press('End');
+  await w.keyboard.press('Control+k'); await w.keyboard.press('Escape'); await w.keyboard.type(' Thick.');
+  await w.keyboard.press('F1'); await w.waitForSelector('[data-testid=keys-sheet]');
+  await w.waitForTimeout(200); await w.screenshot({ path: `${DIR}/w06-keys.png` });
+  ok((await w.$$('[data-testid=keys-sheet] section > div')).length > 50, 'F1 shows every shortcut');
+  await w.keyboard.press('Escape'); await w.waitForTimeout(80); await w.keyboard.type(' Cold.');
+  ok((await wLines()).includes('action|Fog. Thick. Cold.'), 'after the palette or a dialog, typing goes on where it was');
+  for (let i = 0; i < 5; i++) await w.keyboard.press('Shift+ArrowLeft');
+  await w.keyboard.press('Control+b');
+  ok((await wLines()).includes('action|Fog. Thick. **Cold.**'), 'Ctrl+B marks the chosen words bold');
+  await w.keyboard.press('Control+b');
+  ok((await wLines()).includes('action|Fog. Thick. Cold.'), 'and takes the marks off again');
+  await w.keyboard.press('End'); await w.keyboard.press('Enter'); await w.keyboard.press('Control+3'); await w.keyboard.type('TO');
+  await w.waitForSelector('[data-testid=suggest]');
+  const caretAt = await box('[data-testid=script] > .b.cur'), offer = await box('[data-testid=suggest]');
+  ok(offer.y >= caretAt.b - 4 && offer.y < caretAt.b + 30, 'suggestions stand at the line being written');
+  await w.keyboard.press('Control+Space');
+  await w.waitForFunction(() => document.querySelector('[data-testid=script] > .b.cur')?.textContent.startsWith('TOBIAS'));
+  ok(true, 'Ctrl+Space takes the first');
+  await w.keyboard.press('Control+z'); await w.keyboard.press('Control+z');
+  await w.click('[data-testid=script] > .b:has-text("Wind.")', { button: 'right' }); await w.waitForSelector('[data-testid=menu]');
+  await w.screenshot({ path: `${DIR}/w07-menu.png` });
+  await w.click('[data-testid=menu] button:has-text("Duplicate the line")');
+  await w.waitForFunction(() => [...document.querySelectorAll('[data-testid=script] > .b')].filter((e) => e.textContent === 'Wind.').length === 2);
+  await w.click('[data-testid=script] > .b:has-text("Wind.")', { button: 'right' }); await w.click('[data-testid=menu] button:has-text("Delete the line")');
+  await w.waitForFunction(() => [...document.querySelectorAll('[data-testid=script] > .b')].filter((e) => e.textContent === 'Wind.').length === 1);
+  ok(true, 'the right button on a line duplicates it and deletes it');
+  await w.click('[data-testid=script] > .b:has-text("Wind.")', { button: 'right' }); await w.click('[data-testid=menu] [role=menuitemradio]:has-text("Transition")');
+  await w.waitForFunction(() => [...document.querySelectorAll('[data-testid=script] > .b')].find((e) => e.textContent === 'Wind.')?.dataset.t === 'transition');
+  await w.keyboard.press('Control+z');
+  await w.evaluate(() => navigator.clipboard.writeText('A bell rings.'));
+  await w.click('[data-testid=script] > .b:has-text("Steam.")'); await w.keyboard.press('End'); await w.keyboard.press('Enter');
+  await w.click('[data-testid=script] > .b.cur', { button: 'right' }); await w.click('[data-testid=menu] button:has-text("Paste")');
+  await w.waitForFunction(() => [...document.querySelectorAll('[data-testid=script] > .b')].some((e) => e.textContent === 'A bell rings.'));
+  ok(true, 'changes its kind, and pastes');
+  const own = await w.$eval('[data-testid=script] > .b', (e) => { const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, shiftKey: true }); e.dispatchEvent(ev); return ev.defaultPrevented; });
+  ok(!own && !(await w.$('[data-testid=menu]')), 'Shift with the right button leaves the browser’s own menu, with its spelling');
+  await w.keyboard.press('Control+s'); await w.waitForSelector('[data-testid=toast]:has-text("Saved")');
+  ok(true, 'Ctrl+S saves and says so');
+
+  // Zoom, pages side by side.
+  const font = () => w.$eval('[data-testid=script]', (e) => parseFloat(getComputedStyle(e).fontSize));
+  const f0 = await font();
+  await w.keyboard.press('Control+='); await w.waitForTimeout(80);
+  ok(Math.abs((await font()) - f0 * 1.1) < 0.1 && (await w.textContent('[data-testid=zoom]')) === '110%', 'Ctrl and + make the page larger');
+  await w.mouse.move(700, 400); await w.keyboard.down('Control'); await w.mouse.wheel(0, -120); await w.keyboard.up('Control'); await w.waitForTimeout(80);
+  eq(await w.textContent('[data-testid=zoom]'), '125%', 'so does the wheel with Ctrl');
+  await w.keyboard.press('Control+0'); await w.waitForTimeout(80);
+  ok(Math.abs((await font()) - f0) < 0.1, 'Ctrl+0 puts the usual size back');
+  await drop('long.fountain', 'Title: Long One\n\n' + Array.from({ length: 60 }, (_, i) => `INT. ROOM ${i + 1} - DAY\n\nOne line of action.\n\nANNA\nA short speech, and then another.\n`).join('\n'));
+  await w.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Long One');
+  await w.keyboard.press('Alt+2'); await w.waitForSelector('.sheet-page');
+  await w.click('[data-act=spread-two]'); await w.waitForTimeout(150);
+  const [p1, p2] = await w.$$eval('.sheet-wrap', (els) => els.slice(0, 2).map((e) => { const r = e.getBoundingClientRect(); return { t: Math.round(r.top), l: r.left, r: r.right }; }));
+  ok(p1.t === p2.t && p2.l > p1.r, 'two pages stand side by side');
+  await w.screenshot({ path: `${DIR}/w08-pages.png` });
+  await w.keyboard.press('Control+Shift+\\'); await w.keyboard.press('Control+\\'); await w.click('[data-act=zoom-reset]', { force: true }).catch(() => {});
+  await w.keyboard.press('Control+\\'); await w.keyboard.press('Control+Shift+\\');
+
+  // Split view.
+  await w.keyboard.press('Alt+1'); await w.keyboard.press('Alt+s'); await w.waitForSelector('[data-testid=split-pane] .card');
+  await w.click('[data-testid=scene-list] .nv-row:has-text("ROOM 40 -")');
+  await w.waitForFunction(() => { const e = document.querySelector('[data-testid=split-pane] .card.here'), b = document.querySelector('[data-testid=split-pane]').getBoundingClientRect(); const r = e?.getBoundingClientRect(); return e?.textContent.includes('ROOM 40 -') && r.top >= b.top - 5 && r.bottom <= b.bottom + 5; });
+  ok(true, 'in split view the cards follow the caret');
+  await w.click('[data-testid=split-pane] .card.here + .card .head');
+  await w.waitForFunction(() => document.querySelector('[data-testid=script] > .b.cur')?.textContent === 'INT. ROOM 41 - DAY');
+  ok(!(await w.$('[data-testid=sheet]')), 'and pressing a card takes the caret to its scene');
+  await w.screenshot({ path: `${DIR}/w09-split.png` });
+  const half = await box('[data-testid=split-pane]'), mid = await box('[data-edge=splitAt]');
+  await w.mouse.move(mid.x, 500); await w.mouse.down(); await w.mouse.move(mid.x - 60, 500, { steps: 5 }); await w.mouse.up(); await w.waitForTimeout(100);
+  ok(Math.abs((await box('[data-testid=split-pane]')).w - half.w - 60) <= 3, 'the line between the halves can be dragged');
+  await w.click('[data-split=pages]'); await w.waitForSelector('[data-testid=split-pane] .sheet-page');
+  await w.keyboard.press('Alt+ArrowUp');
+  await w.keyboard.press('End'); await w.keyboard.type('X');
+  await w.waitForFunction(() => [...document.querySelectorAll('[data-testid=split-pane] .r')].some((e) => e.textContent.includes('INT. ROOM 41 - DAYX') || e.textContent.includes('INT. ROOM 40 - DAYX')));
+  ok(true, 'the pages beside the writing show what is typed');
+  await w.waitForTimeout(300);
+  await w.screenshot({ path: `${DIR}/w10-split-pages.png` });
+  await w.keyboard.press('Alt+s');
+  ok(!(await w.$('[data-testid=split-pane]')), 'Alt+S closes it');
+
+  // Focus mode.
+  await w.keyboard.press('F11'); await w.waitForTimeout(300);
+  ok(!(await w.$('.topbar')) && !(await w.$('.foot')) && !(await there('.side')) && !(await there('[data-testid=pill]')) && (await there('[data-testid=script]')), 'F11 leaves only the page');
+  await w.screenshot({ path: `${DIR}/w11-focus.png` });
+  await w.mouse.move(700, 300); await w.mouse.move(700, 2); await w.waitForSelector('.topbar');
+  await w.mouse.move(700, 400); await w.waitForSelector('.topbar', { state: 'detached' });
+  ok(true, 'the top edge brings the bars back while the mouse is there');
+  await w.keyboard.press('Escape'); await w.waitForSelector('.topbar'); await w.waitForSelector('.foot');
+  ok(true, 'Escape leaves it');
+
+  // A graphic novel: pages, and the panels of the page being written.
+  await w.keyboard.press('Alt+n'); await w.waitForSelector('[data-testid=new-title]');
+  await w.fill('[data-testid=new-title]', 'Tin Moon'); await w.selectOption('[data-testid=new-format]', 'comic'); await w.press('[data-testid=new-title]', 'Enter');
+  await w.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Tin Moon');
+  await w.click('[data-testid=script] > .b[data-t=scene]'); await w.keyboard.press('Enter'); await w.keyboard.press('Control+7'); await w.keyboard.type('A tin moon over a field.'); await w.keyboard.press('Enter'); await w.keyboard.press('Control+7'); await w.keyboard.type('Closer.');
+  await w.waitForFunction(() => document.querySelectorAll('.nv-panel').length === 2);
+  eq(await w.$$eval('.nv-panel', (els) => els.map((e) => [e.querySelector('.n').textContent, e.querySelector('.grow').textContent, e.classList.contains('on')])), [['1', 'A tin moon over a field.', false], ['2', 'Closer.', true]], 'for a graphic novel the list has pages, and the panels of the page being written');
+  await w.click('.nv-panel'); await w.waitForFunction(() => document.querySelector('[data-testid=script] > .b.cur')?.textContent === 'A tin moon over a field.');
+  eq(await w.textContent('[data-rail=scenes] span'), 'Pages', 'and is called Pages');
+  await w.keyboard.press('Control+Shift+Enter'); await w.waitForFunction(() => document.querySelectorAll('[data-testid=scene-list] .nv-row').length === 2);
+  await wSaved();
+  await w.screenshot({ path: `${DIR}/w12-comic.png` });
+
+  // Every control has a name; nothing sticks out; a smaller window folds panels away instead of squeezing the page.
+  const noName = () => w.$$eval('.app button, .app input, .app select, .app textarea', (els) => els.filter((e) => e.getClientRects().length && !(e.getAttribute('aria-label') || e.title || e.textContent.trim() || e.labels?.length)).map((e) => e.outerHTML.slice(0, 120)));
+  for (const [tab, key] of [['scenes', 'Alt+1'], ['scripts', 'Alt+2'], ['tools', 'Alt+3'], ['tools', 'Alt+7']]) { await w.keyboard.press(key); if (!(await there(`#nav-${tab}`))) await w.click(`[data-rail=${tab}]`); eq(await noName(), [], `every control has a name (${tab}, ${key})`); }
+  await w.keyboard.press('Alt+1');
+  for (const [x, y] of [[1024, 700], [1920, 1080], [900, 700], [W, H]]) {
+    await w.setViewportSize({ width: x, height: y }); await w.waitForTimeout(250);
+    const v = await w.evaluate(() => ({ stage: document.querySelector('.stage').clientWidth, over: document.documentElement.scrollWidth - innerWidth, bars: [...document.querySelectorAll('.topbar button, .topbar .title, .foot > *, .pill button')].filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth + 1 || r.left < -1); }).length }));
+    ok(v.stage >= 540 && v.over <= 0 && v.bars === 0, `at ${x}x${y} the page keeps its room and nothing sticks out (${v.stage})`);
+    await w.screenshot({ path: `${DIR}/w13-${x}.png` });
+  }
+  // Made narrow and wide again, the window keeps what was typed a moment ago.
+  await w.click('[data-testid=script] > .b:has-text("Closer.")'); await w.keyboard.press('End'); await w.keyboard.type(' Still closer.');
+  await w.setViewportSize({ width: 700, height: 800 }); await w.waitForSelector('[data-act=menu]');
+  ok(!(await w.$('.pc')) && (await wLines()).some((l) => l.endsWith('Closer. Still closer.')), 'made narrow, the window is the phone’s layout, with the last words typed');
+  await w.setViewportSize({ width: W, height: H }); await w.waitForSelector('.pc .topbar');
+  ok((await wLines()).some((l) => l.endsWith('Closer. Still closer.')), 'and wide again, still');
+  await ctxW.close();
   }
 
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);

@@ -84,6 +84,12 @@
   - Native change: `TodayPlugin.java` gains `secure`, `MainActivity.java` reads the remembered setting before `super.onCreate`. Type-checked here with `javac` against `android-all` and the stand-ins; not built into an APK here.
   - Not tested: any of it on a real phone or PC. `FLAG_SECURE`, the cover in the recent-apps picture, a real Keystore or Credential Manager failure, and the automatic-backup lines (a browser has no backup folder, so that sheet cannot be opened in the browser test; its rules are unit-tested and Help is checked).
 
+- **The PC workspace** (stage 1 of the PC and graphic-novel work). In a window 900 px or wider the app is a workspace; under that nothing changed.
+  - Built: left sidebar (Scenes or Pages with panels, Scripts, Tools; filter, drag, width, Ctrl+\); right sidebar (everything about the scene, edited in place; the reference drawer as its second tab); Find anything (Ctrl+K); one registry of commands with their keys (F1 lists them); sheets as centred dialogs, wide ones in columns; zoom; two pages side by side; status bar; the pill as a toolbar; right-button menus; focus mode (F11); files dropped on the window; split view; choosing several cards; card size.
+  - Way-in changes in `tests/ui.mjs` for the wide size only: a selector that starts with `.side` first opens the sidebar tab it is in; the status text is looked for in `.title` or `.foot`. No check was removed.
+  - Not tried: a real Windows PC. Full screen, dropped files, Paste from the menu and Shift with the right button are proved in Chromium only; each has a step in Try this build.
+  - Still to come, in this order: the graphic-novel page planner, book tools and exports, the Windows shell. They go into `DOCK_TABS`, `SPLITS` and `commandList.ts`.
+
 ## Next
 
 Nothing is planned. The owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.

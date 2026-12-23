@@ -17,6 +17,7 @@ import { beatsFrom, isEmptyScript, scaffold, template } from '../planning/templa
 import { isZip, platform } from '../platform';
 import type { PickedFile } from '../platform';
 import { binScript, getSetting, getSketches, listScripts, loadScript, markDeleted, onWrites, putSetting, saveScript, settled } from '../store/db';
+import { tidyPc } from '../wide/layout';
 import { sampleScript } from './sample';
 import { DEFAULT_SETTINGS, app } from './state';
 import type { BoardTab, Settings, Sheet, Theme, View } from './state';
@@ -135,7 +136,7 @@ editor.onCaret = (caret) => {
 async function show(script: Script): Promise<void> {
   await saveNow();
   setRevision(script.revisions.active);
-  app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, caret: { i: 0, o: 0 } });
+  app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, cardSel: [], caret: { i: 0, o: 0 } });
   setSettings({ lastScript: script.id });
 }
 
@@ -359,17 +360,24 @@ export function apply(next: Block[], kind: 'structure' = 'structure'): boolean {
   return true;
 }
 
+/** A scene's record with a change in it. A field set to nothing is left out. */
+function changedMeta(old: SceneMeta | undefined, change: Partial<SceneMeta>): SceneMeta {
+  const meta: SceneMeta = { ...(old ?? { rev: 0, updatedAt: '' }), ...change, rev: (old?.rev ?? 0) + 1, updatedAt: now() };
+  for (const k of Object.keys(meta) as (keyof SceneMeta)[]) if (meta[k] === undefined || meta[k] === '') delete meta[k];
+  return meta;
+}
 export function setSceneMeta(sceneId: string, change: Partial<SceneMeta>): void {
   const s = app.getState().script;
   if (!s) return;
-  const old = s.scenes[sceneId];
-  const meta: SceneMeta = { ...(old ?? { rev: 0, updatedAt: '' }), ...change, rev: (old?.rev ?? 0) + 1, updatedAt: now() };
-  for (const k of Object.keys(meta) as (keyof SceneMeta)[]) if (meta[k] === undefined || meta[k] === '') delete meta[k];
-  updateScript({ scenes: { ...s.scenes, [sceneId]: meta } });
+  updateScript({ scenes: { ...s.scenes, [sceneId]: changedMeta(s.scenes[sceneId], change) } });
 }
 
 export function moveScene(id: string, beforeId: string | null): void {
   if (apply(structure.moveUnit(editor.getBlocks(), id, beforeId))) platform().buzz('click');
+}
+/** Several scenes moved together, keeping their order. */
+export function moveScenes(ids: readonly string[], beforeId: string | null): void {
+  if (apply(structure.moveUnits(editor.getBlocks(), ids, beforeId))) platform().buzz('click');
 }
 export function nudgeScene(id: string, dir: -1 | 1): void {
   if (apply(structure.nudgeUnit(editor.getBlocks(), id, dir))) platform().buzz('tick');
@@ -389,6 +397,14 @@ export function deleteUnit(id: string): void {
   toast('Removed. Undo brings it back.');
 }
 export function omitScene(id: string, omitted: boolean): void { apply(structure.setOmitted(editor.getBlocks(), id, omitted)); }
+/** Changes the record of several scenes at once (a colour or a status for every chosen card). */
+export function setScenesMeta(ids: readonly string[], change: Partial<SceneMeta>): void {
+  const s = app.getState().script;
+  if (!s || !ids.length) return;
+  const scenes = { ...s.scenes };
+  for (const id of ids) scenes[id] = changedMeta(scenes[id], change);
+  updateScript({ scenes });
+}
 
 // Beats.
 const stamp = (b: Beat, change: Partial<Beat>): Beat => ({ ...b, ...change, rev: b.rev + 1, updatedAt: now() });
@@ -536,6 +552,8 @@ export function setPagesLocked(on: boolean): void {
 /** Filled in by src/ui/tools.ts (the Phase 3 tools), which builds on this file. */
 /** `wrote` and `bootMore` are filled in by src/ui/more.ts. */
 export const hooks = {
+  /** Filled in by src/wide/ while the PC workspace is up: the reference drawer is a tab of its right sidebar. */
+  wideRef: null as (() => void) | null,
   stopRead: () => {}, bootTools: async () => {}, bootSync: async () => {}, backupFile: async (_text: string): Promise<boolean> => false,
   wrote: (_before: readonly Block[], _after: readonly Block[]) => {}, bootMore: async (_firstRun: boolean) => {},
   /** Filled in by src/ui/desk.ts: a reader's notes file. Answers true when the file was one (whether or not its script is here). */
@@ -556,6 +574,7 @@ export async function boot(): Promise<void> {
   const saved = await getSetting<Partial<Settings>>('settings', {});
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
   if (!(settings.theme in THEME_BG)) settings.theme = 'linen';
+  settings.pc = tidyPc(saved.pc);
   const firstRun = !saved.deviceId;
   if (!settings.deviceId) settings.deviceId = uid();
   if (!settings.deviceName) settings.deviceName = platform().kind === 'android' ? 'Phone' : platform().kind === 'windows' ? 'PC' : 'Browser';

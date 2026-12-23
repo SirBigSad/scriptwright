@@ -48,6 +48,11 @@ export const NEWS: { id: string; title: string; items: string[]; /** Steps for t
     { id: 'remind-restart', text: 'With the reminder on, restart the phone and do not open the app: the notification should still come at its time.', only: ['android'] },
     { id: 'handwriting', text: 'Phone Settings, Advanced features, S Pen: turn on S Pen to text. In a script, write a few words on a line with the pen. They should become typed letters on that line, and Enter and the pill should still work. Try the Samsung keyboard’s handwriting button too.', only: ['android'] },
     { id: 'win-dictate', text: 'Menu, Dictate: it should say the app cannot listen and name the Windows key and H. Tap the box, press the Windows key and H, and speak: the words should appear and be sorted into lines.', only: ['windows'] },
+    { id: 'pc-drop', text: 'Drag a script file from a folder onto the Scriptwright window: it should say “Let go to open it”, and open it.', only: ['windows'] },
+    { id: 'pc-focus', text: 'Press F11: only the page should be left, over the whole screen. Move the mouse to the very top: the bars come back. Press Esc: everything is back and the window is its old size.', only: ['windows'] },
+    { id: 'pc-spell', text: 'Write a misspelt word, hold Shift and press the right mouse button on it: spelling suggestions should be offered. Without Shift the app’s own menu opens.', only: ['windows'] },
+    { id: 'pc-paste', text: 'Copy some text elsewhere, press the right mouse button on a line and choose Paste. If Windows does not let the app read it, it should say to press Ctrl+V.', only: ['windows'] },
+    { id: 'pc-keys', text: 'Press Ctrl+K, type a few letters of a scene and press Enter. Then try Ctrl and + , Alt+S and Ctrl+\\ (the backslash key). F1 lists the rest.', only: ['windows'] },
     { id: 'status-large', text: 'Look: text size 150%. The line under the title at the top should still end in “saved”, not be cut off.' },
   ],
 };

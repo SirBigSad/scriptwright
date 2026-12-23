@@ -53,7 +53,7 @@ function TakesRef() {
   const line = blocks[Math.min(caret.i, blocks.length - 1)];
   const takes = (row && script?.scenes[row.id]?.takes) || [];
   const live = useMemo(() => (row ? sceneBlocks(blocks, row.id).length : 0), [blocks, row]);
-  if (!takes.length && !line?.takes?.length) return <p className="hint">No takes for this line or scene. The Takes button on the pill keeps one.</p>;
+  if (!takes.length && !line?.takes?.length) return <p className="hint">No takes for this line or scene. The Takes button beside the kinds of line keeps one.</p>;
   return (
     <>
       {(line?.takes ?? []).map((t) => <div key={t.id} className="entry flat"><b>Another wording of this line</b><span className="mono">{t.text}</span></div>)}
@@ -68,23 +68,37 @@ function TakesRef() {
   );
 }
 
-export function RefDrawer() {
+function RefTabs() {
   const tab = useApp((s) => s.refTab);
+  return (
+    <div className="seg" role="tablist">
+      {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setRefTab(t.id)} data-ref={t.id}>{t.label}</button>)}
+    </div>
+  );
+}
+function RefNow() {
+  const tab = useApp((s) => s.refTab);
+  return (
+    <div className="ref-body">
+      {tab === 'scratch' && <ScratchList compact />}
+      {tab === 'bible' && <BibleRef />}
+      {tab === 'beats' && <BeatsRef />}
+      {tab === 'takes' && <TakesRef />}
+      {tab === 'cast' && <CastRef />}
+    </div>
+  );
+}
+/** The same tabs and words without a frame of their own, for the right sidebar of the PC workspace. */
+export function RefBody() { return <><RefTabs /><RefNow /></>; }
+
+export function RefDrawer() {
   return (
     <aside className="ref" data-testid="ref-drawer" aria-label="Reference drawer">
       <header>
-        <div className="seg" role="tablist">
-          {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setRefTab(t.id)} data-ref={t.id}>{t.label}</button>)}
-        </div>
+        <RefTabs />
         <button className="icon-btn" aria-label="Close the reference drawer" onClick={toggleRef}><IconClose /></button>
       </header>
-      <div className="ref-body">
-        {tab === 'scratch' && <ScratchList compact />}
-        {tab === 'bible' && <BibleRef />}
-        {tab === 'beats' && <BeatsRef />}
-        {tab === 'takes' && <TakesRef />}
-        {tab === 'cast' && <CastRef />}
-      </div>
+      <RefNow />
     </aside>
   );
 }

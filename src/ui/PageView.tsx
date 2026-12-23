@@ -1,6 +1,6 @@
 // The page view: the script exactly as it will print, one sheet per page, straight from the page
 // counting. Tap a line to go and write there.
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LAYOUT, LINES, PAPER } from '../pagination/paginate';
 import type { Cell, Page } from '../pagination/paginate';
 import { TEXT_LEFT } from '../model/formats';
@@ -9,6 +9,8 @@ import { pageMargins } from '../features/print';
 import type { PageMargin } from '../features/print';
 import { goToBlock } from './actions';
 import { useApp } from './state';
+import { PAGE_GAP, spreadOf } from '../wide/layout';
+import type { Spread } from '../wide/layout';
 
 const PX = 96;            // pixels to the inch on screen
 const LINE = 16;          // 6 lines to the inch
@@ -52,8 +54,24 @@ function Sheet({ page, w, h, right, numbers, showNumber, revs, P, m, perPage }: 
   );
 }
 
-export function PageView() {
-  const layout = useApp((s) => s.layout);
+/** What the PC workspace asks of the page view. A phone gives nothing and gets one page across, fitted to the screen. */
+export interface PageWide {
+  /** In percent; 0 fits the pages to the room there is. */
+  zoom: number;
+  spread: Spread;
+  /** The line the caret is in: its place is kept in view. */
+  follow: string | null;
+  /** Draw only the pages near what is seen: for the split view, where the pages change while someone types. */
+  near?: boolean;
+  /** Told how the pages stand, for the zoom control. */
+  onFit?: (percent: number, cols: number) => void;
+}
+
+export function PageView({ wide }: { wide?: PageWide } = {}) {
+  const now = useApp((s) => s.layout);
+  const later = useDeferredValue(now);
+  // Beside the writing, the pages may lag a moment so that typing never waits for them.
+  const layout = wide?.near ? later : now;
   const scenes = useApp((s) => s.scenes);
   const blocks = useApp((s) => s.blocks);
   const sets = useApp((s) => s.script?.revisions.sets);
@@ -66,17 +84,66 @@ export function PageView() {
   // The text ends an inch from the right edge.
   const right = Math.min(LAYOUT.right, PAPER[paper].w - 1);
 
-  const ready = !!layout;
+  const ready = !!layout, count = layout?.pages.length ?? 1;
+  const zoom = wide?.zoom, spread = wide?.spread;
+  const [cols, setCols] = useState(1);
+  const [seen, setSeen] = useState<[number, number]>([0, 3]);
   useEffect(() => {
     // Nothing is drawn until the pages are counted, so there may be nothing to measure yet.
     const el = wrapRef.current;
     if (!el) return;
-    const fit = () => setScale(Math.min(1, (el.clientWidth - 16) / w));
+    const fit = () => {
+      if (zoom === undefined || !spread) { setScale(Math.min(1, (el.clientWidth - 16) / w)); return; }
+      const r = spreadOf(el.clientWidth, w, zoom, spread, count);
+      setScale(r.scale); setCols(r.cols);
+    };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [w, ready]);
+  }, [w, ready, zoom, spread, count]);
+
+  // The same words stay in the middle when the pages change size.
+  const was = useRef({ scale, cols });
+  const onFit = wide?.onFit;
+  useLayoutEffect(() => {
+    const el = wrapRef.current, old = was.current;
+    was.current = { scale, cols };
+    onFit?.(Math.round(scale * 100), cols);
+    if (!el || (old.scale === scale && old.cols === cols) || !wide) return;
+    const k = (scale / old.scale) * (old.cols / cols);
+    el.scrollTop = (el.scrollTop + el.clientHeight / 2) * k - el.clientHeight / 2;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of size moves the pages
+  }, [scale, cols, ready]);
+
+  // Which pages are near enough to be drawn.
+  const near = !!wide?.near;
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || !near) return;
+    const look = () => {
+      const row = h * scale + PAGE_GAP, a = Math.max(0, Math.floor(el.scrollTop / row) - 1) * cols, b = (Math.ceil((el.scrollTop + el.clientHeight) / row) + 1) * cols;
+      setSeen((s) => (s[0] === a && s[1] === b ? s : [a, b]));
+    };
+    look();
+    el.addEventListener('scroll', look, { passive: true });
+    const ro = new ResizeObserver(look);
+    ro.observe(el);
+    return () => { el.removeEventListener('scroll', look); ro.disconnect(); };
+  }, [near, h, scale, cols, ready]);
+
+  // Follows the caret: scrolls only when its line is out of sight.
+  const follow = wide?.follow ?? null;
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || !follow || !layout) return;
+    const p = layout.pages.findIndex((x) => x.rows.some((r) => r.blockId === follow || r.l?.blockId === follow || r.r?.blockId === follow));
+    const sheet = el.querySelectorAll<HTMLElement>('.sheet-wrap')[p];
+    if (!sheet) return;
+    const k = layout.pages[p].rows.findIndex((r) => r.blockId === follow || r.l?.blockId === follow || r.r?.blockId === follow);
+    const box = el.getBoundingClientRect(), y = sheet.getBoundingClientRect().top + (PX + k * LINE) * scale - box.top;
+    if (y < 30 || y > box.height - 60) el.scrollTo({ top: el.scrollTop + y - box.height * 0.3 });
+  }, [follow, layout, scale, cols]);
 
   if (!layout) return null;
   const P = layout.profile;
@@ -90,11 +157,11 @@ export function PageView() {
   };
   return (
     <div ref={wrapRef} className="scroll" data-testid="page-view" onClick={onClick}>
-      <div className="pages">
+      <div className={`pages${cols > 1 ? ' pair' : ''}`}>
         {layout.pages.map((p, k) => (
           <div key={p.n} className="sheet-wrap" style={{ width: w * scale, height: h * scale }}>
             <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', width: w, height: h }}>
-              <Sheet page={p} w={w} h={h} right={right} numbers={numbers} showNumber={k > 0} revs={revs} P={P} m={margins?.[k]} perPage={layout.perPage} />
+              {near && (k < seen[0] || k >= seen[1]) ? <div className="sheet-page" style={{ width: w, height: h }} /> : <Sheet page={p} w={w} h={h} right={right} numbers={numbers} showNumber={k > 0} revs={revs} P={P} m={margins?.[k]} perPage={layout.perPage} />}
             </div>
           </div>
         ))}

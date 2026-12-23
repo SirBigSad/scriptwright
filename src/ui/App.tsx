@@ -2,6 +2,7 @@ import { Editor } from '../editor/Editor';
 import { Pill } from '../editor/Pill';
 import { Component, useEffect } from 'react';
 import type { ReactNode } from 'react';
+import { useWideUi, wideNow } from '../wide/load';
 import { openSheet, redo, setDrawer, setView, undo } from './actions';
 import { LockScreen, useSprintLeft } from '../features/KitSheets';
 import { RefDrawer } from '../features/RefDrawer';
@@ -95,6 +96,7 @@ class Guard extends Component<{ children: ReactNode }, { broken: boolean }> {
 export function App() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (wideNow()) return; // the PC workspace has every shortcut in one list (src/wide/commandList.ts)
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') { e.preventDefault(); if (!app.getState().locked) openSheet('find'); }
     };
     window.addEventListener('keydown', key);
@@ -110,34 +112,43 @@ function Shell() {
   const toast = useApp((s) => s.toast);
   const syncing = useApp((s) => s.syncing);
   const refOpen = useApp((s) => s.refOpen);
+  const zoom = useApp((s) => s.settings.pc.zoom);
   const readState = useApp((s) => s.readState);
   const locked = useApp((s) => s.locked);
+  // The PC workspace, in a wide window: bars and panels round the same page. The Editor keeps its
+  // place in this tree when a window is made wide or narrow, so nothing typed is ever loaded again.
+  const wide = useWideUi();
   if (!ready) return null;
   return (
     <>
     {/* While locked, everything behind the lock screen is out of reach of taps, keys and screen readers. */}
-    <div className="app" inert={locked}>
-      <TopBar />
+    <div className={wide ? 'app pc' : 'app'} inert={locked}>
+      {wide ? <wide.Bar /> : <TopBar />}
       <div className="body">
-        <aside className="side"><Panel /></aside>
-        <main className={`main${refOpen ? ' with-ref' : ''}`}>
-          <div className="stage">
-            <Editor hidden={view !== 'write'} />
-            {view === 'pages' && <PageView />}
-            {view === 'board' && <Board />}
-            {view === 'series' && <Series />}
-            {view === 'write' && (readState === 'off' ? <Pill /> : <ReadBar />)}
+        {wide ? <wide.Side /> : <aside className="side"><Panel /></aside>}
+        <main className={`main${refOpen && !wide ? ' with-ref' : ''}`}>
+          <div className="halves">
+            <div className="stage">
+              <Editor hidden={view !== 'write'} zoom={wide ? zoom / 100 : undefined} />
+              {view === 'pages' && (wide ? <wide.PagesArea /> : <PageView />)}
+              {view === 'board' && (wide ? <wide.BoardArea /> : <Board />)}
+              {view === 'series' && <Series />}
+              {view === 'write' && (readState === 'off' ? <Pill wide={!!wide} /> : <ReadBar />)}
+            </div>
+            {wide && <wide.SidePane />}
           </div>
-          {refOpen && <RefDrawer />}
+          {wide ? <wide.Dock /> : refOpen && <RefDrawer />}
         </main>
       </div>
-      {drawer && (
+      {wide && <wide.Foot />}
+      {drawer && !wide && (
         <>
           <div className="scrim" onClick={() => setDrawer(false)} />
           <nav className="drawer" data-testid="drawer"><div style={{ overflowY: 'auto', padding: '6px 8px 24px' }}><Panel /></div></nav>
         </>
       )}
       <Sheets />
+      {wide && <wide.Over />}
       {syncing && <div className="busy" role="status" data-testid="syncing"><div><b>Syncing…</b><span>Reading the repo, merging, and sending what changed.</span></div></div>}
       {toast && !locked && <div className="toast" role="status" data-testid="toast">{toast}</div>}
     </div>

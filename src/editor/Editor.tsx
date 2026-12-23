@@ -99,7 +99,8 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
   if (marks.innerHTML !== html) marks.innerHTML = html;
 }
 
-export function Editor({ hidden }: { hidden: boolean }) {
+/** `zoom` is the PC workspace's page zoom: 1 is the usual size. A phone leaves it out. */
+export function Editor({ hidden, zoom }: { hidden: boolean; zoom?: number }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const marksRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -128,6 +129,7 @@ export function Editor({ hidden }: { hidden: boolean }) {
   }, [reading, layout]);
   const fade = useApp((s) => s.settings.focusFade);
   const typewriter = useApp((s) => s.settings.typewriter);
+  const textSize = useApp((s) => s.settings.textSize);
 
   useLayoutEffect(() => {
     editor.mount(rootRef.current!);
@@ -168,7 +170,7 @@ export function Editor({ hidden }: { hidden: boolean }) {
     const ro = new ResizeObserver(run);
     ro.observe(rootRef.current!.parentElement!);
     return () => ro.disconnect();
-  }, [layout, scenes, hidden, revisions, pinPics]);
+  }, [layout, scenes, hidden, revisions, pinPics, zoom]);
 
   // The line being written, for focus fade.
   useEffect(() => {
@@ -179,7 +181,7 @@ export function Editor({ hidden }: { hidden: boolean }) {
 
   return (
     <div ref={scrollRef} className={`scroll${fade ? ' fade' : ''}`} style={hidden ? { display: 'none' } : undefined} data-testid="write-view">
-      <div className="paper">
+      <div className="paper" style={zoom && zoom !== 1 ? { '--ts': String((textSize / 100) * zoom) } as React.CSSProperties : undefined}>
         <div ref={marksRef} className="marks" onClick={(e) => { const id = (e.target as HTMLElement).closest<HTMLElement>('[data-pin]')?.dataset.pin; if (id) openSheet('ink', `pin|${id}`); }} />
         <div ref={rootRef} className="script" role="textbox" aria-multiline="true" aria-label="Script" data-testid="script" />
       </div>

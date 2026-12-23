@@ -248,7 +248,7 @@ export const clearTimed = (sceneId: string): void => setSceneMeta(sceneId, { tim
 // ---------- series ----------
 export const setSeriesTab = (seriesTab: SeriesTab) => app.setState({ seriesTab });
 export const setRefTab = (refTab: RefTab) => app.setState({ refTab });
-export const toggleRef = (): void => { app.setState({ refOpen: !app.getState().refOpen, drawer: false }); };
+export const toggleRef = (): void => { if (hooks.wideRef) { hooks.wideRef(); return; } app.setState({ refOpen: !app.getState().refOpen, drawer: false }); };
 export const pickShow = (showId: string | null) => app.setState({ showId });
 
 async function writeShow(s: Show): Promise<void> {

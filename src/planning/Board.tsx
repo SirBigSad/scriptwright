@@ -1,13 +1,14 @@
 // The structure screen: the same script as index cards, as beats, as an outline and as a map.
 // Everything here edits the script itself, so a change shows on the page at once and the other way round.
-import { useMemo } from 'react';
+import { createContext, useContext, useMemo } from 'react';
+import type { ReactNode } from 'react';
 import type { Beat, Script } from '../model/ast';
 import type { SceneRow } from '../model/rules';
 import { eighths } from '../pagination/paginate';
 import type { PageLayout } from '../pagination/paginate';
-import { addAct, addBeat, addSceneAfter, editor, goToBlock, moveBeat, moveScene, nudgeScene, openSheet, setBoardTab } from '../ui/actions';
+import { addAct, addBeat, addSceneAfter, editor, goToBlock, moveBeat, moveScene, moveScenes, nudgeScene, openSheet, setBoardTab } from '../ui/actions';
 import { IconPlus } from '../ui/icons';
-import { useApp } from '../ui/state';
+import { app, useApp } from '../ui/state';
 import type { BoardTab } from '../ui/state';
 import { units } from './structure';
 import { useDragSort } from './useDragSort';
@@ -40,28 +41,40 @@ function useBoard() {
   return { script, scenes, layout, blocks, len, beatOf };
 }
 
+/** What the PC workspace adds to the board; a phone has none of it. `here` is the scene the caret is in. */
+export interface WideBoard { here: string | null }
+export const WideBoardContext = createContext<WideBoard | null>(null);
+/** The cards of a PC can be stepped through with the keyboard: the first, or the chosen one, takes the Tab key. */
+const wideCard = (w: WideBoard | null, sel: readonly string[], id: string, k: number) => (w
+  ? { cls: `${sel.includes(id) ? ' sel' : ''}${w.here === id ? ' here' : ''}`, tab: { tabIndex: (sel.length ? sel[sel.length - 1] === id : k === 0) ? 0 : -1 } }
+  : { cls: '', tab: {} });
+/** A chosen card takes the others that are chosen along with it. */
+const moveCards = (id: string, before: string | null) => { const { cardSel } = app.getState(); if (cardSel.length > 1 && cardSel.includes(id)) moveScenes(cardSel, before); else moveScene(id, before); };
+
 const STATUS = { idea: 'Idea', draft: 'Draft', done: 'Done' } as const;
 
 // ---------- cards ----------
 function Cards() {
   const { script, scenes, layout, blocks, len, beatOf } = useBoard();
   const order = useMemo(() => scenes.map((s) => s.id), [scenes]);
-  const drag = useDragSort(order, moveScene);
+  const wide = useContext(WideBoardContext);
+  const sel = useApp((s) => s.cardSel);
+  const drag = useDragSort(order, moveCards, !!wide);
   if (!scenes.length) return <Empty text="No scenes yet." action="Add the first scene" onAction={() => openSheet('scene', addSceneAfter(null))} />;
   return (
     <div className="cards" onPointerDown={drag.onPointerDown} data-testid="cards">
-      {scenes.map((s) => {
-        const m = script.scenes[s.id];
+      {scenes.map((s, k) => {
+        const m = script.scenes[s.id], w = wideCard(wide, sel, s.id, k);
         const beat = m?.beatId ? beatOf.get(m.beatId) : undefined;
         const omitted = blocks[s.i]?.omitted;
         return (
-          <article key={s.id} className={`card${drag.cls(s.id)}${omitted ? ' omitted' : ''}`} data-card-id={s.id} style={{ '--ribbon': m?.color ?? 'var(--line)' } as React.CSSProperties}>
+          <article key={s.id} {...w.tab} className={`card${drag.cls(s.id)}${omitted ? ' omitted' : ''}${w.cls}`} data-card-id={s.id} aria-label={wide ? `Scene ${s.n}: ${s.head || 'Untitled scene'}` : undefined} style={{ '--ribbon': m?.color ?? 'var(--line)' } as React.CSSProperties}>
             <header>
               <span className="no">{s.n}</span>
               <button className="head" onClick={() => openSheet('scene', s.id)}>{s.head || 'Untitled scene'}</button>
               <Grip />
             </header>
-            <button className="text" onClick={() => openSheet('scene', s.id)}>{omitted ? 'Omitted' : m?.synopsis || s.syn || 'Tap to say what happens.'}</button>
+            <button className="text" onClick={() => openSheet('scene', s.id)}>{omitted ? 'Omitted' : m?.synopsis || s.syn || (wide ? 'Say what happens.' : 'Tap to say what happens.')}</button>
             <footer>
               <span>p.{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1} · {eighths(len.get(s.id) ?? 0, layout?.perPage)}</span>
               {(m?.plots ?? []).map((pid) => { const p = script.plots.find((x) => x.id === pid); return p ? <span key={pid} className="tag plot" style={{ '--ribbon': p.color } as React.CSSProperties}><i />{p.name}</span> : null; })}
@@ -81,7 +94,9 @@ function Cards() {
 function Beats() {
   const { script, scenes } = useBoard();
   const order = useMemo(() => script.beats.map((b) => b.id), [script.beats]);
-  const drag = useDragSort(order, moveBeat);
+  const wide = useContext(WideBoardContext);
+  const sel = useApp((s) => s.cardSel);
+  const drag = useDragSort(order, moveBeat, !!wide);
   const linked = (b: Beat) => scenes.filter((s) => script.scenes[s.id]?.beatId === b.id);
   return (
     <>
@@ -94,15 +109,15 @@ function Beats() {
         : (
           <div className="cards" onPointerDown={drag.onPointerDown} data-testid="beats">
             {script.beats.map((b, k) => {
-              const sc = linked(b);
+              const sc = linked(b), w = wideCard(wide, sel, b.id, k);
               return (
-                <article key={b.id} className={`card beat${drag.cls(b.id)}`} data-card-id={b.id} style={{ '--ribbon': b.color ?? 'var(--line)' } as React.CSSProperties}>
+                <article key={b.id} {...w.tab} className={`card beat${drag.cls(b.id)}${w.cls}`} data-card-id={b.id} aria-label={wide ? `Beat ${k + 1}: ${b.title || 'Untitled beat'}` : undefined} style={{ '--ribbon': b.color ?? 'var(--line)' } as React.CSSProperties}>
                   <header>
                     <span className="no">{k + 1}</span>
                     <button className="head" onClick={() => openSheet('beat', b.id)}>{b.title || 'Untitled beat'}</button>
                     <Grip />
                   </header>
-                  <button className="text" onClick={() => openSheet('beat', b.id)}>{b.text || 'Tap to write this beat.'}</button>
+                  <button className="text" onClick={() => openSheet('beat', b.id)}>{b.text || (wide ? 'Write this beat.' : 'Tap to write this beat.')}</button>
                   <footer>
                     {b.at !== undefined && <span>about {Math.round(b.at * 100)}%</span>}
                     {sc.map((s) => <button key={s.id} className="tag link" onClick={() => goToBlock(s.id)}>Scene {s.n}</button>)}
@@ -120,6 +135,7 @@ function Beats() {
 // ---------- outline ----------
 function Outline() {
   const { script, scenes, blocks, layout } = useBoard();
+  const wide = useContext(WideBoardContext);
   const byId = new Map(scenes.map((s) => [s.id, s]));
   const us = units(blocks).filter((u) => u.kind !== 'pre');
   return (
@@ -144,7 +160,7 @@ function Outline() {
           if (!s) return null;
           const m = script.scenes[u.id];
           return (
-            <div key={u.id} className="ol-row" data-unit={u.id} style={{ '--ribbon': m?.color ?? 'transparent' } as React.CSSProperties}>
+            <div key={u.id} className={`ol-row${wide?.here === u.id ? ' here' : ''}`} data-unit={u.id} style={{ '--ribbon': m?.color ?? 'transparent' } as React.CSSProperties}>
               <span className="no">{s.n}</span>
               <button className="grow" onClick={() => openSheet('scene', u.id)}>
                 <b>{s.head || 'Untitled scene'}</b>
@@ -222,17 +238,22 @@ function Empty({ text, action, onAction }: { text: string; action?: string; onAc
 
 const TABS: { id: BoardTab; label: string }[] = [{ id: 'cards', label: 'Cards' }, { id: 'beats', label: 'Beats' }, { id: 'outline', label: 'Outline' }, { id: 'map', label: 'Map' }];
 
-export function Board() {
-  const tab = useApp((s) => s.boardTab);
+/** `only` shows one of the four with no tabs (the split view has its own); `tools` stands beside the tabs on a PC. */
+export function Board({ only, tools }: { only?: BoardTab; tools?: ReactNode } = {}) {
+  const chosen = useApp((s) => s.boardTab);
+  const tab = only ?? chosen;
   const script = useApp((s) => s.script) as Script | null;
   if (!script) return null;
   // The page may hold typing the cards have not seen yet.
   void editor;
+  const tabs = (
+    <div className="seg board-tabs" role="tablist">
+      {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setBoardTab(t.id)} data-tab={t.id}>{t.label}</button>)}
+    </div>
+  );
   return (
     <div className="scroll board" data-testid="board">
-      <div className="seg board-tabs" role="tablist">
-        {TABS.map((t) => <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => setBoardTab(t.id)} data-tab={t.id}>{t.label}</button>)}
-      </div>
+      {!only && (tools ? <div className="board-head">{tabs}{tools}</div> : tabs)}
       {tab === 'cards' && <Cards />}
       {tab === 'beats' && <Beats />}
       {tab === 'outline' && <Outline />}
