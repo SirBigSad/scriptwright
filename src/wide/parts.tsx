@@ -1,6 +1,7 @@
 // Small pieces the PC workspace is built from: the draggable edge between panels, a tooltip's words, the empty state.
 import { useDeferredValue, useRef } from 'react';
 import { profileOf } from '../model/formats';
+import { sceneOf } from '../model/rules';
 import { useApp } from '../ui/state';
 import { command, keysOf } from './commandList';
 import type { CommandId } from './commandList';
@@ -14,7 +15,14 @@ export const keyText = (id: CommandId): string => { const k = keysOf(id)[0]; ret
  *  later, all of one piece, so a long script never makes typing wait for its lists. */
 export function useBeside() {
   const script = useApp((s) => s.script), blocks = useApp((s) => s.blocks), scenes = useApp((s) => s.scenes), layout = useApp((s) => s.layout), at = useApp((s) => s.caret.i);
-  return { script: useDeferredValue(script), blocks: useDeferredValue(blocks), scenes: useDeferredValue(scenes), layout: useDeferredValue(layout), at: useDeferredValue(at) };
+  const late = useDeferredValue(blocks), lateAt = useDeferredValue(at);
+  // Only typing is waited for: when nothing but the caret moved, every list follows it at once.
+  return { script: useDeferredValue(script), blocks: late, scenes: useDeferredValue(scenes), layout: useDeferredValue(layout), at: late === blocks ? at : lateAt };
+}
+/** The scene the caret is in, for the list, the foot and the split view alike, so they always name the same one. */
+export function useHere() {
+  const { scenes, at } = useBeside(), k = sceneOf(scenes, at);
+  return { k, scenes, id: scenes[k]?.id ?? null };
 }
 /** A button's tooltip: what it does, and its keys. */
 export function useTip(): (id: CommandId, name?: string) => string {

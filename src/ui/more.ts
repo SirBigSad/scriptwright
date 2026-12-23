@@ -114,7 +114,7 @@ export async function exportPlan(kind: 'cards' | 'beats' | 'outline'): Promise<v
     let bytes: Uint8Array;
     if (kind === 'outline') bytes = await linesPdf(`${script.title}: outline`, outlineLines(blocks, layout, script, profileOf(script.format)), fonts, script.paper);
     else {
-      const cards = kind === 'cards' ? sceneCards(blocks, layout, script, profileOf(script.format)) : beatCards(blocks, script);
+      const cards = kind === 'cards' ? sceneCards(blocks, layout, script, profileOf(script.format)) : beatCards(blocks, script, !!profileOf(script.format).letters);
       if (!cards.length) { toast(kind === 'cards' ? 'There are no scenes to print yet.' : 'There are no beats to print yet.'); return; }
       bytes = await cardsPdf(`${script.title}: ${kind === 'cards' ? 'scene cards' : 'beats'}`, cards, fonts, script.paper);
     }

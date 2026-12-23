@@ -88,11 +88,23 @@
   - Built: left sidebar (Scenes or Pages with panels, Scripts, Tools; filter, drag, width, Ctrl+\); right sidebar (everything about the scene, edited in place; the reference drawer as its second tab); Find anything (Ctrl+K); one registry of commands with their keys (F1 lists them); sheets as centred dialogs, wide ones in columns; zoom; two pages side by side; status bar; the pill as a toolbar; right-button menus; focus mode (F11); files dropped on the window; split view; choosing several cards; card size.
   - Way-in changes in `tests/ui.mjs` for the wide size only: a selector that starts with `.side` first opens the sidebar tab it is in; the status text is looked for in `.title` or `.foot`. No check was removed.
   - Not tried: a real Windows PC. Full screen, dropped files, Paste from the menu and Shift with the right button are proved in Chromium only; each has a step in Try this build.
-  - Still to come, in this order: the graphic-novel page planner, book tools and exports, the Windows shell. They go into `DOCK_TABS`, `SPLITS` and `commandList.ts`.
+  - Still to come after the next entry: the graphic-novel page planner and its guide, a game script, books, the Windows shell. They go into `DOCK_TABS`, `SPLITS` and `commandList.ts`.
+
+- **Guides, tours and the research polish** (stage 2 of the PC and graphic-novel work): screenplay, stage play, sitcom and radio.
+  - Built for all four: How this format works (Help, the menu, New script, Ctrl+K), with a numbered picture of a real page; a short tour on a practice script; tips on empty lines (Look turns them off); Before you send it, and Clean copy to send (Export).
+  - Screenplay: pages as before to the letter (fingerprint and 400 made-up scripts compared with the old code). New: a switch for plain headings.
+  - Stage play: directions keep a clear line below, no slant; Cast, place and time page; act-scene-page numbers (I-2-16) by choice; sung lines.
+  - Sitcom: scenes lettered, who is in the scene counted live, (HOW) runs into the speech, entrances and exits underlined; both automatic parts can be turned off.
+  - Radio: cues numbered down each page as before, or plain scenes by choice; where the voice stands is offered in brackets; a sound said too vaguely is listed in Check, never while writing.
+  - An older stage play or sitcom can come out at a different number of pages; Look says so. No word is changed.
+  - Fixed on the PC: the buttons over the page keep to one row; messages stand in the foot bar; the list, foot and split cards name the same scene. Fixed everywhere: the lines that show where a page ends stood a little too low and ran through the first line of the next page.
+  - Chosen where the research was not sure: plain page numbers in a play (act-scene-page is common but older); numbered cues for radio (both ways are in use); bold headings stay on in a screenplay; one inch margins and the sitcom's exact indents differ from show to show and no house style could be confirmed. The research pages were read as search quotes, not opened.
+  - Changed on purpose in `tests/ui.mjs`: the stage play's (HOW) button is called How, not Aside. The unit test of the sitcom's bracket follows its new place.
+  - Not tried: a real phone or PC; a printed copy of any of the four.
 
 ## Next
 
-Nothing is planned. The owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
+The graphic novel (planner, guide, book tools), then the game script and books. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
 
 ## Key files
 

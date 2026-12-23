@@ -93,7 +93,7 @@ export function report(blocks: readonly Block[], layout: PageLayout | null, P: P
     places: [...places.values()].sort((a, b) => b.scenes - a.scenes || a.place.localeCompare(b.place)),
     sceneList,
     totals: { pages: layout?.pages.length ?? 0, scenes: rows.length, words, dialogue, action, ...(comic ? { panels: panelsAll, mostPanels } : {}) },
-    ...(P === SCREENPLAY ? {} : { unit: P.unit }),
+    ...(P.id === 'screenplay' ? {} : { unit: P.unit }),
   };
 }
 
@@ -137,8 +137,8 @@ export function sceneCards(blocks: readonly Block[], layout: PageLayout | null, 
   });
 }
 /** The beats as cards, in board order. */
-export function beatCards(blocks: readonly Block[], script: Planned): PrintCard[] {
-  const rows = scenes(blocks);
+export function beatCards(blocks: readonly Block[], script: Planned, lettered = false): PrintCard[] {
+  const rows = scenes(blocks, lettered);
   return script.beats.map((b, k) => {
     const mine = rows.filter((s) => script.scenes[s.id]?.beatId === b.id).map((s) => s.n);
     return { no: String(k + 1), head: b.title || 'Untitled beat', text: b.text, foot: mine.length ? `Scenes ${mine.join(', ')}` : 'No scene yet', color: b.color };

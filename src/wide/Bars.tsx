@@ -5,7 +5,6 @@ import { useSprintLeft } from '../features/KitSheets';
 import { clock } from '../features/sprint';
 import { dayOf, wordCount } from '../features/stats';
 import { profileOf } from '../model/formats';
-import { sceneOf } from '../model/rules';
 import { openSheet, redo, undo } from '../ui/actions';
 import { IconCards, IconDrawer, IconFind, IconFocus, IconPages, IconPen, IconRedo, IconSeries, IconSide, IconSplit, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
@@ -13,7 +12,7 @@ import type { View } from '../ui/state';
 import type { CommandId } from './commandList';
 import { RUN, show, toggleReference, zoom } from './commands';
 import type { Spread } from './layout';
-import { useTip } from './parts';
+import { useHere, useTip } from './parts';
 import { setPc, useArranged, useWide } from './store';
 
 const VIEWS: { id: View; label: string; act: string; by: CommandId; icon: React.ReactNode }[] = [
@@ -54,10 +53,11 @@ export function Bar() {
 const IconRef = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 6c-2-1.6-4.6-2-8-2v14c3.4 0 6 .4 8 2 2-1.6 4.6-2 8-2V4c-3.4 0-6 .4-8 2zM12 6v14" /></svg>;
 
 export function Foot() {
-  const layout = useApp((s) => s.layout), blocks = useApp((s) => s.blocks), scenes = useApp((s) => s.scenes), at = useApp((s) => s.caret.i);
+  const layout = useApp((s) => s.layout), blocks = useApp((s) => s.blocks), at = useApp((s) => s.caret.i);
   const view = useApp((s) => s.settings.view), pc = useApp((s) => s.settings.pc), goal = useApp((s) => s.settings.goal);
   const saveState = useApp((s) => s.saveState), writing = useApp((s) => s.writing), days = useApp((s) => s.days);
   const format = useApp((s) => s.script?.format);
+  const { k, scenes } = useHere();
   const { fit, focus } = useWide();
   const tip = useTip();
   const settled = useDeferredValue(blocks), words = useMemo(() => wordCount(settled), [settled]);
@@ -65,7 +65,7 @@ export function Foot() {
   if (focus) return null;
   let page = 1;
   if (layout) for (let i = Math.min(at, blocks.length - 1); i >= 0; i--) { const p = layout.start.get(blocks[i].id); if (p) { page = p; break; } }
-  const k = sceneOf(scenes, at), type = blocks[Math.min(at, blocks.length - 1)]?.type;
+  const type = blocks[Math.min(at, blocks.length - 1)]?.type;
   const today = days[dayOf(new Date())] ?? 0;
   const kind = !type ? '' : type === 'note' ? 'Note' : type === 'synopsis' ? 'Summary line' : type === 'pageBreak' ? 'Page break' : P.el[type].name;
   const percent = view === 'pages' ? fit.percent : view === 'board' ? Math.round((pc.card / 250) * 100) : pc.zoom;

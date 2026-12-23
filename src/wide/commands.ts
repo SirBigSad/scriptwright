@@ -1,9 +1,9 @@
 // What each command does. The names and keys are in commandList.ts; the compiler holds the two together.
 import { app as store } from '../ui/state';
-import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setSceneMeta, setSettings, setView, toast, undo, keepLineTake } from '../ui/actions';
+import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
 import { lockNow } from '../ui/kit';
 import { addBookmark } from '../ui/studio';
-import { profileOf, suggestFor } from '../model/formats';
+import { GUIDED, profileOf, suggestFor } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { sceneOf } from '../model/rules';
 import type { BoardTab, Sheet, View } from '../ui/state';
@@ -123,7 +123,7 @@ const sheet = (name: Exclude<Sheet, null>, arg: string | null = null) => () => o
 export const RUN: Record<CommandId, () => void> = {
   'el-scene': () => setElement('scene'), 'el-action': () => setElement('action'), 'el-character': () => setElement('character'), 'el-paren': () => setElement('paren'),
   'el-dialogue': () => setElement('dialogue'), 'el-transition': () => setElement('transition'), 'el-shot': () => setElement('shot'),
-  dual, offer: takeOffer, bold: () => mark('**'), italic: () => mark('*'), underline: () => mark('_'), undo, redo,
+  dual, lyric: sing, offer: takeOffer, bold: () => mark('**'), italic: () => mark('*'), underline: () => mark('_'), undo, redo,
   note: addNote, bookmark: () => addBookmark(''), 'line-take': inLine(keepLineTake), 'line-copy': inLine(copyLine), ink: inLine((id) => openSheet('ink', `pin|${id}`)),
   palette: () => useWide.setState((s) => ({ palette: !s.palette, menu: null })),
   goto: sheet('marks'), find: sheet('find'), 'scene-next': () => step(1), 'scene-prev': () => step(-1),
@@ -140,16 +140,20 @@ export const RUN: Record<CommandId, () => void> = {
   fade: () => setSettings({ focusFade: !store.getState().settings.focusFade }), typewriter: () => setSettings({ typewriter: !store.getState().settings.typewriter }),
   look: sheet('look'),
   new: sheet('new'), open: () => void pickAndImport(), save: () => void save(), export: sheet('files'), title: sheet('title'),
-  snapshots: sheet('snapshots'), compare: sheet('compare'), production: sheet('production'),
+  front: sheet('front'), snapshots: sheet('snapshots'), compare: sheet('compare'), production: sheet('production'),
   cast: sheet('cast'), plots: sheet('plots'), templates: sheet('templates'), reports: sheet('reports'), check: sheet('check'), breakdown: sheet('breakdown'),
   desk: sheet('desk'), goals: sheet('goals'), sprint: sheet('sprint'), scratch: sheet('scratch'), read: sheet('read'), dictate: sheet('dictate'), timing: sheet('timing'), radar: sheet('radar'),
-  keys: sheet('keys'), settings: sheet('settings'), sync: sheet('sync'), help: sheet('help'), news: sheet('news'), diary: sheet('diary'), lock: lockNow,
+  keys: sheet('keys'), settings: sheet('settings'), sync: sheet('sync'), help: sheet('help'), guide: () => openSheet('guide', profileOf(store.getState().script?.format).id),
+  tour: () => void import('../guide/start').then((m) => m.startTour(profileOf(store.getState().script?.format).id)), news: sheet('news'), diary: sheet('diary'), lock: lockNow,
 };
 
 /** Whether a command can do anything as things stand: what cannot is not offered, and its keys do nothing. */
 export function offered(id: CommandId): boolean {
   const st = store.getState(), view = st.settings.view, P = profileOf(st.script?.format);
   if (id === 'dual') return P.dual && view === 'write';
+  if (id === 'lyric') return !!P.lyric && view === 'write';
+  if (id === 'front') return P.id === 'stage';
+  if (id === 'guide' || id === 'tour') return GUIDED.includes(P.id);
   if (id === 'lock') return st.hasPin;
   if (/^(el-|line-)/.test(id) || ['offer', 'bold', 'italic', 'underline', 'note', 'ink'].includes(id)) return view === 'write';
   if (/^zoom-/.test(id)) return view !== 'series';

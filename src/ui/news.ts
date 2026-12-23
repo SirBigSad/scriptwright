@@ -53,6 +53,10 @@ export const NEWS: { id: string; title: string; items: string[]; /** Steps for t
     { id: 'pc-spell', text: 'Write a misspelt word, hold Shift and press the right mouse button on it: spelling suggestions should be offered. Without Shift the app’s own menu opens.', only: ['windows'] },
     { id: 'pc-paste', text: 'Copy some text elsewhere, press the right mouse button on a line and choose Paste. If Windows does not let the app read it, it should say to press Ctrl+V.', only: ['windows'] },
     { id: 'pc-keys', text: 'Press Ctrl+K, type a few letters of a scene and press Enter. Then try Ctrl and + , Alt+S and Ctrl+\\ (the backslash key). F1 lists the rest.', only: ['windows'] },
+    { id: 'guide', text: 'Menu, How this format works: press the numbers on the page and read what each part is. Then press Take the short tour and do every step. At the end, throw the practice script away: your own script should be back as it was.' },
+    { id: 'guide-tips', text: 'Start a new stage play. An empty line should say in grey what goes there, and stop as soon as you type. Look has a switch that turns these tips off.' },
+    { id: 'old-formats', text: 'Open a stage play or a sitcom you wrote before this build. Every line should be there. The number of pages can be different; Look says why.' },
+    { id: 'clean-copy', text: 'Export, Clean copy to send: open the PDF. It should have no locked numbers, no revision stars and no notes.' },
     { id: 'status-large', text: 'Look: text size 150%. The line under the title at the top should still end in “saved”, not be cut off.' },
   ],
 };

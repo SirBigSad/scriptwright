@@ -2,7 +2,6 @@
 // and the second half of a split view. The writing itself is the same Editor as everywhere.
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { profileOf } from '../model/formats';
-import { sceneOf } from '../model/rules';
 import { Board, WideBoardContext } from '../planning/Board';
 import { editor, openSheet } from '../ui/actions';
 import { IconClose } from '../ui/icons';
@@ -12,11 +11,10 @@ import { goScene } from './commands';
 import { LIMITS, SPLITS } from './layout';
 import { beatMenu, sceneMenu } from './menus';
 import { openMenu } from './Navigator';
-import { Splitter } from './parts';
+import { Splitter, useHere } from './parts';
 import { setPc, useArranged, useWide } from './store';
 
 const choose = (cardSel: string[]) => app.setState({ cardSel });
-const useHere = () => { const scenes = useApp((s) => s.scenes), i = useApp((s) => s.caret.i); return scenes[sceneOf(scenes, i)]?.id ?? null; };
 /** The things on the board that can be chosen, in the order they stand. */
 const cardsIn = (box: HTMLElement | null) => [...(box?.querySelectorAll<HTMLElement>('.cards [data-card-id]') ?? [])];
 const idOf = (t: EventTarget) => (t as HTMLElement).closest<HTMLElement>('[data-card-id], [data-unit]');
@@ -29,7 +27,7 @@ export function BoardArea() {
   const beats = useApp((s) => s.script?.beats);
   const size = useApp((s) => s.settings.pc.card);
   const [one, many] = profileOf(useApp((s) => s.script?.format)).unit;
-  const here = useHere();
+  const here = useHere().id;
   const box = useRef<HTMLDivElement>(null);
   const anchor = useRef<string | null>(null);
   const value = useMemo(() => ({ here }), [here]);
@@ -112,7 +110,7 @@ export function SidePane() {
   const tab = useApp((s) => s.settings.pc.splitId);
   const at = useWide((s) => s.drag?.splitAt), kept = useApp((s) => s.settings.pc.splitAt);
   const line = useApp((s) => s.blocks[Math.min(s.caret.i, s.blocks.length - 1)]?.id ?? null);
-  const here = useHere();
+  const here = useHere().id;
   const box = useRef<HTMLDivElement>(null);
   const value = useMemo(() => ({ here }), [here]);
   useEffect(() => { if (split) box.current?.querySelector('.here, .map-scene.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [here, tab, split]);

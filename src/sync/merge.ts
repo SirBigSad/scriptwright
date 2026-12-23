@@ -169,7 +169,7 @@ const plainText = (blocks: readonly Block[]): string => blocks.map((b) => b.text
 const copyBlocks = (blocks: readonly Block[]): Block[] => blocks.map((b, i) => (i === 0 && b.type === 'scene' ? { ...b } : { ...b, id: uid() }));
 
 // Each of these is one thing: where both sides changed it, the newer stands and the other is kept under "Script details".
-const SCALARS = ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'fdx', 'schedule', 'print', 'pitch'] as const;
+const SCALARS = ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'fdx', 'schedule', 'print', 'pitch', 'pageSet', 'front'] as const;
 const bare = (m: SceneMeta): Omit<SceneMeta, 'takes' | 'rev' | 'updatedAt'> => {
   const c: Partial<SceneMeta> = { ...m };
   delete c.takes; delete c.rev; delete c.updatedAt;

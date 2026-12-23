@@ -412,3 +412,32 @@ describe('the whole library', () => {
     expect(stable(mergeLibrary(b, theirs, once, flip).library)).toBe(stable(once));
   });
 });
+
+describe('the page choices and the cast page travel with the script', () => {
+  const base = script(['s1: a', 's2: b']);
+  const front = (place: string, at: string) => ({ cast: [{ name: 'JO', who: '40s' }], place, time: '', notes: '', rev: 1, updatedAt: at });
+  it('a choice made on one device and words on the other are both kept, either way round', () => {
+    const mine: Script = { ...base, format: 'stage', pageSet: { actPages: true }, front: front('A shop.', T1), rev: 2, updatedAt: T1 };
+    const was: Script = { ...base, format: 'stage' };
+    const theirs = edit(was, { s1a: 'reworded' }, T2, 'pc');
+    for (const m of [mergeScript(was, mine, theirs, ctx).script, mergeScript(was, theirs, mine, flip).script]) {
+      expect(m.pageSet).toEqual({ actPages: true });
+      expect(m.front?.place).toBe('A shop.');
+      expect(texts(m)).toContain('reworded');
+    }
+  });
+  it('changed on both, the later one stands, either way round', () => {
+    const mine: Script = { ...base, front: front('A shop.', T1), pageSet: { noWho: true }, rev: 2, updatedAt: T1 }, theirs: Script = { ...base, front: front('A pier.', T2), pageSet: { noEntrances: true }, rev: 2, updatedAt: T2 };
+    for (const m of [mergeScript(base, mine, theirs, ctx).script, mergeScript(base, theirs, mine, flip).script]) {
+      expect(m.front?.place).toBe('A pier.');
+      expect(m.pageSet).toEqual({ noEntrances: true });
+    }
+  });
+  it('taken away on one device, it is gone after a merge', () => {
+    const was: Script = { ...base, front: front('A shop.', T0), pageSet: { sceneStyle: true } };
+    const mine: Script = { ...was, rev: 2, updatedAt: T1 };
+    delete mine.front; delete mine.pageSet;
+    const theirs = edit(was, { s1a: 'reworded' }, T2, 'pc');
+    for (const m of [mergeScript(was, mine, theirs, ctx).script, mergeScript(was, theirs, mine, flip).script]) expect([m.front, m.pageSet]).toEqual([undefined, undefined]);
+  });
+});

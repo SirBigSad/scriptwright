@@ -1,0 +1,86 @@
+// The guides must tell the truth: every kind of line, key, menu row and button they name exists (what
+// is inside a sheet is looked for in the source here, and pressed in tests/ui.mjs), every part of
+// the picture is on the page, and the practice scripts are clean ones in their own format.
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { checkFormat } from '../features/check';
+import { makeBlock as B } from '../model/ast';
+import { FORMAT_IDS, GUIDED, PROFILES } from '../model/formats';
+import type { PrintedType } from '../model/formats';
+import { hintFor } from '../model/hints';
+import { tidyScript } from '../model/tidy';
+import { COMMANDS } from '../wide/commandList';
+import { spotsOf } from './Picture';
+import { GUIDES, bits, sentences } from './index';
+import type { Guide } from './types';
+
+const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+const menu = src('ui/Panel.tsx'), pcMenu = src('wide/Navigator.tsx'), sheets = src('ui/Sheets.tsx');
+const PAGE_KEYS = ['Enter', 'Tab', 'Shift+Tab'];
+const KINDS: PrintedType[] = ['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'];
+const guides = Object.values(GUIDES) as Guide[];
+
+describe('the guides', () => {
+  it('there is one for every format that says it has one, filed under its own name', () => {
+    expect(Object.keys(GUIDES).sort()).toEqual([...GUIDED].sort());
+    for (const [id, g] of Object.entries(GUIDES)) { expect(g!.format).toBe(id); expect(g!.sample().format ?? 'screenplay').toBe(id); }
+  });
+  for (const g of guides) {
+    describe(g.a, () => {
+      const P = PROFILES[g.format], all = sentences(g), marks = all.flatMap(bits);
+      it('names only what exists', () => {
+        for (const m of marks) {
+          if (m.k === 'line') expect(KINDS, m.t).toContain(m.t);
+          if (m.k === 'key') expect(PAGE_KEYS.includes(m.t) || COMMANDS.some((c) => c.keys?.includes(m.t)), m.t).toBe(true);
+          if (m.k === 'menu') { expect(menu, m.t).toContain(`<b>${m.t}</b>`); expect(pcMenu.includes(`'${m.t}'`) || pcMenu.includes(`>${m.t}</b>`), `${m.t} on a PC`).toBe(true); }
+          if (m.k === 'in') { expect(sheets.includes(`data-act="${m.act}"`) || (m.act.startsWith('page-') && sheets.includes(`k: '${m.act.slice(5)}'`)), m.act).toBe(true); expect(sheets, m.t).toContain(m.t); }
+        }
+        // A mark that was mistyped would be shown as it stands.
+        for (const s of marks.filter((m) => m.k === 'text')) expect(s.t).not.toMatch(/[[\]`]|\bclick/i);
+      });
+      it('says what every kind of line is for, and points only at lines that are on the page', () => {
+        for (const t of KINDS) expect(g.kinds[t], t).toBeTruthy();
+        const { spots, page } = spotsOf(g);
+        expect(spots.map((s) => s.part.name)).toEqual(g.parts.map((p) => p.name));
+        for (const s of spots) { expect(s.to).toBeLessThan(page.rows.length); expect(s.right).toBeGreaterThan(s.left); expect(s.right).toBeLessThanOrEqual(7.6); }
+        expect(new Set(g.parts.map((p) => p.name)).size).toBe(g.parts.length);
+      });
+      it('is short enough to read: no long paragraphs, 6 to 10 steps, a few chapters', () => {
+        for (const c of g.chapters) for (const p of c.parts) if ('p' in p) expect(p.p.length, p.p).toBeLessThan(330);
+        expect(g.steps.length).toBeGreaterThanOrEqual(6);
+        expect(g.steps.length).toBeLessThanOrEqual(10);
+        for (const s of g.steps) expect(s.say.length, s.say).toBeLessThan(260);
+        expect(g.chapters.length).toBeLessThanOrEqual(9);
+      });
+      it('has a practice script with no slips in it, that opens as it was saved', () => {
+        const s = g.sample();
+        expect(checkFormat(s.blocks.filter((b) => b.type !== 'note'), P)).toEqual([]);
+        expect(tidyScript(JSON.parse(JSON.stringify(s)))).toEqual(JSON.parse(JSON.stringify(s)));
+        // Every kind of line the picture explains is really used in it.
+        for (const p of g.parts) expect(s.blocks.some((b) => b.type === p.type), p.name).toBe(true);
+      });
+    });
+  }
+  it('two guides are not the same guide', () => {
+    expect(new Set(guides.map((g) => g.lead)).size).toBe(guides.length);
+    expect(new Set(guides.map((g) => g.sample().title)).size).toBe(guides.length);
+  });
+});
+
+describe('tips on empty lines', () => {
+  it('every format has one for its everyday lines, short enough for a phone, and none name a key', () => {
+    for (const id of FORMAT_IDS) for (const t of ['action', 'character', 'paren', 'dialogue'] as const) {
+      const tip = hintFor(PROFILES[id], [B(t, '')], 0);
+      expect(tip, `${id} ${t}`).toBeTruthy();
+      expect(tip!.length, tip!).toBeLessThanOrEqual(36);
+      expect(tip).not.toMatch(/\b(Tab|Enter|Ctrl)\b/);
+    }
+  });
+  it('only an empty line has one, and it moves on once there is a first', () => {
+    const P = PROFILES.sitcom, one = [B('action', '')], two = [B('action', 'Rain.'), B('action', '')];
+    expect(hintFor(P, two, 0)).toBeNull();
+    expect(hintFor(P, one, 0)).not.toBe(hintFor(P, two, 1));
+    expect(hintFor(P, [], 3)).toBeNull();
+    expect(hintFor(P, [B('note', '')], 0)).toBeNull();
+  });
+});

@@ -2,6 +2,7 @@
 // the last blocks the editor reported, the page layout worked out from them, and the settings.
 import { create } from 'zustand';
 import type { Block, Script } from '../model/ast';
+import type { FormatId } from '../model/formats';
 import type { SceneRow } from '../model/rules';
 import type { PageLayout } from '../pagination/paginate';
 import type { ScriptMeta } from '../store/db';
@@ -28,6 +29,7 @@ export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene'
   | 'compare' | 'breakdown' | 'check' | 'marks'
   | 'settings' | 'autobackups' | 'bin' | 'lock' | 'sprint' | 'shortcuts' | 'tryout'
   | 'keys'
+  | 'guide' | 'front'
   | 'desk' | 'pitch' | 'readers' | 'sides' | 'strips' | 'days' | 'places' | 'place' | 'print' | 'research';
 
 export interface Settings {
@@ -75,10 +77,15 @@ export interface Settings {
   /** The phone's daily writing reminder: on or off, and its time as minutes after midnight. Off unless turned on. */
   remind: boolean;
   remindAt: number;
+  /** On the empty line you are in, say what belongs there. */
+  hints: boolean;
+  /** The formats whose guide has been offered on this device, and whose tour has been taken to its end. */
+  guideSeen: string[];
+  tourDone: string[];
   /** The PC workspace: which panels are open and how wide, the zoom, the split view. Used only in a wide window. */
   pc: Pc;
 }
-export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null, remind: false, remindAt: 19 * 60, pc: DEFAULT_PC };
+export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null, remind: false, hints: true, guideSeen: [], tourDone: [], remindAt: 19 * 60, pc: DEFAULT_PC };
 
 export interface AppState {
   ready: boolean;
@@ -146,6 +153,8 @@ export interface AppState {
   /** The tester's marks, by build. */
   tryResults: TryResults;
   drawer: boolean;
+  /** The strip above the page that offers the guide of a format new to this device, or walks the writer through it. */
+  coach: { format: FormatId; step: number | null; /** The practice script it opened, and the one to go back to. */ practice?: string; back?: string } | null;
   toast: string | null;
   saveState: 'saved' | 'dirty' | 'failed';
   /** Writes to storage that have started and not yet finished. "Saved" is only said at zero. */
@@ -157,7 +166,7 @@ export interface AppState {
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
   caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', cardSel: [], shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
-  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockBroken: false, autoSaid: null, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
+  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockBroken: false, autoSaid: null, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, coach: null, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

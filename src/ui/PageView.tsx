@@ -1,27 +1,39 @@
 // The page view: the script exactly as it will print, one sheet per page, straight from the page
 // counting. Tap a line to go and write there.
 import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { LAYOUT, LINES, PAPER } from '../pagination/paginate';
+import type { ReactNode } from 'react';
+import { LAYOUT, LINES, PAPER, rowEl } from '../pagination/paginate';
 import type { Cell, Page } from '../pagination/paginate';
 import { TEXT_LEFT } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { pageMargins } from '../features/print';
 import type { PageMargin } from '../features/print';
-import { goToBlock } from './actions';
+import { frontPages } from '../features/front';
+import type { FrontLine } from '../features/front';
+import { goToBlock, openSheet } from './actions';
 import { useApp } from './state';
 import { PAGE_GAP, spreadOf } from '../wide/layout';
 import type { Spread } from '../wide/layout';
 
-const PX = 96;            // pixels to the inch on screen
-const LINE = 16;          // 6 lines to the inch
+export const PX = 96;            // pixels to the inch on screen
+export const LINE = 16;          // 6 lines to the inch
 
-function Sheet({ page, w, h, right, numbers, showNumber, revs, P, m, perPage }: { page: Page; w: number; h: number; right: number; numbers: Map<string, string>; showNumber: boolean; revs: Map<string, string>; P: Profile; m?: PageMargin; perPage: number }) {
+/** A line with stretches of it underlined. */
+function underlined(text: string, under: [number, number][]) {
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const [a, z] of under) { out.push(text.slice(at, a), <u key={a}>{text.slice(a, z)}</u>); at = z; }
+  return [...out, text.slice(at)];
+}
+
+/** One printed page. The guide draws its picture of a page with the same thing. */
+export function PrintedPage({ page, w, h, right, numbers, showNumber, revs, P, m, perPage }: { page: Page; w: number; h: number; right: number; numbers: Map<string, string>; showNumber: boolean; revs: Map<string, string>; P: Profile; m?: PageMargin; perPage: number }) {
   const cell = (c: Cell | null | undefined, col: 0 | 1, y: number, key: string) =>
     c ? <div key={key} className="r" data-id={c.blockId} style={{ top: y, left: LAYOUT.dual[col][c.kind] * PX }}>{c.text}</div> : null;
   const seen = new Set<string>();
   return (
     <div className="sheet-page" style={{ width: w, height: h }} data-page={page.label}>
-      {showNumber && <div className="num" style={{ top: 0.5 * PX, right: w - right * PX }}>{page.label}.</div>}
+      {(showNumber || page.no) && <div className="num" style={{ top: 0.5 * PX, right: w - right * PX }}>{page.no ?? page.label}.</div>}
       {/* Header, footer and CONTINUED sit in the margins, where the PDF puts them. */}
       {m?.header && <div className="r margin-line" data-margin="header" style={{ top: 0.5 * PX - LINE, left: TEXT_LEFT * PX }}>{m.header}</div>}
       {m?.top && <div className="r margin-line" data-margin="top" style={{ top: PX - 2 * LINE, left: TEXT_LEFT * PX }}>CONTINUED:</div>}
@@ -40,16 +52,25 @@ function Sheet({ page, w, h, right, numbers, showNumber, revs, P, m, perPage }: 
           if (n) out.push(<div key={`a${k}`} className="num" style={{ top: y, left: 0.75 * PX }}>{n}</div>, <div key={`b${k}`} className="num" style={{ top: y, left: (right + 0.1) * PX }}>{n}</div>);
         }
         // Every line is placed by the format's profile, the same figures the page counting used.
-        const el = r.kind === 'more' ? (P.beside ? P.el.dialogue : P.el.character) : P.el[r.kind];
+        const el = rowEl(P, r);
         const style: React.CSSProperties = { top: y };
         if (el.align === 'right') style.right = w - right * PX;
         else if (r.center || el.align === 'center') { style.left = TEXT_LEFT * PX; style.width = (right - TEXT_LEFT) * PX; style.textAlign = 'center'; }
         else style.left = el.left * PX;
         if (r.no) out.push(<div key={`n${k}`} className="r" style={{ top: y, left: TEXT_LEFT * PX }}>{r.no}.</div>);
         if (r.tag) out.push(<div key={`t${k}`} className="r" data-id={r.blockId ?? undefined} style={{ top: y, left: P.el.character.left * PX }}>{r.tag}</div>);
-        out.push(<div key={k} className={`r ${r.kind}${el.bold ? ' bd' : ''}${el.underline ? ' ul' : ''}${el.italic ? ' it' : ''}`} data-id={r.blockId ?? undefined} style={style}>{r.text}</div>);
+        out.push(<div key={k} className={`r ${r.kind}${el.bold ? ' bd' : ''}${el.underline ? ' ul' : ''}${el.italic ? ' it' : ''}`} data-id={r.blockId ?? undefined} style={style}>{r.under ? underlined(r.text, r.under) : r.text}</div>);
         return out;
       })}
+    </div>
+  );
+}
+
+/** The page after a play's title page: cast, place and time. It has no number and is not counted. */
+function FrontSheet({ lines, w, h }: { lines: (FrontLine | null)[]; w: number; h: number }) {
+  return (
+    <div className="sheet-page" style={{ width: w, height: h }} data-page="front">
+      {lines.map((l, k) => l && [l, ...(l.and ? [l.and] : [])].map((x, j) => <div key={`${k}-${j}`} className={`r${x.head ? ' ul' : ''}`} style={{ top: PX + k * LINE, left: x.left * PX }}>{x.text}</div>))}
     </div>
   );
 }
@@ -151,17 +172,25 @@ export function PageView({ wide }: { wide?: PageWide } = {}) {
   const color = new Map((sets ?? []).map((r) => [r.id, r.color]));
   const revs = new Map(blocks.filter((b) => b.revisionSetId).map((b) => [b.id, color.get(b.revisionSetId!) ?? 'inherit']));
   const margins = script ? pageMargins({ ...script, blocks }, layout, new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })) : null;
+  // Not in the split view, whose pages are counted by where they stand.
+  const front = script && !near ? frontPages({ ...script, blocks }) : [];
   const onClick = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('[data-page="front"]')) { openSheet('front'); return; }
     const id = (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
     if (id) goToBlock(id);
   };
   return (
     <div ref={wrapRef} className="scroll" data-testid="page-view" onClick={onClick}>
       <div className={`pages${cols > 1 ? ' pair' : ''}`}>
+        {front.map((lines, k) => (
+          <div key={`f${k}`} className="front-wrap" style={{ width: w * scale, height: h * scale }}>
+            <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', width: w, height: h }}><FrontSheet lines={lines} w={w} h={h} /></div>
+          </div>
+        ))}
         {layout.pages.map((p, k) => (
           <div key={p.n} className="sheet-wrap" style={{ width: w * scale, height: h * scale }}>
             <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', width: w, height: h }}>
-              {near && (k < seen[0] || k >= seen[1]) ? <div className="sheet-page" style={{ width: w, height: h }} /> : <Sheet page={p} w={w} h={h} right={right} numbers={numbers} showNumber={k > 0} revs={revs} P={P} m={margins?.[k]} perPage={layout.perPage} />}
+              {near && (k < seen[0] || k >= seen[1]) ? <div className="sheet-page" style={{ width: w, height: h }} /> : <PrintedPage page={p} w={w} h={h} right={right} numbers={numbers} showNumber={k > 0} revs={revs} P={P} m={margins?.[k]} perPage={layout.perPage} />}
             </div>
           </div>
         ))}

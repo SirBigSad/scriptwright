@@ -23,8 +23,8 @@ export function setNoteKind(b: Block, kind: string): Block {
   return editBlock(b, { text: kind ? `${kind.toUpperCase()}: ${body}` : body });
 }
 /** Every note in the script, in order, with the scene it sits in. */
-export function listNotes(blocks: readonly Block[]): NoteRow[] {
-  const rows = scenes(blocks);
+export function listNotes(blocks: readonly Block[], lettered = false): NoteRow[] {
+  const rows = scenes(blocks, lettered);
   const out: NoteRow[] = [];
   let k = -1;
   blocks.forEach((b, i) => {
@@ -37,11 +37,11 @@ export function listNotes(blocks: readonly Block[]): NoteRow[] {
 }
 
 /** Where "go to" lands: a scene by its number ("12A"), or a page by its number ("p 12", "page 12", or a bare number with no such scene). */
-export function goTo(blocks: readonly Block[], layout: PageLayout | null, query: string): { blockId: string; what: string } | null {
+export function goTo(blocks: readonly Block[], layout: PageLayout | null, query: string, lettered = false): { blockId: string; what: string } | null {
   const q = query.trim().toUpperCase();
   if (!q) return null;
   const page = /^(?:P|PG|PAGE)\.?\s*(\w+)$/.exec(q)?.[1];
-  const rows = scenes(blocks);
+  const rows = scenes(blocks, lettered);
   const scene = page ? undefined : rows.find((s) => s.n.toUpperCase() === q.replace(/^(?:SCENE|SC)\.?\s*/, ''));
   if (scene) return { blockId: scene.id, what: `Scene ${scene.n}` };
   const label = page ?? q;

@@ -5,6 +5,7 @@ import { openRelease, updateFound } from './kit';
 import { toggleRef } from './tools';
 import { IconDesk, IconCheck, IconCompare, IconGoto, IconList, IconCast, IconFind, IconGoal, IconPlot, IconReport, IconSnap, IconBug, IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
 import { useApp } from './state';
+import { GUIDED, profileOf } from '../model/formats';
 import { backupDue } from '../features/stats';
 
 const when = (iso: string): string => {
@@ -16,6 +17,7 @@ export function Panel() {
   const list = useApp((s) => s.list);
   const script = useApp((s) => s.script);
   const scenes = useApp((s) => s.scenes);
+  const P = profileOf(script?.format);
   const caret = useApp((s) => s.caret);
   const layout = useApp((s) => s.layout);
   const kept = useApp((s) => s.keptCount);
@@ -47,6 +49,7 @@ export function Panel() {
 
       <div className="lbl" style={{ marginLeft: 12 }}>This script</div>
       <button className="row" onClick={() => openSheet('title')}><IconTitle /><span className="grow"><b>Title page</b></span></button>
+      {P.id === 'stage' && <button className="row" onClick={() => openSheet('front')} data-act="front"><IconCast /><span className="grow"><b>Cast, place and time</b><small>The page after the title page</small></span></button>}
       <button className="row" onClick={() => openSheet('files')}><IconExport /><span className="grow"><b>Export</b><small>PDF, Final Draft, Fountain, Word, web page</small></span></button>
       <button className="row" onClick={() => openSheet('production')} data-act="production"><IconLock /><span className="grow"><b>Revisions and locks</b><small>Colours, * marks, locked numbers and pages</small></span></button>
       <button className="row" onClick={() => openSheet('snapshots')} data-act="snapshots"><IconSnap /><span className="grow"><b>Snapshots</b><small>Keep a copy, go back to an earlier one</small></span></button>
@@ -89,6 +92,7 @@ export function Panel() {
       <button className="row" onClick={() => openSheet('sync')} data-act="sync"><IconSync /><span className="grow"><b>Sync and backup</b><small data-testid="sync-row">{kept ? `${kept} kept ${kept === 1 ? 'copy' : 'copies'} · ` : ''}{stale !== null ? `No backup for ${stale} days` : 'Phone and PC, backup files'}</small></span></button>
       <button className="row" onClick={() => openSheet('settings')} data-act="settings"><IconLock /><span className="grow"><b>Settings</b><small data-testid="settings-row">{hasPin ? 'Lock on · ' : ''}{bin ? `${bin} in the bin · ` : ''}Lock, backups, bin, shortcuts</small></span></button>
       {found && <button className="row" onClick={openRelease} data-act="update-row"><IconExport /><span className="grow"><b>Build {found.build} is out</b><small>Opens its page in your browser</small></span></button>}
+      {GUIDED.includes(P.id) && <button className="row" onClick={() => openSheet('guide', P.id)} data-act="guide"><IconHelp /><span className="grow"><b>How this format works</b><small>{P.name}: a real page, explained</small></span></button>}
       <button className="row" onClick={() => openSheet('help')}><IconHelp /><span className="grow"><b>Help</b></span></button>
       <button className="row" onClick={() => openSheet('diary')} data-act="diary"><IconBug /><span className="grow"><b>Problems</b><small>{snags ? `${snags} written down` : 'None written down'}</small></span></button>
     </>

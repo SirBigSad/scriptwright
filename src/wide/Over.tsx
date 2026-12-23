@@ -34,7 +34,7 @@ function Palette() {
   }, [st, scenes, list, P, one]);
   const found = useMemo(() => {
     const typed = q.trim();
-    const place = typed ? goTo(blocks, layout, typed) : null;
+    const place = typed ? goTo(blocks, layout, typed, !!layout?.profile.letters) : null;
     const rows = rank(typed, typed ? all : all.filter((x) => x.key.startsWith('c-')), 60);
     return place ? [{ key: 'go', name: `Go to ${place.what.toLowerCase()}`, about: 'Go', run: () => goScene(place.blockId) }, ...rows] : rows;
   }, [q, all, blocks, layout]);

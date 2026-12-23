@@ -3,13 +3,14 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Block } from '../model/ast';
 import { profileOf } from '../model/formats';
 import { sceneOf } from '../model/rules';
-import { closeSheet, goToBlock, openSheet } from '../ui/actions';
+import { closeSheet, exportPdf, goToBlock, openSheet } from '../ui/actions';
 import { loadSnapshots } from '../ui/more';
 import { Sheet } from '../ui/Sheets';
 import { useApp } from '../ui/state';
 import { addBookmark, addSceneItem, dropBookmark, dropSceneItem, fileNote, goToPlace, pickDraft, saveBreakdown, takeBackChange } from '../ui/studio';
 import { BREAKDOWN, breakdown } from './breakdown';
 import { checkFormat } from './check';
+import { beforeSending } from './submit';
 import { changeTotals, compareDrafts } from './compare';
 import { wordDiff } from './diff';
 import { NOTE_KINDS, listNotes } from './notes';
@@ -117,7 +118,7 @@ function Breakdown() {
   const script = useApp((s) => s.script)!;
   const blocks = useApp((s) => s.blocks);
   const scenes = useApp((s) => s.scenes);
-  const b = useMemo(() => breakdown(blocks, script.scenes), [blocks, script.scenes]);
+  const b = useMemo(() => breakdown(blocks, script.scenes, !!profileOf(script.format).letters), [blocks, script.scenes, script.format]);
   return (
     <Sheet title="Breakdown">
       <p className="hint">Everything the script needs, by kind, with the scenes that need it. Add things from a scene below, or from its card on the board.</p>
@@ -149,8 +150,19 @@ function Check() {
   const layout = useApp((s) => s.layout);
   const format = useApp((s) => s.script?.format);
   const found = useMemo(() => checkFormat(blocks, profileOf(format)), [blocks, format]);
+  const script = useApp((s) => s.script);
+  const send = useMemo(() => (script ? beforeSending({ ...script, blocks }, layout) : []), [script, blocks, layout]);
   return (
     <Sheet title="Check the format">
+      <div className="lbl">Before you send it</div>
+      <div data-testid="check-send">
+        {send.map((a) => (a.fix === 'title' || a.fix === 'front' || a.fix === 'print'
+          ? <button key={a.id} className="entry" onClick={() => openSheet(a.fix as 'title')} data-send={a.id}><b>{a.what}</b><small>{a.fix === 'title' ? 'Open the title page' : a.fix === 'front' ? 'Fill in the page' : 'Open header and footer'}</small></button>
+          : <div key={a.id} className="entry flat" data-send={a.id}><span>{a.what}</span></div>))}
+        {!send.length && <p className="hint">Ready to go: there is a name and a contact on the title page, and no slips.</p>}
+      </div>
+      <div className="btns"><button className="btn primary" onClick={() => void exportPdf({ clean: true })} data-act="check-clean">Save the clean copy as PDF</button></div>
+      <div className="lbl">Line by line</div>
       <p className="hint" data-testid="check-count">{found.length ? `${found.length} ${found.length === 1 ? 'thing' : 'things'} a reader might trip on. Tap one to go to its line.` : 'Nothing found. Every heading, name, speech and transition is where a reader expects it.'}</p>
       <div data-testid="check-list">
         {found.slice(0, 150).map((f, k) => (
@@ -173,7 +185,7 @@ function Marks() {
   const [q, setQ] = useState('');
   const [name, setName] = useState('');
   const [kind, setKind] = useState('all');
-  const notes = useMemo(() => listNotes(blocks), [blocks]);
+  const notes = useMemo(() => listNotes(blocks, !!profileOf(script.format).letters), [blocks, script.format]);
   const shown = notes.filter((n) => kind === 'all' || (kind === 'none' ? !n.kind : n.kind === kind));
   const marks = script.bookmarks.filter((m) => blocks.some((b) => b.id === m.blockId));
   const where = (blockId: string) => { const i = blocks.findIndex((b) => b.id === blockId); const s = i >= 0 ? scenes[sceneOf(scenes, i)] : undefined; return s ? `Scene ${s.n}` : ''; };

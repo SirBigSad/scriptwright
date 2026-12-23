@@ -10,6 +10,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeHub } from './fakehub.mjs';
+import { checkDesk, checkGuides } from './guides.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -1384,7 +1385,7 @@ const run = async () => {
   ok(radio.pdf, 'a radio script saves as a PDF');
 
   const stage = await tryFormat('stage', 'Lamp Play', 'two', ['\n', 'A kitchen. Maya stirs a pot.', '\n', '\t', 'Maya', '\n', 'You are late.', '\n', 'Jo', '\n', 'The bus was early.'], 59);
-  eq(stage.labels, ['Scene', 'Direction', 'Character', 'Aside', 'Dialogue', 'Lights', 'Setting'], 'a stage play has Direction, Lights and Setting on the pill');
+  eq(stage.labels, ['Scene', 'Direction', 'Character', 'How', 'Dialogue', 'Lights', 'Setting'], 'a stage play has Direction, Lights and Setting on the pill');
   eq(stage.written, ['section|Act One', 'scene|', 'action|A kitchen. Maya stirs a pot.', 'character|Maya', 'dialogue|You are late.', 'character|Jo', 'dialogue|The bus was early.', 'section|Act Two', 'scene|'], 'a two-act play starts with its acts, and Enter goes from speech to speech');
   ok(['ACT ONE', 'SCENE 1', '(A kitchen. Maya stirs a pot.)', 'MAYA', 'You are late.', 'ACT TWO'].every((t) => stage.rows.includes(t)) && stage.sheets === 2, 'the page view prints acts and scenes, brackets the stage direction, and starts act two on a new page');
   ok(stage.pdf, 'a stage play saves as a PDF');
@@ -2432,6 +2433,8 @@ const run = async () => {
   await ctx10.close();
   }
 
+  await checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
+
   // ---------- the PC workspace (only in a wide window) ----------
   if (wide) {
   console.log('The PC workspace');
@@ -2660,6 +2663,9 @@ const run = async () => {
   await w.screenshot({ path: `${DIR}/w10-split-pages.png` });
   await w.keyboard.press('Alt+s');
   ok(!(await w.$('[data-testid=split-pane]')), 'Alt+S closes it');
+  await w.keyboard.press('Alt+s'); await w.click('[data-split=cards]'); await w.waitForSelector('[data-testid=split-pane] .card');
+  await checkDesk({ page: w, DIR, ok, eq });
+  await w.keyboard.press('Alt+s');
 
   // Focus mode.
   await w.keyboard.press('F11'); await w.waitForTimeout(300);

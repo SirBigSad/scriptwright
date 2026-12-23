@@ -6,6 +6,7 @@ import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 import { makeBlock as B, newScript } from '../model/ast';
 import type { Block } from '../model/ast';
+import { sampleRadio, sampleSitcom, sampleStage } from '../guide/samples';
 import { FORMAT_IDS } from '../model/formats';
 import { isZip } from '../platform/types';
 import { DOCX_MAX_BYTES, DOCX_MAX_PARAS, readDocx, titleFromDocx, writeDocx } from './docx';
@@ -203,5 +204,28 @@ describe('reading a PDF: side-by-side speeches and emphasis', () => {
     expect(got.map((b) => b.text).join(' ')).toContain('LEFT');
     expect(got.map((b) => b.text).join(' ')).toContain('RIGHT');
     expect(got.some((b) => b.dualGroup)).toBe(false);
+  });
+});
+
+describe('what the formats print of their own, in Word files', () => {
+  const words = (b: readonly Block[]) => b.map((x) => `${x.type}|${x.text}`);
+  it('a play: the song comes back as a song, and the cast page does not come back as lines of the play', () => {
+    const s = sampleStage(), back = readDocx(writeDocx(s)), xml = strFromU8(unzipSync(writeDocx(s))['word/document.xml']);
+    expect(xml).toContain('CAST OF CHARACTERS');
+    expect(xml).not.toContain('~');
+    expect(words(back.blocks).filter((l) => l.startsWith('dialogue'))).toEqual(words(s.blocks).filter((l) => l.startsWith('dialogue')));
+    expect(back.blocks.some((b) => /CAST OF CHARACTERS|Mends clocks/.test(b.text))).toBe(false);
+  });
+  it('a sitcom: who is in the scene and the underlined entrances are print, not writing', () => {
+    const s = sampleSitcom(), back = readDocx(writeDocx(s)), xml = strFromU8(unzipSync(writeDocx(s))['word/document.xml']);
+    expect(xml).toContain('(GUS, PRIYA)');
+    expect(back.blocks.some((b) => b.text === '(GUS, PRIYA)')).toBe(false);
+    expect(words(back.blocks).filter((l) => !l.startsWith('section'))).toEqual(words(s.blocks).filter((l) => !l.startsWith('section')));
+    expect(back.blocks.some((b) => b.text.includes('_'))).toBe(false);
+  });
+  it('a radio show, numbered or in plain scenes, comes back with the same words', () => {
+    const s = sampleRadio(), a = readDocx(writeDocx(s)).blocks, b = readDocx(writeDocx({ ...s, pageSet: { sceneStyle: true } })).blocks;
+    expect(words(a)).toEqual(words(b));
+    expect(a.filter((x) => x.type === 'shot').map((x) => x.text)).toEqual(s.blocks.filter((x) => x.type === 'shot').map((x) => x.text));
   });
 });

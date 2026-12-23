@@ -157,7 +157,7 @@ describe('page counting, format by format', () => {
     const l = paginate(sample(), { format: 'sitcom' });
     expect(l.pages.length).toBe(2);
     expect(show(l.pages[0])).toEqual([
-      'section|ACT ONE', '', '', 'scene|INT. KITCHEN - DAY', '', 'action|MAYA STIRS A POT.', '', 'character|MAYA', 'paren|(NOT LOOKING UP)', 'dialogue|You are late.', '',
+      'section|ACT ONE', '', '', 'scene|INT. KITCHEN - DAY', 'scene|(MAYA, JO)', '', 'action|MAYA STIRS A POT.', '', 'character|MAYA', 'dialogue|(NOT LOOKING UP) You are late.', '',
       'character|JO', 'dialogue|The bus was early, so I missed it,', 'dialogue|', 'dialogue|and then the next one never came at', 'dialogue|', 'dialogue|all.', '', 'transition|CUT TO:',
     ]);
     expect(show(l.pages[1])[0]).toBe('scene|EXT. STREET - NIGHT');

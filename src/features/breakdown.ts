@@ -30,8 +30,8 @@ export function addItem(items: readonly Item[] | undefined, cat: string, name: s
   return [...list, { id, cat, name: n }];
 }
 
-export function breakdown(blocks: readonly Block[], metas: Script['scenes']): Breakdown {
-  const rows = scenes(blocks);
+export function breakdown(blocks: readonly Block[], metas: Script['scenes'], lettered = false): Breakdown {
+  const rows = scenes(blocks, lettered);
   const by = new Map<string, Map<string, BreakdownRow>>();
   const put = (cat: string, name: string, n: string) => {
     const m = by.get(cat) ?? new Map<string, BreakdownRow>();

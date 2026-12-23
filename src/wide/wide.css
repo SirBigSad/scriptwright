@@ -129,14 +129,18 @@
 .pc .pill button.on::before { background: var(--here); }
 .pc .pill button svg { width: 18px; height: 18px; }
 .pc .pill .sep { height: 18px; margin: 0 6px; }
-/* Little room (a split view, a small window): a second row rather than anything out of reach. */
+/* Always one row. What does not fit (a split view, a small window) is under More, with its name (Pill.tsx). */
 .pc .stage { container: stage / inline-size; }
+.pc .stage > .dock { position: relative; }
+.pc .stage > .dock .pill { overflow: hidden; }
 @container stage (max-width: 740px) {
-  .pc .stage > .dock .pill { flex-wrap: wrap; padding: 3px 0; overflow: visible; }
-  .pc .stage > .dock .pill button { height: 34px; min-width: 32px; padding: 0 7px; }
-  .pc .stage > .dock .pill .sep { margin: 0 3px; }
-  .pc .stage > .dock .pill button::before { inset: 2px 1px; }
+  .pc .stage > .dock .pill button { min-width: 34px; padding: 0 8px; }
 }
+.pc .more-tools { position: absolute; right: 8px; top: 42px; z-index: 13; min-width: 210px; padding: 5px; background: var(--panel); border: 1px solid var(--rim); border-radius: 11px; box-shadow: 0 12px 40px rgb(0 0 0 / .24); }
+.pc .more-tools button { width: 100%; display: flex; align-items: center; gap: 12px; min-height: 34px; padding: 4px 10px; border: 0; border-radius: 7px; background: none; text-align: left; }
+.pc .more-tools button:hover:not(:disabled) { background: var(--hover); }
+.pc .more-tools button.on { color: var(--accent); font-weight: 600; }
+.pc .more-tools :is(svg, span) { width: 18px; height: 18px; flex: none; color: var(--ink-2); }
 .pc .suggest { position: fixed; z-index: 12; flex-direction: column; align-items: stretch; gap: 0; min-width: 190px; max-height: 280px; padding: 5px; border-radius: 10px; overflow: hidden auto; box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
 .pc .suggest button { height: 32px; padding: 0 10px; border-radius: 7px; text-align: left; font-size: calc(14px * var(--ts, 1)); }
 .pc .suggest button:hover { background: var(--hover); }
@@ -313,8 +317,8 @@
 .pc .dropping > div { width: 100%; height: 100%; display: grid; place-content: center; gap: 6px; text-align: center; border: 2px dashed var(--accent); border-radius: 18px; }
 .pc .dropping b { font-size: calc(22px * var(--ts, 1)); }
 .pc .dropping span { max-width: 440px; color: var(--ink-2); }
-.pc > .toast { bottom: 48px; }
-.pc .sheet ~ .toast { top: auto; bottom: 48px; z-index: 80; }
+/* A message stands in the bar at the foot, in the empty middle of it: never over the writing. */
+.pc > .toast, .pc .sheet ~ .toast { top: auto; bottom: 3px; padding: 3px 14px; border-radius: 8px; max-width: min(46vw, 760px); font-size: var(--ui-s); line-height: 1.35; z-index: 80; }
 
 @keyframes pc-pop { from { opacity: 0; transform: translate(-50%, calc(-50% + 8px)); } }
 @keyframes pc-drop { from { opacity: 0; translate: 0 -8px; } }

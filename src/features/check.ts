@@ -8,9 +8,12 @@ export interface Issue { blockId: string; i: number; kind: string; what: string 
 
 const TIMES = /\b(DAY|NIGHT|MORNING|EVENING|DAWN|DUSK|NOON|AFTERNOON|LATER|CONTINUOUS|SAME|SUNSET|SUNRISE|MIDNIGHT|MOMENTS LATER)\b/;
 
+// A radio cue that names no sound at all. Only these words and nothing else, so a real cue is never doubted.
+const VAGUE = /^(?:(?:SOUND|SFX|FX|ATMOS|F\/X)\s*:?\s*)?(?:(?:SOME|VARIOUS|GENERAL|THE|A|LOUD|STRANGE|WEIRD|BACKGROUND|KITCHEN|STREET|OUTDOOR|INDOOR)\s+)*(?:NOISES?|SOUNDS?|SOUND EFFECTS?|EFFECTS?|ATMOSPHERE|AMBIENCE)\s*(?:EFFECTS?)?[.!]?$/i;
+
 /** Everything that looks wrong, in script order. An empty list means a clean script. */
 export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY): Issue[] {
-  const plainFormat = P === SCREENPLAY;
+  const plainFormat = P.id === 'screenplay';
   const one = P.unit[0];
   // What an empty line of each kind is called here ("An empty balloon line").
   const called = (b: Block): string => (plainFormat ? (b.type === 'paren' ? 'parenthetical' : b.type) : label(P, b.type).toLowerCase());
@@ -18,7 +21,10 @@ export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY): 
   const say = (i: number, kind: string, what: string) => out.push({ blockId: blocks[i].id, i, kind, what });
   // Notes and page breaks are not printed: the lines either side of them are neighbours.
   const shown = blocks.map((b, i) => ({ b, i })).filter((x) => x.b.type !== 'note' && x.b.type !== 'pageBreak');
+  // In a play a speech goes on after a stage direction in the middle of it.
+  let cued = false;
   shown.forEach(({ b, i }, k) => {
+    if (b.type === 'scene' || b.type === 'section') cued = false; else if (b.type === 'character') cued = true;
     const prev = shown[k - 1]?.b, next = shown[k + 1]?.b;
     const text = b.text.trim();
     // A heading the app counts (PAGE ONE, PANEL 2, SCENE 3) is complete with nothing typed.
@@ -36,11 +42,13 @@ export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY): 
       }
     } else if (b.type === 'shot' && P.auto.shot) {
       if (!next || next.type === 'shot' || next.type === 'scene') say(i, 'empty-panel', 'A panel with nothing in it');
+    } else if (b.type === 'shot' && P.beside && VAGUE.test(text)) {
+      say(i, 'vague', 'A sound nobody could make from this. Say what makes it: “a kettle boils dry”, not “kitchen noises”');
     } else if (b.type === 'character') {
       if (!charName(text)) say(i, 'cue', 'A character line with no name');
       if (!next || (next.type !== 'dialogue' && next.type !== 'paren')) say(i, 'cue', 'A character name with nothing said under it');
     } else if (b.type === 'dialogue') {
-      if (!prev || (prev.type !== 'character' && prev.type !== 'paren' && prev.type !== 'dialogue')) say(i, 'speech', 'A speech with no character name above it');
+      if (!prev || (prev.type !== 'character' && prev.type !== 'paren' && prev.type !== 'dialogue' && !(P.el.action.after && cued && prev.type === 'action'))) say(i, 'speech', 'A speech with no character name above it');
     } else if (b.type === 'paren') {
       if (!prev || (prev.type !== 'character' && prev.type !== 'dialogue')) say(i, 'paren', 'A parenthetical outside a speech');
       else if (prev.type === 'character' && (!next || next.type !== 'dialogue')) say(i, 'paren', 'A parenthetical with nothing said after it');

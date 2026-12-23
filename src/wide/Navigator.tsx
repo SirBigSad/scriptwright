@@ -2,7 +2,7 @@
 // chosen. All three panels stay in the page (the other two hidden), so their places are kept.
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { SceneMeta } from '../model/ast';
-import { profileOf } from '../model/formats';
+import { GUIDED, profileOf } from '../model/formats';
 import { backupDue } from '../features/stats';
 import { useDragSort } from '../planning/useDragSort';
 import { addAct, addSceneAfter, moveScene, openScript, openSheet, pickAndImport, removeScript, setView } from '../ui/actions';
@@ -122,6 +122,7 @@ function Scripts({ hidden }: { hidden: boolean }) {
 }
 
 function Tools({ hidden }: { hidden: boolean }) {
+  const P = profileOf(useApp((s) => s.script?.format));
   const cards = useApp((s) => Object.keys(s.script?.cast ?? {}).length);
   const plots = useApp((s) => s.script?.plots.length ?? 0);
   const kept = useApp((s) => s.keptCount);
@@ -144,6 +145,7 @@ function Tools({ hidden }: { hidden: boolean }) {
       <div className="nv-list scroll" onKeyDown={(e) => stepList(e, 'button.row')}>
         <h3>This script</h3>
         {row('title', 'title-page', 'Title page', <IconTitle />, 'title', 'Title, author and contact.')}
+        {P.id === 'stage' && row('front', 'front', 'Cast, place and time', <IconCast />, 'front', 'The page after the title page.')}
         {row('export', 'export', 'Export', <IconExport />, 'files', 'PDF, Final Draft, Fountain, Word, web page.')}
         {row('look', 'look', 'Look', <IconLook />, 'look', 'Paper, text size, format, focus fade, typewriter.')}
         {row('find', 'find', 'Find and replace', <IconFind />, 'find', 'Words, or a character’s name everywhere.')}
@@ -173,6 +175,7 @@ function Tools({ hidden }: { hidden: boolean }) {
         {row('sync', 'sync', 'Sync and backup', <IconSync />, 'sync', 'Phone and PC, backup files.', { says: [kept ? `${kept} kept ${kept === 1 ? 'copy' : 'copies'}` : '', stale !== null ? `No backup for ${stale} days` : ''].filter(Boolean).join(' · '), test: 'sync-row' })}
         {row('settings', 'settings', 'Settings', <IconSettings />, 'settings', 'Lock, backups, bin, text shortcuts.', { says: [hasPin ? 'Lock on' : '', bin ? `${bin} in the bin` : ''].filter(Boolean).join(' · '), test: 'settings-row' })}
         {row('keys', 'keys', 'Keyboard shortcuts', <IconList />, 'keys', 'All of them on one sheet.')}
+        {GUIDED.includes(P.id) && row('guide', 'guide', 'How this format works', <IconHelp />, () => openSheet('guide', P.id), `${P.name}: a real page with every part explained.`)}
         {row('help', 'help', 'Help', <IconHelp />, 'help', 'How everything works.')}
         {row('diary', 'diary', 'Problems', <IconBug />, 'diary', 'What went wrong, if anything did.', { says: snags ? `${snags} written down` : 'None written down' })}
       </div>

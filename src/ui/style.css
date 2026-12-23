@@ -84,6 +84,8 @@ button:disabled { opacity: .35; cursor: default; }
 .b:empty::before, .b[data-ph]:has(> br:only-child)::before { content: attr(data-ph); color: var(--ink-3); position: absolute; pointer-events: none; text-transform: none; font-weight: 400; font-style: normal; }
 .b[data-contd]::after { content: " (CONT'D)"; color: var(--ink-2); }
 .b[data-n]::before { content: attr(data-n); position: absolute; right: 100%; margin-right: 6px; top: 0; color: var(--ink-3); font-weight: 400; font-size: calc(12px * var(--ts, 1)); line-height: 20px; }
+/* The empty line the caret is on says what belongs there. */
+.b[data-ph][data-tip]:empty::before, .b[data-ph][data-tip]:has(> br:only-child)::before { content: attr(data-tip); font-size: calc(14px * var(--ts, 1)); }
 /* An empty heading shows its hint in the line, not squeezed into the margin where the number goes. */
 .b[data-n][data-ph]:empty::before, .b[data-n][data-ph]:has(> br:only-child)::before { right: auto; margin-right: 0; font-size: inherit; line-height: inherit; }
 
@@ -103,9 +105,13 @@ button:disabled { opacity: .35; cursor: default; }
 .script[data-fmt="stage"] .b[data-t="character"] { margin-left: 0; width: auto; text-align: center; }
 .script[data-fmt="stage"] .b[data-t="dialogue"] { margin-left: 0; width: auto; }
 .script[data-fmt="stage"] .b[data-t="action"], .script[data-fmt="stage"] .b[data-t="shot"] { margin-left: 25%; width: auto; }
-.script[data-fmt="stage"] .b[data-t="action"] { font-style: italic; }
 .script[data-fmt="stage"] .b[data-t="shot"] { margin-top: 1.25em; text-transform: none; }
-.script[data-fmt="stage"] .b[data-t="paren"] { margin-left: 25%; width: 55%; font-style: italic; }
+.script[data-fmt="stage"] .b[data-t="paren"] { margin-left: 25%; width: 55%; }
+/* A sung line: capitals, set in. The ~ that marks it stays in the text, faint in the margin's colour. */
+.script[data-fmt="stage"] .b[data-sung][data-t="dialogue"] { margin-left: 16.67%; width: auto; text-transform: uppercase; }
+/* Who is in the scene, under its heading: made from who speaks, so it is not text to edit. */
+.b[data-who]::after { content: attr(data-who); display: inline-block; width: 100%; text-decoration: none; font-weight: 400; color: var(--ink-2); }
+.script.plainheads .b[data-t="scene"] { font-weight: 400; }
 /* Multi-camera sitcom: action in capitals, speeches double-spaced, headings underlined. */
 .script[data-fmt="sitcom"] .b[data-t="scene"] { text-decoration: underline; font-weight: 400; }
 .script[data-fmt="sitcom"] .b[data-t="action"], .script[data-fmt="sitcom"] .b[data-t="paren"] { text-transform: uppercase; }
@@ -157,6 +163,10 @@ button:disabled { opacity: .35; cursor: default; }
 .sheet-page .r.it { font-style: italic; }
 .sheet-page .num { position: absolute; white-space: pre; color: var(--ink-2); }
 
+.front-wrap { cursor: pointer; }
+.how { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 4px; padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 22px; background: none; font-size: calc(14px * var(--ts, 1)); font-weight: 600; }
+.how svg { width: 18px; height: 18px; color: var(--ink-2); }
+
 /* ---------- drawer and sheets ---------- */
 .scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .38); z-index: 30; animation: fadein .15s; }
 .drawer { position: fixed; top: 0; bottom: 0; left: 0; width: min(88vw, 340px); background: var(--panel); border-right: 1px solid var(--line); z-index: 31; display: flex; flex-direction: column; padding: var(--safe-t) 0 var(--safe-b) var(--safe-l); animation: slidein .18s ease-out; }
@@ -172,6 +182,7 @@ button:disabled { opacity: .35; cursor: default; }
 .row b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row small { display: block; font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .n { flex: none; width: 34px; text-align: right; font: calc(13px * var(--ts, 1)) "Courier Prime", monospace; color: var(--ink-3); }
+.row.tall small { white-space: normal; }
 .row svg { width: 20px; height: 20px; flex: none; color: var(--ink-2); }
 .btn { min-height: 46px; padding: 0 18px; border-radius: 14px; border: 1px solid var(--line); background: none; font-weight: 600; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }

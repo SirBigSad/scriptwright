@@ -2,7 +2,7 @@
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
 import { tidyFormat } from './formats';
-import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark, Pitch, PlaceCard, PrintSet, Schedule, Strip } from './ast';
+import type { Beat, Block, BlockType, CastLine, CharCard, Front, PageSet, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark, Pitch, PlaceCard, PrintSet, Schedule, Strip } from './ast';
 
 type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -234,6 +234,22 @@ export function tidyScript(raw: unknown): Script {
     const q = p.pitch;
     const pitch: Pitch = { logline: str(q.logline), genre: str(q.genre), tone: str(q.tone), synopsis: str(q.synopsis), treatment: str(q.treatment), rev: typeof q.rev === 'number' ? q.rev : 1, updatedAt: str(q.updatedAt) || t };
     if (pitch.logline || pitch.genre || pitch.tone || pitch.synopsis || pitch.treatment) s.pitch = pitch;
+  }
+  if (isObj(p.pageSet)) {
+    const ps: PageSet = {};
+    for (const k of ['plainHeads', 'actPages', 'sceneStyle', 'noWho', 'noEntrances'] as const) if (p.pageSet[k] === true) ps[k] = true;
+    if (Object.keys(ps).length) s.pageSet = ps;
+  }
+  if (isObj(p.front)) {
+    const f = p.front, had = new Set<string>(), list: CastLine[] = [];
+    for (const c of (Array.isArray(f.cast) ? f.cast : []).filter(isObj)) {
+      const name = str(c.name).trim();
+      if (!name || had.has(name.toUpperCase())) continue;
+      had.add(name.toUpperCase());
+      list.push({ name, who: str(c.who), ...(c.off === true ? { off: true as const } : {}) });
+    }
+    const front: Front = { cast: list, place: str(f.place), time: str(f.time), notes: str(f.notes), rev: typeof f.rev === 'number' ? f.rev : 1, updatedAt: str(f.updatedAt) || t };
+    if (list.length || front.place || front.time || front.notes) s.front = front;
   }
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);

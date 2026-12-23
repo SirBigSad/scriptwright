@@ -15,6 +15,7 @@ import type { Sketch, Stroke } from '../spen/ink';
 import { getSketches, listScratch, listScripts, listShows, loadScript, putScratch, putShow, putSketch, saveScript } from '../store/db';
 import { newScript } from '../model/ast';
 import { closeSheet, editor, goToBlock, hooks, openScript, saveNow, setSceneMeta, setView, toast, updateScript } from './actions';
+import { profileOf } from '../model/formats';
 import { app } from './state';
 import type { RefTab, SeriesTab } from './state';
 
@@ -291,9 +292,9 @@ export async function episodeTexts(show: Show): Promise<EpisodeText[]> {
   const st = app.getState();
   const out: EpisodeText[] = [];
   for (const e of show.episodes) {
-    if (st.script?.id === e.scriptId) { out.push({ scriptId: e.scriptId, code: e.code, title: st.script.title, blocks: editor.getBlocks() }); continue; }
+    if (st.script?.id === e.scriptId) { out.push({ scriptId: e.scriptId, code: e.code, title: st.script.title, blocks: editor.getBlocks(), lettered: !!editor.profile.letters }); continue; }
     const s = await loadScript(e.scriptId);
-    if (s) out.push({ scriptId: e.scriptId, code: e.code, title: s.title, blocks: s.blocks });
+    if (s) out.push({ scriptId: e.scriptId, code: e.code, title: s.title, blocks: s.blocks, lettered: !!profileOf(s.format).letters });
   }
   return out;
 }

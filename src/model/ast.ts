@@ -111,6 +111,28 @@ export interface PrintSet {
   footer?: string;
 }
 
+/**
+ * Choices about how the pages of this script are set out, on top of its format. Every one is off
+ * (left out) unless the writer picks it in Look; `profileOf` in model/formats.ts turns them into a layout.
+ */
+export interface PageSet {
+  /** Screenplay: scene headings in plain capitals instead of bold. */
+  plainHeads?: true;
+  /** Stage play: pages numbered by act, scene and page (I-2-16) instead of 16. */
+  actPages?: true;
+  /** Radio show: scenes with unnumbered speeches, instead of cues numbered down each page. */
+  sceneStyle?: true;
+  /** Sitcom: no list of who is in the scene under its heading. */
+  noWho?: true;
+  /** Sitcom: entrances and exits are underlined only where the writer marks them. */
+  noEntrances?: true;
+}
+
+/** A line of the cast list of a stage play. */
+export interface CastLine { name: string; who: string; /** Left off the printed list. */ off?: true }
+/** The page after a play's title page: who is in it, where, and when. */
+export interface Front { cast: CastLine[]; place: string; time: string; notes: string; rev: number; updatedAt: string }
+
 /** The pitch: what the script is, for someone who has not read it. */
 export interface Pitch { logline: string; genre: string; tone: string; synopsis: string; treatment: string; rev: number; updatedAt: string }
 export const PITCH_FIELDS: { k: 'logline' | 'genre' | 'tone' | 'synopsis' | 'treatment'; label: string; hint: string; rows: number }[] = [
@@ -227,6 +249,10 @@ export interface Script {
   /** Header, footer and CONTINUED on the printed pages. Left out while all are off. */
   print?: PrintSet;
   pitch?: Pitch;
+  /** How the pages are set out, where the writer chose something else than the usual. */
+  pageSet?: PageSet;
+  /** The cast, place and time page of a stage play. Left out until the writer fills it in. */
+  front?: Front;
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;

@@ -1,6 +1,6 @@
 import { Editor } from '../editor/Editor';
 import { Pill } from '../editor/Pill';
-import { Component, useEffect } from 'react';
+import { Component, Suspense, lazy, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { useWideUi, wideNow } from '../wide/load';
 import { openSheet, redo, setDrawer, setView, undo } from './actions';
@@ -15,6 +15,9 @@ import { Panel } from './Panel';
 import { Sheets } from './Sheets';
 import { app, useApp } from './state';
 import { pauseRead, resumeRead, stopRead, toggleRef } from './tools';
+
+// The guides are fetched only when one is asked for or offered.
+const Coach = lazy(() => import('../guide/Coach'));
 
 function TopBar() {
   const script = useApp((s) => s.script);
@@ -115,6 +118,7 @@ function Shell() {
   const zoom = useApp((s) => s.settings.pc.zoom);
   const readState = useApp((s) => s.readState);
   const locked = useApp((s) => s.locked);
+  const coach = useApp((s) => !!s.coach);
   // The PC workspace, in a wide window: bars and panels round the same page. The Editor keeps its
   // place in this tree when a window is made wide or narrow, so nothing typed is ever loaded again.
   const wide = useWideUi();
@@ -129,6 +133,7 @@ function Shell() {
         <main className={`main${refOpen && !wide ? ' with-ref' : ''}`}>
           <div className="halves">
             <div className="stage">
+              {coach && !locked ? <Suspense fallback={null}><Coach /></Suspense> : null}
               <Editor hidden={view !== 'write'} zoom={wide ? zoom / 100 : undefined} />
               {view === 'pages' && (wide ? <wide.PagesArea /> : <PageView />)}
               {view === 'board' && (wide ? <wide.BoardArea /> : <Board />)}

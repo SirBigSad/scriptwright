@@ -5,12 +5,13 @@ import type { ChangeKind } from '../editor/core';
 import { isFdx, parseFdx, writeFdx } from '../formats/fdx';
 import { parseFountain, writeFountain } from '../formats/fountain';
 import { emptyTitlePage, makeBlock, newScript, now, setDevice, setRevision, uid } from '../model/ast';
-import type { Beat, Block, BlockType, Paper, SceneMeta, Script, TitlePage } from '../model/ast';
-import { profileOf, scenesFor, tidyFormat, writtenOut } from '../model/formats';
+import type { Beat, Block, BlockType, Front, PageSet, Paper, SceneMeta, Script, TitlePage } from '../model/ast';
+import { GUIDED, profileOf, scenesFor, tidyFormat, writtenOut } from '../model/formats';
 import type { FormatId } from '../model/formats';
 import { pageStarts, paginate } from '../pagination/paginate';
 import type { PdfFonts, PdfOptions } from '../formats/pdf';
 import { clearRevisionMarks, lockSceneNumbers, unlockSceneNumbers } from '../features/production';
+import { cleanCopy } from '../features/submit';
 import * as takes from '../features/takes';
 import * as structure from '../planning/structure';
 import { beatsFrom, isEmptyScript, scaffold, template } from '../planning/templates';
@@ -76,11 +77,11 @@ function relayout(): void {
   const { script } = app.getState();
   const blocks = editor.peek();
   // Enter, Tab and dual dialogue follow the script's format.
-  const profile = profileOf(script?.format);
+  const profile = profileOf(script?.format, script?.pageSet);
   editor.profile = profile;
   app.setState({
     blocks,
-    layout: paginate(blocks, { paper: script?.paper, lock: script?.lockedPages, format: script?.format }),
+    layout: paginate(blocks, { paper: script?.paper, lock: script?.lockedPages, format: script?.format, set: script?.pageSet }),
     scenes: scenesFor(blocks, profile),
     canUndo: editor.canUndo(), canRedo: editor.canRedo(),
   });
@@ -136,8 +137,16 @@ editor.onCaret = (caret) => {
 async function show(script: Script): Promise<void> {
   await saveNow();
   setRevision(script.revisions.active);
-  app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, cardSel: [], caret: { i: 0, o: 0 } });
+  app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, coach: null, cardSel: [], caret: { i: 0, o: 0 } });
   setSettings({ lastScript: script.id });
+}
+
+/** Offers the guide of a format the first time a script in it is started on this device. Never twice. */
+function offerGuide(format: FormatId): void {
+  const { guideSeen } = app.getState().settings;
+  if (!GUIDED.includes(format) || guideSeen.includes(format)) return;
+  setSettings({ guideSeen: [...guideSeen, format] });
+  app.setState({ coach: { format, step: null } });
 }
 
 export async function openScript(id: string): Promise<void> {
@@ -150,6 +159,16 @@ export async function createScript(title: string, acts: readonly string[] = [], 
   const s = newScript(title.trim() || 'Untitled', acts.length ? acts.flatMap((a) => [makeBlock('section', a), makeBlock('scene', '')]) : undefined);
   const f = tidyFormat(format);
   if (f) s.format = f;
+  // A sitcom's pages say which episode and which draft they are; Export, Header and footer changes it.
+  if (f === 'sitcom') s.print = { header: '{title} {draft}' };
+  await saveScript(s);
+  await show(s);
+  offerGuide(profileOf(f).id);
+  app.setState({ list: await listScripts() });
+}
+
+/** Puts a finished script (a practice piece from a guide) among the others and opens it. */
+export async function openMade(s: Script): Promise<void> {
   await saveScript(s);
   await show(s);
   app.setState({ list: await listScripts() });
@@ -202,13 +221,13 @@ export async function refreshFromStore(always = false): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks' | 'schedule' | 'places' | 'print' | 'pitch'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks' | 'schedule' | 'places' | 'print' | 'pitch' | 'pageSet' | 'front'>>): void {
   const st = app.getState();
   if (!st.script) return;
   const script = { ...st.script, ...change };
   if (!script.format) delete script.format;
   // Left out while there is nothing in them, so a script that never used them is stored as it always was.
-  for (const k of ['schedule', 'places', 'print', 'pitch'] as const) if (script[k] === undefined) delete script[k];
+  for (const k of ['schedule', 'places', 'print', 'pitch', 'pageSet', 'front'] as const) if (script[k] === undefined) delete script[k];
   app.setState({ script });
   dirty();
   relayout();
@@ -217,6 +236,21 @@ export function setTitlePage(tp: TitlePage): void {
   updateScript({ titlePage: tp, title: tp.title.trim() || 'Untitled' });
 }
 export const setPaper = (paper: Paper) => updateScript({ paper });
+/** One of the choices about the page (Look): on, or back to the usual. */
+export function setPageChoice(k: keyof PageSet, on: boolean): void {
+  const s = app.getState().script;
+  if (!s) return;
+  const next: PageSet = { ...s.pageSet };
+  if (on) next[k] = true; else delete next[k];
+  updateScript({ pageSet: Object.keys(next).length ? next : undefined });
+}
+/** The cast, place and time page of a stage play. Left out again when nothing is on it. */
+export function setFront(c: Partial<Pick<Front, 'cast' | 'place' | 'time' | 'notes'>>): void {
+  const s = app.getState().script;
+  if (!s) return;
+  const f: Front = { cast: [], place: '', time: '', notes: '', ...s.front, ...c, rev: (s.front?.rev ?? 0) + 1, updatedAt: now() };
+  updateScript({ front: f.cast.length || f.place.trim() || f.time.trim() || f.notes.trim() ? f : undefined });
+}
 /** Changes what kind of script this is. The lines stay as they are; only their names and the page change. */
 export function setFormat(id: FormatId): void {
   const p = profileOf(id);
@@ -281,12 +315,15 @@ export function loadPdfFonts(): Promise<PdfFonts> {
   return pdfFonts;
 }
 
-export async function exportPdf(options: Partial<PdfOptions>): Promise<void> {
+/** `clean`: the copy to send out, with nothing of the production on it (features/submit.ts). */
+export async function exportPdf(options: Partial<PdfOptions> & { clean?: boolean }): Promise<void> {
   await saveNow();
   const s = app.getState().script;
   if (!s) return;
   try {
-    const current = { ...s, blocks: editor.getBlocks() };
+    const whole = { ...s, blocks: editor.getBlocks() }, current = options.clean ? cleanCopy(whole) : whole;
+    // A sitcom's scene letters are part of its pages; a screenplay's numbers wait for the shoot.
+    if (options.clean) options = { sceneNumbers: !!profileOf(s.format).letters };
     const date = new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
     // The PDF maker is big, so it is fetched only when a PDF is asked for (it is inside the app, not on the internet).
     const { DEFAULT_PDF, makePdf, pdfSaid } = await import('../formats/pdf');
@@ -344,6 +381,12 @@ export function dual(): void {
   const r = editor.toggleDual();
   if (r === null) toast('Put the caret in a speech first.');
   else { toast(r ? 'Dual dialogue on.' : 'Dual dialogue off.'); platform().buzz('click'); }
+}
+/** A sung line in a play: on or off for the line the caret is in. */
+export function sing(): void {
+  const r = editor.toggleLyric();
+  if (r === null) toast('Put the caret in a speech first.');
+  else platform().buzz('click');
 }
 export function addNote(): void { editor.insert([makeBlock('note', '')]); platform().buzz('tick'); }
 export function undo(): void { if (editor.undo()) platform().buzz('tick'); relayout(); }
@@ -536,13 +579,13 @@ export function clearMarks(): void {
   toast('Revision marks cleared. Undo brings them back.');
 }
 export function setScenesLocked(on: boolean): void {
-  apply(on ? lockSceneNumbers(editor.getBlocks()) : unlockSceneNumbers(editor.getBlocks()));
+  apply(on ? lockSceneNumbers(editor.getBlocks(), !!editor.profile.letters) : unlockSceneNumbers(editor.getBlocks()));
   toast(on ? 'Scene numbers locked. New scenes get a letter, like 12A.' : 'Scene numbers unlocked.');
 }
 export function setPagesLocked(on: boolean): void {
   editor.flush();
   const s = app.getState().script!;
-  const layout = paginate(editor.peek(), { paper: s.paper, format: s.format });
+  const layout = paginate(editor.peek(), { paper: s.paper, format: s.format, set: s.pageSet });
   updateScript({ lockedPages: on ? pageStarts(layout) : undefined });
   toast(on ? 'Pages locked. New writing goes on A-pages, like 12A.' : 'Pages unlocked.');
 }
@@ -575,6 +618,7 @@ export async function boot(): Promise<void> {
   const settings: Settings = { ...DEFAULT_SETTINGS, ...saved };
   if (!(settings.theme in THEME_BG)) settings.theme = 'linen';
   settings.pc = tidyPc(saved.pc);
+  for (const k of ['guideSeen', 'tourDone'] as const) settings[k] = Array.isArray(settings[k]) ? settings[k].filter((x) => typeof x === 'string') : [];
   const firstRun = !saved.deviceId;
   if (!settings.deviceId) settings.deviceId = uid();
   if (!settings.deviceName) settings.deviceName = platform().kind === 'android' ? 'Phone' : platform().kind === 'windows' ? 'PC' : 'Browser';

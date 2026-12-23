@@ -1,8 +1,8 @@
 // Script formats. A format is a profile: for each kind of block it says what the line is called,
 // where it sits on the printed page, and what Enter makes next. The blocks themselves are the same
 // in every format, so changing the format of a script loses nothing. Pure.
-import type { Block, BlockType } from './ast';
-import { EMPTY_ENTER, ENTER, TRANSITIONS, scenes, suggest } from './rules';
+import type { Block, BlockType, PageSet } from './ast';
+import { EMPTY_ENTER, ENTER, TRANSITIONS, charName, scenes, suggest } from './rules';
 import type { SceneRow, Suggestion } from './rules';
 
 export type FormatId = 'screenplay' | 'stage' | 'sitcom' | 'radio' | 'comic';
@@ -37,6 +37,8 @@ export interface El {
   double?: boolean;
   /** Starts a new page. */
   newPage?: boolean;
+  /** Blank lines below it, where the next line would ask for fewer. */
+  after?: number;
 }
 
 /** A heading the app counts by itself: "PAGE ONE", "PANEL 3", "SCENE 2". */
@@ -75,11 +77,29 @@ export interface Profile {
   intExt: boolean;
   /** Scene numbers in the margins. */
   sceneNumbers: boolean;
+  /** Scenes are A, B, C instead of 1, 2, 3. */
+  letters?: boolean;
+  /** Everyone who speaks in a scene, in brackets under its heading. */
+  who?: boolean;
+  /** "NORA ENTERS" is underlined in the action. */
+  entrances?: boolean;
+  /** (HOW) runs into the speech instead of standing on a line of its own. */
+  inlineParen?: boolean;
+  /** Lines of a speech that begin with ~ are sung: where they print. They are always in capitals. */
+  lyric?: El;
+  /** Pages are numbered by act, scene and page: I-2-16. */
+  actPages?: boolean;
+  /** Said in Look: what changed in how this format prints, when an older script may count differently now. */
+  changed?: string;
   transitions: readonly string[];
   /** Offered first for a name. */
   cueNames: readonly string[];
   /** Offered at the start of a 'shot' line. */
   shotStarts: readonly string[];
+  /** Offered for a bracket in a speech: where the voice is from the microphone. */
+  parenStarts?: readonly string[];
+  /** How long a script of this kind runs, in words, and the page count above which it is worth saying so. */
+  length: { say: string; over?: number };
   /** What a scene is called in counts: one, many. */
   unit: [string, string];
   starters: Starter[];
@@ -104,6 +124,7 @@ export const SCREENPLAY: Profile = {
   printSection: false, enter: ENTER, emptyEnter: EMPTY_ENTER, beside: false, auto: {},
   dual: true, contd: true, intExt: true, sceneNumbers: true,
   transitions: TRANSITIONS, cueNames: [], shotStarts: [], unit: ['scene', 'scenes'],
+  length: { say: 'A page is about a minute. Most feature films are 90 to 120 pages, an hour of television 45 to 65, a short film under 40.', over: 140 },
   starters: [
     { id: 'blank', name: 'A blank page', acts: [] },
     { id: 'film', name: 'Feature film: three acts', acts: ['Act One', 'Act Two', 'Act Three'] },
@@ -117,15 +138,15 @@ export const SCREENPLAY: Profile = {
 const ACT: El = { name: 'Act', short: 'Act', hint: 'Act One', left: 1.5, width: 60, before: 2, caps: true, underline: true, bold: true, align: 'center', newPage: true };
 
 export const STAGE: Profile = {
-  id: 'stage', name: 'Stage play', about: 'Acts and scenes centred, names centred, speeches the full width, stage directions set in and in brackets.',
+  id: 'stage', name: 'Stage play', about: 'Acts and scenes centred, names centred, speeches the full width, stage directions set well in, in brackets, with a clear line round them.',
   el: {
     scene: { name: 'Scene', short: 'Scene', hint: 'Where and when (or leave empty)', left: 1.5, width: 60, before: 2, caps: true, underline: true, align: 'center' },
-    action: { name: 'Stage Direction', short: 'Direction', hint: 'What happens on stage.', left: 3.0, width: 45, before: 1, parens: true, italic: true },
+    action: { name: 'Stage Direction', short: 'Direction', hint: 'What happens on stage.', left: 3.0, width: 45, before: 1, after: 1, parens: true },
     character: { name: 'Character', short: 'Character', hint: 'NAME', left: 1.5, width: 38, before: 1, caps: true, align: 'center' },
-    paren: { name: 'Aside', short: 'Aside', hint: '(how)', left: 3.0, width: 30, before: 0, italic: true },
+    paren: { name: 'Short Direction', short: 'How', hint: '(quietly)', left: 3.0, width: 30, before: 0 },
     dialogue: { name: 'Dialogue', short: 'Dialogue', hint: 'What they say.', left: 1.5, width: 60, before: 0 },
     transition: { name: 'Lights and Curtain', short: 'Lights', hint: 'BLACKOUT.', left: 1.5, width: 30, before: 1, caps: true, align: 'right' },
-    shot: { name: 'Setting', short: 'Setting', hint: 'SETTING: A kitchen, early.', left: 3.0, width: 45, before: 1 },
+    shot: { name: 'Setting', short: 'Setting', hint: 'SETTING: A kitchen, early.', left: 3.0, width: 45, before: 1, after: 1 },
     section: ACT,
   },
   printSection: true,
@@ -134,7 +155,10 @@ export const STAGE: Profile = {
   beside: false, auto: { scene: { word: 'SCENE', style: 'digits', reset: 'section' } },
   dual: false, contd: false, intExt: false, sceneNumbers: false,
   transitions: ['BLACKOUT.', 'LIGHTS UP.', 'LIGHTS FADE.', 'CURTAIN.', 'INTERVAL.', 'END OF ACT.', 'END OF PLAY.'],
+  lyric: { name: 'Lyric', short: 'Sung', hint: '~ A LINE THAT IS SUNG', left: 2.5, width: 45, before: 0, caps: true },
+  changed: 'Stage directions now have a clear line below them too, and are no longer slanted, so an older play can come out a few lines longer.',
   cueNames: [], shotStarts: ['SETTING: ', 'AT RISE: ', 'TIME: '], unit: ['scene', 'scenes'],
+  length: { say: 'A page plays for a minute or a little more. A one-act play is often 10 to 50 pages, a full evening 70 to 110.', over: 140 },
   starters: [
     { id: 'blank', name: 'A blank page', acts: [] },
     { id: 'one', name: 'A one-act play', acts: ['Act One'] },
@@ -145,20 +169,22 @@ export const STAGE: Profile = {
 };
 
 export const SITCOM: Profile = {
-  id: 'sitcom', name: 'Multi-camera sitcom', about: 'Taped before an audience: speeches double-spaced, action in capitals, every scene on a new page.',
+  id: 'sitcom', name: 'Multi-camera sitcom', about: 'Taped before an audience: speeches double-spaced, action in capitals, every scene lettered and on a new page.',
   el: {
     scene: { name: 'Scene Heading', short: 'Scene', hint: 'INT. PLACE - DAY', left: 1.5, width: 60, before: 2, caps: true, underline: true, newPage: true },
     action: { name: 'Action', short: 'Action', hint: 'WHAT WE SEE.', left: 1.5, width: 60, before: 1, caps: true },
     character: { name: 'Character', short: 'Character', hint: 'NAME', left: 3.7, width: 38, before: 1, caps: true },
-    paren: { name: 'Parenthetical', short: 'Paren', hint: '(HOW)', left: 3.1, width: 25, before: 0, caps: true },
+    paren: { name: 'Parenthetical', short: 'Paren', hint: '(HOW)', left: 2.5, width: 35, before: 0, caps: true, double: true },
     dialogue: { name: 'Dialogue', short: 'Dialogue', hint: 'What they say.', left: 2.5, width: 35, before: 0, double: true },
     transition: { name: 'Transition', short: 'Transition', hint: 'CUT TO:', left: 1.5, width: 20, before: 1, caps: true, align: 'right' },
     shot: { name: 'Shot', short: 'Shot', hint: 'ANGLE ON', left: 1.5, width: 60, before: 2, caps: true },
     section: ACT,
   },
   printSection: true, enter: ENTER, emptyEnter: EMPTY_ENTER, beside: false, auto: {},
-  dual: false, contd: true, intExt: true, sceneNumbers: true,
+  dual: false, contd: true, intExt: true, sceneNumbers: true, letters: true, who: true, entrances: true, inlineParen: true,
+  changed: 'Scenes are now lettered, who is in the scene stands under its heading, and (HOW) runs into the speech, so an older sitcom can come out a little longer or shorter.',
   transitions: TRANSITIONS, cueNames: [], shotStarts: [], unit: ['scene', 'scenes'],
+  length: { say: 'A half hour is 45 to 55 pages. That sounds long because the speeches are double-spaced: a page is about half a minute.', over: 60 },
   starters: [
     { id: 'blank', name: 'A blank page', acts: [] },
     { id: 'two', name: 'Cold open, two acts, tag', acts: ['Cold Open', 'Act One', 'Act Two', 'Tag'] },
@@ -185,7 +211,8 @@ export const RADIO: Profile = {
   beside: true, number: 'sheet', numberShots: true, auto: { scene: { word: 'SCENE', style: 'digits' } },
   dual: false, contd: false, intExt: false, sceneNumbers: false,
   transitions: ['FADE IN.', 'FADE OUT.', 'CROSSFADE TO:', 'CUT TO:', 'MUSIC OUT.', 'END OF EPISODE.'],
-  cueNames: ['NARRATOR', 'ANNOUNCER'], shotStarts: ['SOUND: ', 'MUSIC: ', 'ATMOS: '], unit: ['scene', 'scenes'],
+  cueNames: ['NARRATOR', 'ANNOUNCER'], shotStarts: ['SOUND: ', 'MUSIC: ', 'ATMOS: '], parenStarts: ['(off)', '(close)', '(distort)', '(fading)', '(approaching)'], unit: ['scene', 'scenes'],
+  length: { say: 'Time it aloud rather than by pages: about 150 spoken words fill a minute, so half an hour is around 4,500 words, less for every pause and effect.' },
   starters: [
     { id: 'blank', name: 'A blank page', acts: [] },
     { id: 'parts', name: 'An episode in three parts', acts: ['Part One', 'Part Two', 'Part Three'] },
@@ -214,6 +241,7 @@ export const COMIC: Profile = {
   dual: false, contd: false, intExt: false, sceneNumbers: false,
   transitions: ['END OF CHAPTER.', 'TO BE CONTINUED.', 'THE END.'],
   cueNames: ['CAPTION', 'SFX'], shotStarts: [], unit: ['page', 'pages'],
+  length: { say: 'One PAGE in the script is one page of the finished comic, however many sheets it takes to describe.' },
   starters: [
     { id: 'blank', name: 'A blank page', acts: [] },
     { id: 'issue', name: 'A single issue: opening, middle, ending', acts: ['Opening', 'Middle', 'Ending'] },
@@ -224,9 +252,41 @@ export const COMIC: Profile = {
 
 export const PROFILES: Record<FormatId, Profile> = { screenplay: SCREENPLAY, stage: STAGE, sitcom: SITCOM, radio: RADIO, comic: COMIC };
 
-/** The profile for a stored format id. Anything unknown, and a script from before formats, is a screenplay. */
-export function profileOf(id: unknown): Profile {
-  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(PROFILES, id) ? PROFILES[id as FormatId] : SCREENPLAY;
+/** The formats that have a guide (src/guide). */
+export const GUIDED: readonly FormatId[] = ['screenplay', 'stage', 'sitcom', 'radio'];
+
+/** A profile with the writer's own choices put in. */
+function chosen(P: Profile, set: PageSet): Profile {
+  if (P.id === 'screenplay') return { ...P, el: { ...P.el, scene: { ...P.el.scene, bold: false } } };
+  if (P.id === 'stage') return { ...P, actPages: true };
+  if (P.id === 'sitcom') return { ...P, who: !set.noWho, entrances: !set.noEntrances };
+  // Radio in scenes: no numbers, the names on the left edge, speeches wider, sound in plain capitals.
+  return {
+    ...P, number: undefined, numberShots: false,
+    el: {
+      ...P.el, character: { ...P.el.character, left: 1.5 }, dialogue: { ...P.el.dialogue, left: 3.0, width: 45 }, paren: { ...P.el.paren, left: 3.0, width: 45 },
+      action: { ...P.el.action, left: 3.0, width: 45 }, shot: { ...P.el.shot, left: 1.5, width: 60, underline: false },
+    },
+  };
+}
+/** Which of the choices mean something in each format. */
+export const PAGE_CHOICES: Record<FormatId, readonly (keyof PageSet)[]> = { screenplay: ['plainHeads'], stage: ['actPages'], sitcom: ['noWho', 'noEntrances'], radio: ['sceneStyle'], comic: [] };
+// One object per set of choices: wrapped lines are remembered by profile (pagination/paginate.ts).
+const variants = new Map<string, Profile>();
+
+/**
+ * The profile for a stored format id. Anything unknown, and a script from before formats, is a
+ * screenplay. With `set` (Script.pageSet) the writer's choices about the page are in it; whoever lays
+ * out or prints a page must pass it. The same choices always give the same object.
+ */
+export function profileOf(id: unknown, set?: PageSet): Profile {
+  const P = typeof id === 'string' && Object.prototype.hasOwnProperty.call(PROFILES, id) ? PROFILES[id as FormatId] : SCREENPLAY;
+  const on = set ? PAGE_CHOICES[P.id].filter((k) => set[k]) : [];
+  if (!set || !on.length) return P;
+  const key = `${P.id} ${on.join(' ')}`;
+  let v = variants.get(key);
+  if (!v) { v = chosen(P, set); variants.set(key, v); }
+  return v;
 }
 /** A stored format id put right: undefined for a screenplay, so old saves and new ones read the same. */
 export function tidyFormat(id: unknown): Exclude<FormatId, 'screenplay'> | undefined {
@@ -292,7 +352,7 @@ export function writtenOut(blocks: readonly Block[], p: Profile): Block[] {
 
 /** Every scene, with its heading as this format prints it. */
 export function scenesFor(blocks: readonly Block[], p: Profile): SceneRow[] {
-  const rows = scenes(blocks);
+  const rows = scenes(blocks, !!p.letters);
   const heads = autoHeads(blocks, p);
   if (heads.size) for (const r of rows) if (heads.has(r.id)) r.head = headLine(heads.get(r.id), r.head);
   return rows;
@@ -316,6 +376,7 @@ export function suggestFor(p: Profile, blocks: readonly Block[], i: number): Sug
   }
   if (b.type === 'scene') return p.intExt ? suggest(blocks, i) : [];
   if (b.type === 'transition') return starts(p.transitions, b.text);
+  if (b.type === 'paren' && p.parenStarts) { const s = b.text.replace(/[()]/g, '').trim().toLowerCase(); return p.parenStarts.filter((t) => !s || (t.slice(1).startsWith(s) && t !== `(${s})`)).map((t) => ({ text: t, label: t })); }
   if (b.type === 'shot') return b.text.includes(':') ? [] : starts(p.shotStarts, b.text);
   return [];
 }
@@ -331,4 +392,58 @@ export function lineLeft(el: El, len: number, right: number): number {
   if (el.align === 'right') return right - len / 10;
   if (el.align === 'center') return TEXT_LEFT + (right - TEXT_LEFT - len / 10) / 2;
   return el.left;
+}
+
+// ---------- entrances and exits (sitcom) ----------
+const GO = '(?:RE-?ENTERS?|ENTERS?|EXITS?)';
+// What may come after the verb. "SAM ENTERS A CONTEST" and "NORA EXITS THE APP" are not somebody at the door.
+const AFTER = '(?=\\s*(?:$|[.,;:!?)])|\\s+(?:FROM|WITH|THROUGH|VIA|CARRYING|HOLDING|WEARING|AND|LEFT|RIGHT|UPSTAGE|DOWNSTAGE|QUICKLY|SLOWLY|AGAIN|FOLLOWED|AS|STAGE)\\b)';
+let goKey = '', goRe: RegExp | null = null;
+/**
+ * Where a line of action says that someone who speaks in the script comes in or goes out: the first
+ * letter and the one after the last, of the name and the verb. Only at the start of a sentence
+ * ("NORA ENTERS." or "ENTER NORA."), so "WHEN NORA ENTERS" and "SHE NEVER EXITS" are left alone.
+ */
+export function entrances(text: string, names: readonly string[]): [number, number][] {
+  if (!names.length || !/\b(?:enters?|exits?)\b/i.test(text)) return [];
+  const key = names.join('|');
+  if (key !== goKey || !goRe) {
+    goKey = key;
+    const one = `(?:${[...names].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')).join('|')})`;
+    const many = `${one}(?:(?:\\s*,\\s*(?:AND\\s+)?|\\s+AND\\s+|\\s*&\\s*)${one})*`;
+    goRe = new RegExp(`(^|[.!?]["')]?\\s+|\\n\\s*)(\\(?)(${many}\\s+${GO}${AFTER}|(?:RE-?)?(?:ENTER|EXIT)\\s+${many}${AFTER})`, 'gi');
+  }
+  const out: [number, number][] = [];
+  for (const m of text.matchAll(goRe)) { const a = m.index + m[1].length + m[2].length; out.push([a, a + m[3].length]); }
+  return out;
+}
+/** The names an entrance is looked for under: everyone with a cue. */
+export function speakers(blocks: readonly Block[]): string[] {
+  const out = new Set<string>();
+  for (const b of blocks) if (b.type === 'character') { const n = charName(b.text); if (n) out.add(n); }
+  return [...out];
+}
+/** The words with their entrances underlined, for the files that are not laid out page by page. */
+export function withEntrances(text: string, names: readonly string[]): string {
+  let out = '', at = 0;
+  for (const [a, z] of entrances(text, names)) { out += `${text.slice(at, a)}_${text.slice(a, z)}_`; at = z; }
+  return out + text.slice(at);
+}
+
+/** Whether a block is a sung line of a speech in this format. */
+export const isLyric = (p: Profile, b: Pick<Block, 'type' | 'text'>): boolean => !!p.lyric && b.type === 'dialogue' && /^\s*~/.test(b.text);
+
+/** Who is printed under a scene's heading, or "" when nobody speaks or the writer put their own list there: "(NORA, SAM)". */
+export function whoLine(p: Profile, blocks: readonly Block[], i: number): string {
+  if (!p.who || blocks[i].omitted) return '';
+  const who: string[] = [];
+  let first = true;
+  for (let k = i + 1; k < blocks.length && blocks[k].type !== 'scene' && blocks[k].type !== 'section'; k++) {
+    const b = blocks[k];
+    if (b.type === 'note' || b.type === 'synopsis') continue;
+    if (first && b.type === 'action' && /^\s*\([^()]*\)\s*$/.test(b.text)) return '';
+    first = false;
+    if (b.type === 'character') { const n = charName(b.text); if (n && !who.includes(n)) who.push(n); }
+  }
+  return who.length ? `(${who.join(', ')})` : '';
 }

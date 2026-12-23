@@ -244,7 +244,8 @@ function Timing() {
 // ---------- continuity radar ----------
 function Radar() {
   const blocks = useApp((s) => s.blocks);
-  const r = useMemo(() => radar(blocks), [blocks]);
+  const letters = !!profileOf(useApp((s) => s.script?.format)).letters;
+  const r = useMemo(() => radar(blocks, letters), [blocks, letters]);
   const go = (id: string) => { closeSheet(); goToBlock(id); };
   return (
     <Sheet title="Continuity">

@@ -1,0 +1,133 @@
+/* The guides: chapters, the labelled page, the strip that walks through a practice script, and the
+   cast page of a play. Fetched with them. Colours come from the paper the writer chose. */
+.guide { min-height: 100%; display: flex; flex-direction: column; --g-line: color-mix(in srgb, var(--ink) 14%, transparent); line-height: 1.55; }
+.guide p { margin: 0 0 12px; }
+.guide h3 { margin: 4px 0 10px; font-size: calc(21px * var(--ts, 1)); line-height: 1.25; font-weight: 700; }
+.guide ul { margin: 0 0 14px; padding: 0; list-style: none; }
+.guide li { margin: 0; }
+.guide ul li { position: relative; margin: 0 0 10px; padding-left: 18px; }
+.guide ul li::before { content: ""; position: absolute; left: 2px; top: .62em; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+.g-lead { font-size: calc(16px * var(--ts, 1)); color: var(--ink-2); }
+.guide .g-lead { margin-bottom: 18px; }
+/* One height for every chapter, so the buttons stay where the thumb is. */
+.sheet[data-sheet=guide] { height: 88dvh; }
+.sheet[data-sheet=guide] .content { flex: 1; }
+/* Chapters: a strip to swipe on a phone, a list at the side where there is room. */
+.g-nav { position: sticky; top: -4px; z-index: 3; display: flex; gap: 6px; margin: 0 -20px 14px; padding: 8px 20px; overflow-x: auto; scrollbar-width: none; background: var(--panel); border-bottom: 1px solid var(--g-line); }
+.g-nav::-webkit-scrollbar { display: none; }
+.g-nav button { flex: none; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; background: none; font-size: calc(13.5px * var(--ts, 1)); font-weight: 600; color: var(--ink-2); }
+.g-nav button[aria-current] { border-color: var(--ink); background: var(--ink); color: var(--paper); }
+/* Things that are real in the app look like what they are. */
+.g-btn { display: inline-block; padding: 0 9px; border-radius: 11px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--ink); font-size: .92em; font-weight: 600; line-height: 1.6; white-space: nowrap; }
+.guide code, .coach code { font: 1em "Courier Prime", monospace; padding: 1px 5px; border-radius: 5px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow-wrap: anywhere; }
+.guide kbd, .coach kbd { font: calc(12.5px * var(--ts, 1)) "Courier Prime", monospace; padding: 1px 6px; border: 1px solid var(--ink-3); border-radius: 6px; color: var(--ink); white-space: nowrap; }
+/* The page itself. */
+.g-page { position: relative; overflow: hidden; border-radius: 4px; border: 1px solid var(--line); background: var(--paper); }
+.g-paper { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+.g-paper .sheet-page { box-shadow: none; outline: 0; background: transparent; }
+.g-band { position: absolute; border-radius: 6px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+/* The page goes on below what is shown. */
+.g-more { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; background: linear-gradient(transparent, var(--paper)); pointer-events: none; }
+.g-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.g-lines line { stroke: color-mix(in srgb, var(--ink) 42%, transparent); stroke-width: 1; }
+.g-lines line.on { stroke: var(--accent); stroke-width: 2; }
+.g-pin { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; padding: 0; border: 0; border-radius: 12px; background: var(--ink); color: var(--paper); font-size: 12.5px; font-weight: 700; line-height: 24px; text-align: center; }
+.g-pin::before { content: ""; position: absolute; inset: -8px; border-radius: 20px; }
+.g-pin.on { background: var(--accent); color: #fff; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 30%, transparent); }
+.theme-black .g-pin.on { color: #000; }
+.g-parts { margin: 14px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.g-parts button { width: 100%; display: grid; grid-template-columns: 24px 1fr; gap: 2px 12px; padding: 10px 8px; border: 0; border-radius: 12px; background: none; text-align: left; }
+.g-parts li.on button { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.g-no { width: 24px; height: 24px; border-radius: 12px; background: var(--ink); color: var(--paper); font-size: 12.5px; font-weight: 700; line-height: 24px; text-align: center; }
+.g-parts li.on .g-no { background: var(--accent); color: #fff; }
+.theme-black .g-parts li.on .g-no { color: #000; }
+.g-what b { display: block; }
+.g-what > span { color: var(--ink-2); font-size: calc(14px * var(--ts, 1)); }
+.g-close { grid-column: 2; position: relative; overflow: hidden; margin-top: 4px; border-radius: 6px; background: var(--paper); border: 1px solid var(--g-line); }
+.g-close > span { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.g-close .sheet-page { box-shadow: none; outline: 0; background: transparent; }
+/* Kinds of line, slips, words. */
+.g-kinds > div { display: grid; grid-template-columns: 96px 1fr; gap: 0 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--g-line); }
+.g-kinds { margin-bottom: 16px; border-bottom: 1px solid var(--g-line); }
+.g-kinds .g-btn { justify-self: start; }
+.g-kinds p { margin: 0; }
+.g-kinds small { display: block; margin-top: 2px; color: var(--ink-2); font-size: calc(12.5px * var(--ts, 1)); }
+.g-slips { display: grid; gap: 12px; margin-bottom: 16px; }
+.g-slips > div { padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--paper) 60%, transparent); }
+.guide .g-slips p { margin: 0 0 6px; display: grid; grid-template-columns: 84px 1fr; gap: 10px; }
+.g-slips i { font-style: normal; font-size: calc(12px * var(--ts, 1)); font-weight: 600; line-height: 1.9; color: var(--ink-2); }
+.g-slips span { font-family: "Courier Prime", monospace; }
+.g-slips .no span { color: var(--ink-2); }
+.g-slips .yes span { font-weight: 700; }
+.g-slips small { display: block; font-size: calc(13.5px * var(--ts, 1)); color: var(--ink-2); }
+.guide dl { margin: 0 0 16px; }
+.guide dl > div { padding: 9px 0; border-top: 1px solid var(--g-line); }
+.guide dt { font-weight: 700; }
+.guide dd { margin: 1px 0 0; color: var(--ink-2); }
+.g-mine { padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--sage) 16%, transparent); font-weight: 600; }
+.g-chapter { flex: 1; }
+.g-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--g-line); }
+.g-foot .btn { flex: 1 1 auto; }
+.g-other { flex: 1 0 100%; display: flex; align-items: center; gap: 10px; font-size: calc(13px * var(--ts, 1)); color: var(--ink-2); }
+.g-other select { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; }
+.guide .only-wide { display: none; }
+@media (min-width: 900px) {
+  .pc .sheet[data-sheet=guide] { --sheet: 1240px; height: min(86dvh, 900px); }
+  .pc .sheet[data-sheet=guide] .content { padding: 0; flex: 1; }
+  .pc .guide { font-size: calc(14.5px * var(--ts, 1)); }
+  .guide { display: grid; grid-template-columns: 214px minmax(0, 1fr); grid-template-rows: 1fr auto; min-height: 100%; background: linear-gradient(var(--line), var(--line)) 214px 0 / 1px 100% no-repeat; }
+  .g-nav { grid-row: 1 / 3; flex-direction: column; align-self: start; top: 0; margin: 0; padding: 18px 12px; border: 0; background: none; }
+  .g-nav button { min-height: 40px; padding: 0 12px; border: 0; border-radius: 9px; text-align: left; }
+  .g-nav button:hover { background: var(--hover); }
+  .g-nav button[aria-current] { background: var(--here); color: var(--ink); }
+  .g-chapter { padding: 22px 32px 0 28px; }
+  .g-chapter > :not(.g-picture) { max-width: 700px; }
+  .g-foot { margin: 0; padding: 18px 32px 24px 28px; border: 0; }
+  .g-foot .btn { flex: none; }
+  .g-other { flex: 0 1 auto; margin-left: auto; }
+  .g-picture { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+  .g-page { position: sticky; top: 16px; }
+  .g-parts { margin: 0; gap: 2px; }
+  .g-parts button { padding: 7px 8px; }
+  /* The page is large enough to read here; the close-ups are for a phone. */
+  .g-close { display: none; }
+  .guide .only-wide { display: inline; }
+  .g-kinds > div { grid-template-columns: 120px 1fr; }
+}
+@media (min-width: 900px) and (max-width: 1099px) { .guide { grid-template-columns: 176px minmax(0, 1fr); background-position: 176px 0; } .g-picture { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); } }
+
+/* ---------- the strip above the page ---------- */
+.coach { order: -2; flex: none; display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: start; padding: 10px 8px 10px 16px; background: color-mix(in srgb, var(--sage) 20%, var(--panel)); border-bottom: 1px solid var(--line); z-index: 6; animation: fadein .2s; }
+.coach p { margin: 0; line-height: 1.5; font-size: calc(14.5px * var(--ts, 1)); max-width: 72ch; }
+.coach-x { width: 44px; height: 44px; margin: -6px 0 -8px; display: grid; place-items: center; border: 0; border-radius: 22px; background: none; }
+.coach-x svg { width: 18px; height: 18px; }
+.coach-go { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-right: 8px; }
+.coach-go .btn { min-height: 44px; padding: 0 16px; }
+.coach-dots { flex: 1; display: flex; gap: 5px; }
+.coach-dots i { width: 7px; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.coach-dots i.was { background: var(--sage); }
+.coach-dots i.on { width: 18px; background: var(--ink); }
+.coach p { position: relative; }
+.coach .was-said { visibility: hidden; }
+.coach-ok { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.coach-ok svg { width: 18px; height: 18px; }
+.coach-ring { position: fixed; z-index: 25; border: 2.5px solid var(--accent); border-radius: 24px; pointer-events: none; animation: coach-pulse 1.6s ease-in-out infinite; }
+.pc .coach-ring { border-radius: 11px; }
+@keyframes coach-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 24%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .coach-ring, .coach { animation: none; } }
+@media (min-width: 900px) {
+  .coach { grid-template-columns: 1fr auto auto; align-items: center; padding: 8px 10px 8px 18px; }
+  .coach p { grid-column: 1; }
+  .coach-go { grid-column: 2; grid-row: 1; }
+  .coach-x { grid-column: 3; margin: 0; width: 34px; height: 34px; }
+  .coach-dots { flex: none; margin-right: 6px; }
+  .coach-go .btn { min-height: 36px; border-radius: 9px; padding: 0 14px; }
+}
+@container stage (max-width: 760px) { .pc .coach-dots { display: none; } }
+
+/* ---------- the cast page's form ---------- */
+.f-role { padding: 10px 0 12px; border-top: 1px solid var(--line); }
+.f-role .field { margin-top: 0; }
+.f-role.off .field { opacity: .5; }
+.f-act { display: flex; gap: 6px; margin-top: 6px; }
+.f-act .btn { min-height: 44px; min-width: 44px; }

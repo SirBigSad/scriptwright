@@ -1,15 +1,15 @@
 // The sheets that slide up from the bottom: Look, Export, Title page, New script, Help.
 // The planning and production sheets are in src/planning/PlanSheets.tsx.
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { TitlePage } from '../model/ast';
+import type { PageSet, TitlePage } from '../model/ast';
 import { ToolSheets } from '../features/ToolSheets';
 import { PlanSheets } from '../planning/PlanSheets';
 import { revisionCounts } from '../features/production';
-import { FORMAT_IDS, PROFILES, profileOf } from '../model/formats';
+import { FORMAT_IDS, GUIDED, PAGE_CHOICES, PROFILES, profileOf } from '../model/formats';
 import type { FormatId } from '../model/formats';
-import { closeSheet, createScript, editor, exportPdf, exportScript, hooks, openSheet, setFormat, setPaper, setSettings, setTitlePage, TEXT_SIZES } from './actions';
-import { IconClose } from './icons';
+import { closeSheet, createScript, editor, exportPdf, exportScript, hooks, openSheet, setFormat, setPageChoice, setPaper, setSettings, setTitlePage, TEXT_SIZES } from './actions';
+import { IconCast, IconCheck, IconHelp, IconClose } from './icons';
 import { app, useApp } from './state';
 import { exportPlan } from './more';
 import { SyncSheets } from './SyncSheets';
@@ -56,9 +56,9 @@ export function Sheet({ title, children }: { title: string; children: ReactNode 
   );
 }
 
-export function Toggle({ label, hint, on, set }: { label: string; hint: string; on: boolean; set: (v: boolean) => void }) {
+export function Toggle({ label, hint, on, set, act }: { label: string; hint: string; on: boolean; set: (v: boolean) => void; act?: string }) {
   return (
-    <button className={`row${on ? ' checked' : ''}`} role="switch" aria-checked={on} onClick={() => set(!on)}>
+    <button className={`row${on ? ' checked' : ''}`} role="switch" aria-checked={on} onClick={() => set(!on)} data-act={act}>
       <span className="grow"><b>{label}</b><small>{hint}</small></span><span className="switch" />
     </button>
   );
@@ -71,10 +71,22 @@ const THEMES: { id: Theme; name: string; bg: string; ink: string }[] = [
   { id: 'contrast', name: 'High contrast', bg: '#FFFFFF', ink: '#000000' },
 ];
 
+/** "a stage play", for a sentence. */
+const aOf = (id: FormatId) => `a ${PROFILES[id].name.toLowerCase()}`;
+/** The writer's choices about the page. `off`: the switch is on while the choice is not made. */
+const CHOICES: { k: keyof PageSet; label: string; hint: string; off?: true }[] = [
+  { k: 'plainHeads', label: 'Bold scene headings', hint: 'Bold or plain capitals are both right, as long as every heading is the same. The page count does not change.', off: true },
+  { k: 'actPages', label: 'Number pages by act and scene', hint: 'I-2-16 is act one, scene two, page 16. An older habit that some theatres still like; plain numbers are the usual way now.' },
+  { k: 'noWho', label: 'List who is in each scene', hint: 'Everyone who speaks, in brackets under the heading. To write a list yourself, make the first action line one in brackets: (NORA, SAM).', off: true },
+  { k: 'noEntrances', label: 'Underline entrances and exits', hint: 'NORA ENTERS is underlined when a sentence starts with it. Underline anything else yourself with _ on both sides.', off: true },
+  { k: 'sceneStyle', label: 'Plain scenes, no cue numbers', hint: 'The quieter layout many British radio plays use. Off: every speech and sound is numbered, starting again on each page, so a studio can say “go from page 4, cue 7”.' },
+];
+
 function Look() {
   const s = useApp((st) => st.settings);
   const paper = useApp((st) => st.script?.paper ?? 'letter');
   const P = profileOf(useApp((st) => st.script?.format));
+  const pageSet = useApp((st) => st.script?.pageSet);
   return (
     <Sheet title="Look">
       <div className="lbl">Paper</div>
@@ -93,6 +105,7 @@ function Look() {
       <div className="lbl">Writing</div>
       <Toggle label="Focus fade" hint="Everything but the line you are writing steps back." on={s.focusFade} set={(v) => setSettings({ focusFade: v })} />
       <Toggle label="Typewriter" hint="The line you are writing stays at one height." on={s.typewriter} set={(v) => setSettings({ typewriter: v })} />
+      <Toggle label="Tips on empty lines" hint="The empty line you are on says what belongs there. It goes as soon as you type." on={s.hints} set={(v) => setSettings({ hints: v })} act="hints" />
       <div className="lbl">Page size for this script</div>
       <div className="seg">
         <button className={paper === 'letter' ? 'on' : ''} onClick={() => setPaper('letter')}>US Letter</button>
@@ -103,6 +116,14 @@ function Look() {
         <select value={P.id} onChange={(e) => setFormat(e.target.value as FormatId)} data-testid="look-format">{FORMAT_IDS.map((id) => <option key={id} value={id}>{PROFILES[id].name}</option>)}</select>
       </label>
       <p className="hint" data-testid="look-format-about">{P.about} Changing the format keeps every line: only what the lines are called and how the page is set out changes.</p>
+      {GUIDED.includes(P.id) && <button className="row" onClick={() => openSheet('guide', P.id)} data-act="look-guide"><IconHelp /><span className="grow"><b>How {aOf(P.id)} works</b><small>A real page with every part explained</small></span></button>}
+      {PAGE_CHOICES[P.id].length > 0 && <div className="lbl">How this script’s pages are set out</div>}
+      {CHOICES.filter((c) => PAGE_CHOICES[P.id].includes(c.k)).map((c) => {
+        const set = !!pageSet?.[c.k];
+        return <Toggle key={c.k} label={c.label} hint={c.hint} on={c.off ? !set : set} set={(v) => setPageChoice(c.k, c.off ? !v : v)} act={`page-${c.k}`} />;
+      })}
+      {P.id === 'stage' && <button className="row" onClick={() => openSheet('front')} data-act="look-front"><IconCast /><span className="grow"><b>Cast, place and time</b><small>The page after the title page</small></span></button>}
+      {P.changed && <p className="hint" data-testid="look-changed">New in this build: {P.changed} Your words are the same.</p>}
     </Sheet>
   );
 }
@@ -116,17 +137,26 @@ function Files() {
   const [ink, setInk] = useState(true);
   const [shots, setShots] = useState(false);
   const [titlePage, setTitle] = useState(true);
+  const [front, setFrontOn] = useState(true);
+  const hasFront = useApp((s) => !!s.script?.front);
   const [sceneNumbers, setNumbers] = useState(true);
   const [watermark, setWatermark] = useState('');
   const [mode, setMode] = useState<'across' | 'foot'>('across');
   const [revisedOnly, setRevised] = useState(false);
   const [busy, setBusy] = useState(false);
-  const go = () => { setBusy(true); void exportPdf({ titlePage, sceneNumbers, watermark: watermark.trim(), watermarkMode: mode, revisedOnly: revisedOnly && marked, ink: ink && hasInk, shots: shots && hasShots }).finally(() => setBusy(false)); };
+  const go = () => { setBusy(true); void exportPdf({ titlePage, front, sceneNumbers, watermark: watermark.trim(), watermarkMode: mode, revisedOnly: revisedOnly && marked, ink: ink && hasInk, shots: shots && hasShots }).finally(() => setBusy(false)); };
   return (
     <Sheet title="Export">
-      <div className="lbl">PDF</div>
+      <div className="lbl">To send to a reader</div>
+      <button className="row tall" disabled={busy} onClick={() => { setBusy(true); void exportPdf({ clean: true }).finally(() => setBusy(false)); }} data-act="export-clean">
+        <IconCheck /><span className="grow"><b>{busy ? 'Making the PDF…' : 'Clean copy to send'}</b><small>A PDF with the title page and the script, and nothing of the production: no {P.id === 'screenplay' ? 'scene numbers, ' : ''}revision marks, {P.intExt ? 'CONTINUED, ' : ''}omitted scenes, ink or watermark.</small></span>
+      </button>
+      <button className="row" onClick={() => openSheet('check')} data-act="export-check"><IconCheck /><span className="grow"><b>Look it over before you send it</b><small>What a reader would trip on, in plain words</small></span></button>
+      <div className="lbl">PDF, your way</div>
       <Toggle label="Title page" hint="First page, from the Title page sheet." on={titlePage} set={setTitle} />
-      {P.sceneNumbers && <Toggle label="Scene numbers" hint="In both margins, beside each heading." on={sceneNumbers} set={setNumbers} />}
+      {P.id === 'stage' && (hasFront ? <Toggle label="Cast, place and time" hint="The page after the title page. It is not counted." on={front} set={setFrontOn} />
+        : <button className="row" onClick={() => openSheet('front')} data-act="export-front"><IconCast /><span className="grow"><b>Add a cast, place and time page</b><small>It goes after the title page, and fills itself from your characters</small></span></button>)}
+      {P.sceneNumbers && <Toggle label={P.letters ? 'Scene letters' : 'Scene numbers'} hint="In both margins, beside each heading." on={sceneNumbers} set={setNumbers} />}
       {marked && <Toggle label="Revised pages only" hint="Just the pages that carry a revision mark." on={revisedOnly} set={setRevised} />}
       {hasInk && <Toggle label="Margin ink" hint="Your hand-drawn notes, beside their lines." on={ink} set={setInk} />}
       {hasShots && <Toggle label="Shot lists" hint="On pages of their own, after the script." on={shots} set={setShots} />}
@@ -201,7 +231,8 @@ function Title() {
  */
 function NewScript() {
   const [title, setTitle] = useState('');
-  const [format, setFormat] = useState<FormatId>('screenplay');
+  // Asked for from a guide, it starts in that guide's format.
+  const [format, setFormat] = useState<FormatId>(() => profileOf(app.getState().sheetArg).id);
   const [start, setStart] = useState('blank');
   const STARTERS = PROFILES[format].starters;
   return (
@@ -212,6 +243,7 @@ function NewScript() {
           <select value={format} onChange={(e) => { setFormat(e.target.value as FormatId); setStart('blank'); }} data-testid="new-format">{FORMAT_IDS.map((id) => <option key={id} value={id}>{PROFILES[id].name}</option>)}</select>
         </label>
         <p className="hint" data-testid="new-format-about">{PROFILES[format].about}</p>
+        {GUIDED.includes(format) && <button type="button" className="how" onClick={() => openSheet('guide', format)} data-act="new-guide"><IconHelp />How it works, with a real page</button>}
         <label className="field"><span>Start with</span>
           <select value={start} onChange={(e) => setStart(e.target.value)} data-testid="new-start">{STARTERS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </label>
@@ -230,13 +262,17 @@ function Help() {
           <tr><td><kbd>Enter</kbd></td><td>The next element: a heading leads to action, a name to what they say. On an empty line it steps back to action.</td></tr>
           <tr><td><kbd>Tab</kbd></td><td>Action becomes a character name. In a speech it adds a parenthetical. <kbd>Shift+Tab</kbd> goes the other way.</td></tr>
           <tr><td>Type <kbd>INT.</kbd> or <kbd>EXT.</kbd></td><td>The line becomes a scene heading. Places and times of day you used before are offered above the pill.</td></tr>
-          <tr><td>Formats</td><td>A script can be a screenplay, a stage play, a multi-camera sitcom, a radio show or a graphic novel. Pick one in New script, or change it later in Look: every line is kept, only what the lines are called and how the page is set out changes. Stage play: acts and scenes centred, names centred, speeches the full width, stage directions set in, in brackets and slanted. Sitcom: speeches double-spaced, action in capitals, headings underlined, every act and scene on a new page. Radio show: the name at the left with the speech beside it, every speech and sound numbered down each page, sound and music on underlined lines. Graphic novel: PAGE and PANEL headings are counted for you and count again when you move things; a description, then numbered balloons, with CAPTION and SFX offered as names. The pill, the page view, the PDF, the word-processor file, the web page, the checker and the reports all follow the format. Scenes in a stage play or radio show are numbered for you too; type the word yourself (“SCENE 2, later”) and the line is left as you typed it.</td></tr>
+          <tr><td>How this format works</td><td>In the menu, and beside the format in New script. A guide to screenplays, stage plays, sitcoms and radio shows: a real page with every part explained, which button makes each line, what readers expect, how long a script runs, common slips, and the words people use. Take the short tour opens a small practice script and goes through it with you, step by step; at the end you keep it or throw it away. It is offered once, the first time you start a script in a format. Tips on empty lines, in Look, turns the hints on the line you are on off or on.</td></tr>
+          <tr><td>Formats</td><td>A script can be a screenplay, a stage play, a multi-camera sitcom, a radio show or a graphic novel. Pick one in New script, or change it later in Look: every line is kept, only what the lines are called and how the page is set out changes. Stage play: acts and scenes centred, names centred, speeches the full width, stage directions set in, in brackets, with a clear line round them. Sitcom: speeches double-spaced with (HOW) run into them, action in capitals, scenes lettered A, B, C, who is in the scene listed under its heading, entrances and exits underlined, every act and scene on a new page. Radio show: the name at the left with the speech beside it, every speech and sound numbered down each page, sound and music on underlined lines. Graphic novel: PAGE and PANEL headings are counted for you and count again when you move things; a description, then numbered balloons, with CAPTION and SFX offered as names. The pill, the page view, the PDF, the word-processor file, the web page, the checker and the reports all follow the format. Scenes in a stage play or radio show are numbered for you too; type the word yourself (“SCENE 2, later”) and the line is left as you typed it.</td></tr>
+          <tr><td>How the pages are set out</td><td>Look has the choices your format has. Screenplay: bold or plain headings. Stage play: pages numbered 16, or I-2-16. Sitcom: the list of who is in each scene, and the underlined entrances and exits, on or off. To write that list yourself, make the first action line one in brackets: (NORA, SAM). Radio show: numbered cues, or plain scenes with no numbers. None of them changes a word you wrote.</td></tr>
+          <tr><td>Stage play: cast page and songs</td><td>Cast, place and time, in the menu, makes the page after the title page. It lists everyone who speaks, with what their character card says; change the words or the order, or leave someone off. For a song, put the caret in a speech and tap Sung on the pill: the line prints in capitals, set in. <kbd>Enter</kbd> goes on to the next line of the song. A sung line starts with <kbd>~</kbd> in the script; the mark never prints.</td></tr>
           <tr><td>Dual dialogue</td><td>Put the caret in a speech and tap the two-column button. It pairs with the speech before it, side by side. Screenplays only: in the other formats the button is not there, and a pair made earlier prints one speech after the other.</td></tr>
           <tr><td>Page view</td><td>The page button at the top shows the script as it prints, with page breaks, (MORE) and (CONT'D). Tap a line to write there.</td></tr>
           <tr><td>Cards, beats, outline, map</td><td>The cards button at the top shows the script as index cards. Drag a card by its dots to move the scene; tap it for its colour, what happens, and its beat. Beats are the big moments; start from a story template or write your own. The map shows how long each scene is and where the beats fall.</td></tr>
           <tr><td>Takes</td><td>The Takes button on the pill keeps another wording of a line, or the whole scene as it is now, beside the script. Later you can compare, switch, or merge place by place. Whatever you leave is kept.</td></tr>
           <tr><td>Revisions and locks</td><td>In the menu. Lock scene numbers and pages once the script is out, so new work becomes 12A, and the next one after it 12B. Start a revision colour and every changed line gets a <kbd>*</kbd> in the margin, on screen, in the PDF and in Final Draft files.</td></tr>
           <tr><td>PDF</td><td>Export makes a PDF in Courier Prime with a title page, scene numbers, an optional watermark, or only the revised pages. Bold, italic and underline print as they are marked. It can add your margin ink beside its lines and the shot lists at the end. The same sheet prints the scene cards, the beats or the outline. The top bar counts the script’s own pages; the PDF has one more sheet when it starts with a title page, and the message after saving says so.</td></tr>
+          <tr><td>Clean copy to send</td><td>At the top of Export. A PDF for a reader outside the production: the title page and the script, with no scene numbers, revision marks, CONTINUED, omitted scenes, ink or watermark. (A sitcom keeps its scene letters.) They all stay in your script. Look it over before you send it says what is worth putting right first.</td></tr>
           <tr><td>Snapshots</td><td>In the menu. Keep a named copy of the whole script before a big change, and go back to it any time; the script as it was is kept first, and undo works. The three saves before the newest are listed there too. Snapshots stay on the device they were made on.</td></tr>
           <tr><td>Find and replace</td><td>In the menu, or <kbd>Ctrl+F</kbd>. Finds words through the whole script, replaces one or all, and renames a character in every cue and every mention.</td></tr>
           <tr><td>Characters</td><td>In the menu. A card for each character: role, age, job, goal, conflict, voice and notes. Pin a card and it stays in the reference drawer under Cast.</td></tr>
@@ -257,7 +293,7 @@ function Help() {
           <tr><td>Keyboard</td><td><kbd>Ctrl+1</kbd> to <kbd>Ctrl+7</kbd> pick an element. <kbd>Ctrl+Shift+D</kbd> dual dialogue. <kbd>Ctrl+Z</kbd> undo, <kbd>Ctrl+Y</kbd> redo. On a PC there are many more: <kbd>F1</kbd> shows them all.</td></tr>
           <tr><td>On a PC</td><td>In a window at least 900 wide the app becomes a workspace. The left sidebar takes the place of the menu, under Scenes (Pages in a graphic novel), Scripts and Tools: where this help says “in the menu”, look under Tools. Press a scene to go to it, drag it to move it, or type in the box to filter the list. The right sidebar shows what you know about the scene you are in and lets you change it there. Drag the edge of either to make it wider; <kbd>Ctrl+\</kbd> and <kbd>Ctrl+Shift+\</kbd> hide them. In a smaller window they take turns, so the page is not squeezed.</td></tr>
           <tr><td>Find anything (PC)</td><td><kbd>Ctrl+K</kbd>, or the box at the top. Type a few letters of an action, a scene, a page number, a script or a character, then press <kbd>Enter</kbd>.</td></tr>
-          <tr><td>Split view and focus (PC)</td><td><kbd>Alt+S</kbd> puts the cards, beats, outline, map or pages beside the writing. They follow the caret; press a card there to go to its scene, twice to open it. <kbd>F11</kbd> leaves only the page; move the mouse to the top edge to see the bars, or press <kbd>Esc</kbd> to come back.</td></tr>
+          <tr><td>Split view and focus (PC)</td><td><kbd>Alt+S</kbd> puts the cards, beats, outline, map or pages beside the writing. They follow the caret; press a card there to go to its scene, twice to open it. In a narrow half, the buttons that do not fit above the page are under the three dots. <kbd>F11</kbd> leaves only the page; move the mouse to the top edge to see the bars, or press <kbd>Esc</kbd> to come back.</td></tr>
           <tr><td>Zoom (PC)</td><td><kbd>Ctrl</kbd> with <kbd>+</kbd>, <kbd>-</kbd> or the mouse wheel makes the page, the printed pages or the cards larger or smaller; <kbd>Ctrl+0</kbd> goes back. It never changes what prints. In Pages, choose one page or two side by side at the foot of the window.</td></tr>
           <tr><td>Right button (PC)</td><td>On a line: its kind, a note, a bookmark, a take, copy it, move it, delete it. On a card or a scene in the list: colour, how far along, move, duplicate, omit. For the spelling suggestions, hold <kbd>Shift</kbd> and press the right button.</td></tr>
           <tr><td>Many cards at once (PC)</td><td>On the board, hold <kbd>Ctrl</kbd> and press cards to choose several, or <kbd>Shift</kbd> for all between. Drag one and the rest come along. The arrow keys step through the cards and <kbd>Enter</kbd> opens one.</td></tr>
@@ -265,7 +301,7 @@ function Help() {
           <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Two speeches side by side come back as dual dialogue, and bold and italic words come back marked, when the PDF names its fonts in the usual way. Underlining is drawn as a line in a PDF, not kept with the words, so it does not come back.</td></tr>
           <tr><td>Word files</td><td>Export, Word (.docx) saves the script as a Word file in Courier, with each kind of line as a named style, dual dialogue side by side, and bold, italic and underline kept. Open a file reads a .docx: one this app wrote comes back line for line; any other Word file is read by its style names, then by how far in each line starts, so look it over afterwards. Notes and one-line summaries are not put in a Word file. A stage play, sitcom, radio show or graphic novel comes back as a screenplay with its counted headings typed in; set the format again in Look. Old .doc files cannot be read: save them as .docx in Word first.</td></tr>
           <tr><td>Compare drafts</td><td>In the menu. Pick a snapshot, an earlier save or a file, and see every line changed, added or removed since, scene by scene. Each one can be put back on its own; that is one step of undo.</td></tr>
-          <tr><td>Check the format</td><td>In the menu. Lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself. It goes by the script’s format: only a screenplay or a sitcom is asked for INT. or EXT., and a comic is checked for empty pages and panels.</td></tr>
+          <tr><td>Check the format</td><td>In the menu. First, what to put right before you send the script: a missing name or contact, no cast page in a play, a script much longer than usual. Then it lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself. It goes by the script’s format: only a screenplay or a sitcom is asked for INT. or EXT., a radio show is told about a sound line that says only “noises” or “effects”, and a comic is checked for empty pages and panels.</td></tr>
           <tr><td>Breakdown</td><td>In the menu, or Needs on a scene's card. Write down what each scene needs (props, wardrobe, vehicles, extras, effects, sound and more). The speaking cast is read from the script. The whole list saves as text or a PDF.</td></tr>
           <tr><td>Go to, bookmarks, notes</td><td>In the menu. Type a scene number, or “page 30”, to go there. A bookmark keeps a named place on the line you are on. Every note in the script is listed, and each can be filed as Fix, Research, Idea, Question or Cut?</td></tr>
           <tr><td>Pitch and production</td><td>In the menu. One place for the pitch page, the reader’s copy, sides, the stripboard, days and call sheets, locations, research, and the header and footer of the printed page.</td></tr>
@@ -275,7 +311,7 @@ function Help() {
           <tr><td>Stripboard</td><td>Pitch and production. Every scene as a strip, coloured by inside or outside and day or night, with its length in eighths of a page and who speaks. Drag a strip by its dots, or tap it for Move up, Move down and End the day after this. Scenes below the last dark strip are not in a day yet; the sort buttons move only those. New scenes appear at the end, deleted and omitted ones leave. For a screenplay or a sitcom.</td></tr>
           <tr><td>Days and call sheets</td><td>Pitch and production. The day-out-of-days table shows who works on which shooting day: S starts, W works, H holds (a day between their work days), F finishes, SF both on one day. It goes by who speaks in each day’s scenes. Each day has a date, a call time and a note that you type, and a call sheet with the day’s scenes, cast, what each scene needs from the breakdown, and the address and contact from the location cards. Both save as a PDF or as text.</td></tr>
           <tr><td>Locations</td><td>Pitch and production. A card for each place named in a scene heading: address, contact, getting in, when it is free, notes, and the scenes set there. Rename this place changes every heading and moves the card. If you retype a heading yourself, the old card is listed under Cards with no scene now, where you can move it to the new name. The report saves as a PDF or as text.</td></tr>
-          <tr><td>Header, footer and CONTINUED</td><td>Export, or Pitch and production. A line above and below each script page, with the title, date, page, draft or revision filled in, and (CONTINUED) and CONTINUED: where a scene runs over a page. They print in the margins, so the page count never changes; they show in the page view and the PDF. All off until you turn them on. CONTINUED is for a screenplay or a sitcom.</td></tr>
+          <tr><td>Header, footer and CONTINUED</td><td>Export, or Pitch and production. A line above and below each script page, with the title, date, page, draft or revision filled in, and (CONTINUED) and CONTINUED: where a scene runs over a page. They print in the margins, so the page count never changes; they show in the page view and the PDF. All off until you turn them on. CONTINUED is for a screenplay or a sitcom. A new sitcom starts with a header that prints its title and draft.</td></tr>
           <tr><td>Research</td><td>On a scene’s card, or Pitch and production. Links and pictures kept with a scene, never printed. A link opens in your browser. A picture is made smaller and kept on this device and in backup files; pictures do not travel with Sync (links and the pictures’ names do), so on your other device the scene says how many pictures are elsewhere.</td></tr>
           <tr><td>Starting a script</td><td>New script asks for a format, then can start blank or with the acts that kind of script usually has (a feature, a TV hour or half-hour, a short, a play in one to three acts, a sitcom with cold open and tag, a radio episode, a comic issue) already laid out as sections.</td></tr>
           <tr><td>Groups</td><td>A character card has a line for groups, in any words you choose, with commas. Reports, Groups then shows how much of the talk each group gets.</td></tr>
@@ -304,6 +340,9 @@ function Help() {
   );
 }
 
+const GuideSheet = lazy(() => import('../guide/GuideSheet'));
+const FrontSheet = lazy(() => import('../guide/FrontSheet'));
+
 export function Sheets() {
   const sheet = useApp((s) => s.sheet);
   if (sheet === 'look') return <Look />;
@@ -311,5 +350,7 @@ export function Sheets() {
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
+  if (sheet === 'guide') return <Suspense fallback={null}><GuideSheet /></Suspense>;
+  if (sheet === 'front') return <Suspense fallback={null}><FrontSheet /></Suspense>;
   return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /><DeskSheets /><KitSheets /></>;
 }

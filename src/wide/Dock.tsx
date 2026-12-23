@@ -37,7 +37,7 @@ function Inspector() {
   const k = sceneOf(scenes, at), row = scenes[k];
   const id = row?.id, m = id ? script.scenes[id] : undefined;
   const from = row?.i ?? 0, end = row?.end ?? 0;
-  const notes = useMemo(() => (id ? listNotes(blocks).filter((n) => n.i >= from && n.i < end) : []), [blocks, id, from, end]);
+  const notes = useMemo(() => (id ? listNotes(blocks, !!P.letters).filter((n) => n.i >= from && n.i < end) : []), [blocks, id, from, end, P]);
   const speeches = useMemo(() => {
     const out = new Map<string, number>();
     for (let i = from; i < end && i < blocks.length; i++) if (blocks[i].type === 'character') { const n = charName(blocks[i].text); if (n) out.set(n, (out.get(n) ?? 0) + 1); }

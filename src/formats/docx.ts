@@ -10,7 +10,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { emptyTitlePage, makeBlock, uid } from '../model/ast';
 import type { Block, BlockType, Script, TitlePage } from '../model/ast';
-import { TEXT_LEFT, autoHeads, profileOf } from '../model/formats';
+import { frontParts } from '../features/front';
+import { TEXT_LEFT, autoHeads, isLyric, profileOf, entrances, speakers, whoLine } from '../model/formats';
 import type { El, PrintedType } from '../model/formats';
 import { LAYOUT, PAPER } from '../pagination/paginate';
 import { fromRuns, joinRuns, toRuns } from './emphasis';
@@ -31,10 +32,24 @@ const BY_ID = new Map<string, BlockType>(Object.entries(STYLE).map(([t, [id]]) =
 const TITLE_STYLES = ['SWTitle', 'SWCredit', 'SWAuthor', 'SWSource', 'SWDraft', 'SWContact'] as const;
 
 // ---------- out ----------
-function runsXml(runs: readonly Run[]): string {
+/** `go`: an entrance or exit the app underlines by itself. It gets a style of its own, so it is not read back as the writer's mark. */
+type OutRun = Run & { go?: true };
+function comings(runs: Run[], names: readonly string[]): OutRun[] {
+  const cuts = entrances(runs.map((r) => r.text).join(''), names);
+  if (!cuts.length) return runs;
+  const out: OutRun[] = [];
+  let at = 0;
+  for (const r of runs) {
+    const from = at, to = at + r.text.length, edges = [from, to, ...cuts.flat().filter((x) => x > from && x < to)].sort((a, b) => a - b);
+    for (let k = 0; k + 1 < edges.length; k++) out.push({ ...r, text: r.text.slice(edges[k] - from, edges[k + 1] - from), ...(cuts.some(([a, z]) => edges[k] >= a && edges[k + 1] <= z) ? { go: true as const } : {}) });
+    at = to;
+  }
+  return out;
+}
+function runsXml(runs: readonly OutRun[]): string {
   return runs.map((r) => {
     if (!r.text) return '';
-    const props = `${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}`;
+    const props = `${r.go ? '<w:rStyle w:val="SWGo"/>' : ''}${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}`;
     const body = r.text.split(/(\n|\t)/).map((part) => (part === '\n' ? '<w:br/>' : part === '\t' ? '<w:tab/>' : part ? `<w:t xml:space="preserve">${encode(part)}</w:t>` : '')).join('');
     return `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${body}</w:r>`;
   }).join('');
@@ -46,13 +61,13 @@ function styleXml(id: string, name: string, el: El, right: number): string {
   const rightInd = el.align ? 0 : Math.max(0, tw(right - el.left - el.width / 10));
   const keep = id === 'SWScene' || id === 'SWSection' || id === 'SWCharacter' || id === 'SWParen';
   return `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="SWBase"/><w:pPr>${keep ? '<w:keepNext/>' : ''}${el.newPage ? '<w:pageBreakBefore/>' : ''}`
-    + `<w:spacing w:before="${el.before * 240}" w:after="0" w:line="${el.double ? 480 : 240}" w:lineRule="exact"/><w:ind w:left="${left}" w:right="${rightInd}"/>${el.align ? `<w:jc w:val="${el.align}"/>` : ''}</w:pPr>`
+    + `<w:spacing w:before="${el.before * 240}" w:after="${(el.after ?? 0) * 240}" w:line="${el.double ? 480 : 240}" w:lineRule="exact"/><w:ind w:left="${left}" w:right="${rightInd}"/>${el.align ? `<w:jc w:val="${el.align}"/>` : ''}</w:pPr>`
     + `<w:rPr>${el.bold ? '<w:b/>' : ''}${el.italic ? '<w:i/>' : ''}${el.caps ? '<w:caps/>' : ''}${el.underline ? '<w:u w:val="single"/>' : ''}</w:rPr></w:style>`;
 }
 
 /** The script as the bytes of a .docx file. Notes and synopses are left out, as they are in print. */
 export function writeDocx(script: Script): Uint8Array {
-  const P = profileOf(script.format);
+  const P = profileOf(script.format, script.pageSet);
   const paper = PAPER[script.paper];
   const right = Math.min(LAYOUT.right, paper.w - 1);
   const heads = autoHeads(script.blocks, P);
@@ -67,20 +82,34 @@ export function writeDocx(script: Script): Uint8Array {
     body.push('<w:p><w:pPr><w:pStyle w:val="SWBreak"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>');
   }
 
+  const front = frontParts(script);
+  for (const f of front) {
+    body.push(para('SWFrontHead', runsXml([{ text: f.head }])));
+    for (const [name, said] of f.rows) body.push(para('SWFront', name ? `${runsXml([{ text: `${name}${said ? ':' : ''}` }])}${said ? `<w:r><w:tab/></w:r>${runsXml([{ text: said }])}` : ''}` : runsXml([{ text: said }]), name ? `<w:tabs><w:tab w:val="left" w:pos="${tw(2)}"/></w:tabs><w:ind w:left="${tw(2)}" w:hanging="${tw(2)}"/>` : ''));
+  }
+  if (front.length) body.push('<w:p><w:pPr><w:pStyle w:val="SWBreak"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>');
+
+  const names = P.entrances ? speakers(script.blocks) : [];
   const words = (b: Block): Run[] => {
     let text = b.text.replace(/\[\[[\s\S]*?\]\]/g, '');
+    if (isLyric(P, b)) text = text.replace(/^\s*~\s*/, '');
     if (b.type === 'character') text = text.replace(/\s*\^\s*$/, '');
     if (b.type === 'section') text = text.replace(/^#+\s*/, '');
-    return toRuns(text);
+    const runs = toRuns(text);
+    return b.type === 'action' && names.length ? comings(runs, names) : runs;
   };
   const blocks = script.blocks;
   let omitted = false;
   /** The name waiting for its speech, in formats that print it beside the speech. */
   let who: Run[] | null = null;
+  /** (HOW) waiting to run into the speech after it. */
+  let how: Run[] | null = null;
+  const own = () => { if (how) { body.push(para(STYLE.paren[0], runsXml(how))); how = null; } };
   const alone = () => { if (who) { body.push(para(STYLE.character[0], runsXml(who))); who = null; } };
   for (let i = 0; i < blocks.length; i++) {
     const b = blocks[i];
     if (b.type === 'scene') omitted = !!b.omitted;
+    if (b.type !== 'dialogue' && b.type !== 'note') own();
     if (b.type !== 'paren' && b.type !== 'dialogue' && b.type !== 'note') alone();
     if (b.type === 'note' || b.type === 'synopsis') continue;
     if (b.type === 'pageBreak') { body.push('<w:p><w:pPr><w:pStyle w:val="SWBreak"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>'); continue; }
@@ -115,8 +144,19 @@ export function writeDocx(script: Script): Uint8Array {
       who = null;
       continue;
     }
+    if (P.inlineParen && b.type === 'paren') { how = runs; continue; }
+    if (how) {
+      // The bracket is a run with a style of its own, so reading the file back knows where it ends.
+      body.push(para('SWSpoken', `<w:r><w:rPr><w:rStyle w:val="SWHow"/></w:rPr><w:t xml:space="preserve">${encode(how.map((r) => r.text).join(''))}</w:t></w:r>${runsXml([{ text: ' ' }, ...runs])}`));
+      how = null;
+      continue;
+    }
+    if (isLyric(P, b)) { body.push(para('SWLyric', runsXml(runs))); continue; }
     body.push(para(STYLE[b.type as PrintedType][0], runsXml(runs)));
+    const w = b.type === 'scene' ? whoLine(P, blocks, i) : '';
+    if (w) body.push(para('SWWho', runsXml([{ text: w }])));
   }
+  own();
   alone();
 
   const font = '<w:rFonts w:ascii="Courier Prime" w:hAnsi="Courier Prime" w:cs="Courier New" w:eastAsia="Courier New"/>';
@@ -127,7 +167,7 @@ export function writeDocx(script: Script): Uint8Array {
 ${(Object.keys(STYLE) as PrintedType[]).map((t) => styleXml(STYLE[t][0], STYLE[t][1], P.el[t], right)).join('\n')}
 ${plainStyle('SWCentered', 'Centered', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')}
 ${plainStyle('SWCue', 'Cue', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>')}
-${plainStyle('SWBreak', 'Page Break', '')}
+${plainStyle('SWBreak', 'Page Break', '')}${P.inlineParen ? '\n' + styleXml('SWSpoken', 'Dialogue with How', P.el.dialogue, right) + '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWHow"><w:name w:val="How"/><w:rPr><w:caps/></w:rPr></w:style>' : ''}${P.who ? '\n' + plainStyle('SWWho', 'Who Is Here', '<w:keepNext/>') : ''}${P.entrances ? '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWGo"><w:name w:val="Entrance"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>' : ''}${P.lyric ? '\n' + styleXml('SWLyric', 'Lyric', P.lyric, right) : ''}${front.length ? '\n' + plainStyle('SWFrontHead', 'Cast Page Heading', '<w:keepNext/><w:spacing w:before="480" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:u w:val="single"/>') + '\n' + plainStyle('SWFront', 'Cast Page', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>') : ''}
 ${plainStyle('SWTitle', 'Script Title', '<w:spacing w:before="3600" w:after="240" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:b/><w:caps/><w:u w:val="single"/>')}
 ${(['SWCredit', 'SWAuthor', 'SWSource'] as const).map((id) => plainStyle(id, `Script ${id.slice(2)}`, '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')).join('\n')}
 ${plainStyle('SWDraft', 'Script Draft', '<w:spacing w:before="2880" w:after="0" w:line="240" w:lineRule="exact"/>')}
@@ -317,7 +357,7 @@ export function readDocx(bytes: Uint8Array): DocxRead {
   };
   take(bodyNode);
 
-  const own = paras.some((p) => BY_ID.has(p.style));
+  const own = paras.some((p) => BY_ID.has(p.style) || p.style === 'SWSpoken' || p.style === 'SWLyric');
   const titlePage: Partial<TitlePage> = {};
   const blocks: Block[] = [];
 
@@ -355,6 +395,14 @@ export function readDocx(bytes: Uint8Array): DocxRead {
       if (ti >= 0) {
         const key = (['title', 'credit', 'author', 'source', 'draft', 'contact'] as const)[ti];
         titlePage[key] = titlePage[key] && key !== 'title' && key !== 'credit' ? `${titlePage[key]}\n${t}` : t;
+        continue;
+      }
+      // The cast page and who is in a scene are worked out again by the app: nothing in them is a line of the script.
+      if (p.style === 'SWWho' || p.style === 'SWFrontHead' || p.style === 'SWFront') continue;
+      if (p.style === 'SWLyric') { add('dialogue', p, `~${textOf(p, 'dialogue', own)}`); continue; }
+      if (p.style === 'SWSpoken') {
+        const said = textOf(p, 'dialogue', own), m = /^(\([^()]*\))\s+([\s\S]+)$/.exec(said);
+        if (m) { add('paren', p, m[1]); add('dialogue', p, m[2]); } else add('dialogue', p, said);
         continue;
       }
       if (p.style === 'SWCentered') { add('action', p, `> ${textOf(p, 'action', own)} <`); continue; }

@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Block, BlockType } from '../model/ast';
 import type { PageLayout } from '../pagination/paginate';
 import type { SceneRow } from '../model/rules';
-import { autoHeads, isPrinted } from '../model/formats';
+import { autoHeads, isLyric, isPrinted, whoLine } from '../model/formats';
+import { hintFor } from '../model/hints';
 import { toSvg } from '../spen/ink';
 import { editor, openSheet } from '../ui/actions';
 import { loadSketches } from '../ui/tools';
@@ -51,6 +52,7 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
   const heads = autoHeads(blocks, P);
   setAttr(root, 'data-fmt', P.id);
   root.classList.toggle('nodual', !P.dual);
+  root.classList.toggle('plainheads', P.id === 'screenplay' && !P.el.scene.bold);
   const els = root.children;
   const n = Math.min(els.length, blocks.length);
   for (let i = 0; i < n; i++) {
@@ -61,6 +63,8 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     const head = heads.get(b.id);
     setAttr(el, 'data-pre', head ? (b.text.trim() ? `${head}: ` : head) : null);
     setAttr(el, 'data-ph', b.text || head ? null : (b.type === 'section' || isPrinted(P, b.type) ? P.el[b.type as 'scene'].hint : PLACEHOLDER[b.type]) || null);
+    setAttr(el, 'data-who', b.type === 'scene' && P.who ? whoLine(P, blocks, i) || null : null);
+    setAttr(el, 'data-sung', isLyric(P, b) ? '1' : null);
     setAttr(el, 'data-omit', b.omitted ? '1' : null);
     setAttr(el, 'data-takes', b.takes?.length ? String(b.takes.length) : null);
   }
@@ -76,8 +80,9 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     const label = layout.pages[page - 1]?.label;
     if (!el || page < 2 || !label || done.has(page)) return;
     done.add(page);
+    // A line's offsetTop counts from the paper, as the marks do.
     const y = inside ? el.offsetTop + el.offsetHeight : el.offsetTop - 10;
-    html += `<div class="pgmark${inside ? ' in' : ''}" style="top:${root.offsetTop + y}px"><span>${inside ? '↓ ' : ''}${esc(label)}</span></div>`;
+    html += `<div class="pgmark${inside ? ' in' : ''}" style="top:${y}px"><span>${inside ? '↓ ' : ''}${esc(label)}</span></div>`;
   };
   for (const pg of layout.pages) {
     const first = pg.rows.find((r) => r.kind !== 'blank');
@@ -88,13 +93,13 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
   for (let i = 0; i < n; i++) {
     const b = blocks[i], el = els[i] as HTMLElement;
     if (!b.revisionSetId || el.getAttribute('data-id') !== b.id) continue;
-    html += `<div class="revmark" style="top:${root.offsetTop + el.offsetTop}px;color:${safeColor(colors.get(b.revisionSetId))}">*</div>`;
+    html += `<div class="revmark" style="top:${el.offsetTop}px;color:${safeColor(colors.get(b.revisionSetId))}">*</div>`;
   }
   // Margin ink: a small picture of the hand-drawn note beside its line. Tap it to open the drawing.
   for (let i = 0; i < n && pins.size; i++) {
     const svg = pins.get(blocks[i].id), el = els[i] as HTMLElement;
     if (svg === undefined || el.getAttribute('data-id') !== blocks[i].id) continue;
-    html += `<button class="pinmark" data-pin="${esc(blocks[i].id)}" aria-label="Open the margin note" style="top:${root.offsetTop + el.offsetTop}px">${svg}</button>`;
+    html += `<button class="pinmark" data-pin="${esc(blocks[i].id)}" aria-label="Open the margin note" style="top:${el.offsetTop}px">${svg}</button>`;
   }
   if (marks.innerHTML !== html) marks.innerHTML = html;
 }
@@ -172,12 +177,16 @@ export function Editor({ hidden, zoom }: { hidden: boolean; zoom?: number }) {
     return () => ro.disconnect();
   }, [layout, scenes, hidden, revisions, pinPics, zoom]);
 
-  // The line being written, for focus fade.
+  // The line being written, for focus fade; while it is empty it can say what belongs there.
+  const hints = useApp((s) => s.settings.hints);
   useEffect(() => {
     const root = rootRef.current!;
+    for (const el of root.querySelectorAll('.b[data-tip]')) el.removeAttribute('data-tip');
+    const at = root.children[caret.i], b = editor.peek()[caret.i];
+    if (hints && layout && at && b && !b.text && at.getAttribute('data-id') === b.id) { const tip = hintFor(layout.profile, editor.peek(), caret.i); if (tip) at.setAttribute('data-tip', tip); }
     for (const el of root.querySelectorAll('.b.cur')) el.classList.remove('cur');
     root.children[caret.i]?.classList.add('cur');
-  }, [caret.i, layout]);
+  }, [caret.i, layout, hints]);
 
   return (
     <div ref={scrollRef} className={`scroll${fade ? ' fade' : ''}`} style={hidden ? { display: 'none' } : undefined} data-testid="write-view">

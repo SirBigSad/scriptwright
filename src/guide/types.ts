@@ -1,0 +1,67 @@
+// The guides: "How a stage play works". Each format's guide is plain data, shown by one set of
+// screens (GuideSheet.tsx, Coach.tsx) on a phone and on a PC. A new format needs one new data file,
+// an entry in index.ts and its id in GUIDED (model/formats.ts). Pure.
+//
+// Words in the guides may name real things in the app. They are written as marks, never typed out,
+// so that a test can look each of them up (guide.test.ts, and "The guides" in tests/ui.mjs):
+//   [line:paren]                 the pill's button for that kind of line, by its name in the format
+//   [key:Shift+Tab]              a key: one the page itself knows, or one from the PC's list of commands
+//   [menu:Look]                  a row of the menu
+//   [in:files/export-clean|Save] a button inside a sheet: the sheet's id, the button's data-act, its words
+//   [top:pages|Page view]        a button in plain view (the top bar, the pill), by its data-act
+//   `typed text`                 something to type, or that stands on the page
+import type { Block } from '../model/ast';
+import type { FormatId, PrintedType } from '../model/formats';
+import type { Script } from '../model/ast';
+
+/** One named part of the picture of a page: which printed line it points at, and what it is. */
+export interface PagePart {
+  /** The nth block of this kind in the sample (from 0). */
+  type: PrintedType;
+  nth?: number;
+  /** Not the line itself but what the app puts beside or under it. */
+  what?: 'who' | 'number' | 'page' | 'lyric' | 'entrance';
+  name: string;
+  says: string;
+}
+export interface Slip { no: string; yes: string; why: string }
+export type Part =
+  | { p: string }
+  | { list: string[] }
+  /** The labelled picture of a real page. */
+  | { picture: true }
+  /** Every kind of line: its button, what it is for, what Enter makes after it. */
+  | { kinds: true }
+  | { slips: Slip[] }
+  | { words: [string, string][] }
+  /** How long a script of this kind is, and how long the open one is. */
+  | { length: true };
+export interface Chapter { id: string; title: string; parts: Part[] }
+
+/** What a step of the walkthrough waits for. Without one it only waits for Next. */
+export type Done =
+  /** One more line of this kind with words in it than when the step began. */
+  | { made: PrintedType }
+  | { sung: true }
+  | { view: 'pages' | 'write' }
+  | { sheet: 'check' | 'files' | 'front' | 'look' };
+export interface Step {
+  say: string;
+  /** The control to point at. */
+  at?: { line: PrintedType } | { act: string };
+  done?: Done;
+}
+export interface Guide {
+  format: FormatId;
+  /** "a stage play", for titles and sentences. */
+  a: string;
+  /** Two or three sentences at the very top. */
+  lead: string;
+  parts: PagePart[];
+  /** What each kind of line is for. */
+  kinds: Partial<Record<PrintedType, string>>;
+  chapters: Chapter[];
+  steps: Step[];
+  sample: () => Script;
+}
+export type Made = (type: Block['type'], text?: string) => Block;

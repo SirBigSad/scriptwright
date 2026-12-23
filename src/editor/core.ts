@@ -4,7 +4,7 @@
 import { BLOCK_TYPES, activeRevision, editBlock, makeBlock as plainBlock, uid } from '../model/ast';
 import type { Block, BlockType } from '../model/ast';
 import { normalizeDual, toggleDual } from '../model/dual';
-import { SCREENPLAY } from '../model/formats';
+import { SCREENPLAY, isLyric } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { cycle as cycleType, tab as tabRule } from '../model/rules';
 import { parseFountain } from '../formats/fountain';
@@ -264,6 +264,9 @@ export class EditorCore {
     const c = this.at();
     const i = c.i, b = this.blocks[i], x = b.text, o = Math.min(c.o, x.length);
     const stepBack = this.profile.emptyEnter[b.type];
+    // A sung line goes on to the next one; Enter on one with no words ends the song.
+    const sung = isLyric(this.profile, b);
+    if (sung && !x.replace('~', '').trim()) { this.blocks[i] = editBlock(b, { text: '' }); this.replaceEl(i); this.setCaret(i, 0); this.done('set'); return; }
     if (!x.trim() && stepBack) { this.setTypeAt(i, stepBack); return; }
     const dual = b.dualGroup && b.dualSide ? { dualGroup: b.dualGroup, dualSide: b.dualSide } : {};
     if (o === 0 && x) {
@@ -278,7 +281,8 @@ export class EditorCore {
     let left = x.slice(0, o).replace(/[ \u00a0]+$/, ''), right = x.slice(o).replace(/^[ \u00a0]+/, '');
     // Enter just before a parenthetical's closing bracket ends the parenthetical, bracket and all.
     if (b.type === 'paren' && /^\)?\s*$/.test(right)) { left = x.replace(/\s+$/, ''); right = ''; }
-    const nt = right ? b.type : this.profile.enter[b.type];
+    const nt = right || sung ? b.type : this.profile.enter[b.type];
+    if (sung) right = `~${right}`;
     if (!right && !isSpeechType(nt) && b.dualSide === 'L') {
       // The left speech of a dual is finished: go on in the right one.
       const g = b.dualGroup;
@@ -288,7 +292,7 @@ export class EditorCore {
     if (left !== x) { this.blocks[i] = editBlock(b, { text: left }); this.replaceEl(i); }
     this.blocks.splice(i + 1, 0, makeBlock(nt, right, isSpeechType(nt) ? dual : {}));
     this.insertEl(i + 1);
-    this.setCaret(i + 1, 0);
+    this.setCaret(i + 1, sung ? 1 : 0);
     this.done('enter', true);
   }
 
@@ -350,6 +354,19 @@ export class EditorCore {
     else this.setCaret(c.i, Math.min(c.o, this.blocks[c.i].text.length));
     this.done('dual', true);
     return r.on;
+  }
+
+  /** Makes the line of speech the caret is in sung, or spoken again. Answers null when it is not in a speech. */
+  toggleLyric(): boolean | null {
+    if (!this.profile.lyric) return null;
+    const c = this.at(), b = this.blocks[c.i];
+    if (b.type !== 'dialogue') return null;
+    const on = !isLyric(this.profile, b);
+    this.blocks[c.i] = editBlock(b, { text: on ? `~${b.text.trimStart()}` : b.text.replace(/^\s*~\s*/, '') });
+    this.replaceEl(c.i);
+    this.setCaret(c.i, Math.max(0, Math.min(this.blocks[c.i].text.length, c.o + (on ? 1 : -1))));
+    this.done('set');
+    return on;
   }
 
   /** Replaces the text of the block the caret is in (a picked suggestion). */
