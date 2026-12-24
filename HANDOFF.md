@@ -149,6 +149,7 @@
   - The same for a book.
   - Not tried: a real phone or PC, a printed copy, Word itself (looked at in LibreOffice), a real e-reader, a shop's own check.
 
+- **What’s new for this round** (the PC workspace, guides, graphic novels, game script, book, Windows and the fixes from three reviews) is id `studio1` in `src/ui/news.ts`.
 - **The last stage** (stage 7): Windows itself, safety between versions, licences, polish.
   - Windows: .fdx, .fountain and .scriptwright files open here; Word, PDF, text, Markdown and JSON only offer it under "Open with". One window; a second start hands its file over. A file waits for the lock. The window has the script's name, its old size and place, and is never off screen. Closing saves first, for at most 4 seconds. F11 through the shell. Print through the system's box (Ctrl+P). Narrow permissions and a tight content security policy.
   - Tried on Linux with the real shell: opening, handing over, title, F11, closing (also with a frozen page), size and place. The Windows program and installer were also built here for a check, but never run. Not proved: the registry entries, double-press and "Open with", the window coming to the front, WebView2's print box, several monitors, Credential Manager.
