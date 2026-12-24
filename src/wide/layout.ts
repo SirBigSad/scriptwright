@@ -3,9 +3,11 @@
 
 /** What the second half of a split view can show. A later stage adds its own view here and in SidePane.tsx. */
 export const SPLITS = [
-  { id: 'cards', label: 'Cards' }, { id: 'beats', label: 'Beats' }, { id: 'outline', label: 'Outline' }, { id: 'map', label: 'Map' }, { id: 'pages', label: 'Pages' },
+  { id: 'cards', label: 'Cards' }, { id: 'beats', label: 'Beats' }, { id: 'outline', label: 'Outline' }, { id: 'map', label: 'Map' }, { id: 'pages', label: 'Pages' }, { id: 'planner', label: 'Planner' },
 ] as const;
 export type SplitId = (typeof SPLITS)[number]['id'];
+/** The page planner is offered for a graphic novel only, and first. */
+export const splitsFor = (format: string | undefined): readonly (typeof SPLITS)[number][] => (format === 'comic' ? [...SPLITS].sort((a, b) => Number(b.id === 'planner') - Number(a.id === 'planner')) : SPLITS.filter((s) => s.id !== 'planner'));
 export type NavTab = 'scenes' | 'scripts' | 'tools';
 /** The tabs of the right sidebar. A later stage adds its own here and in Dock.tsx. */
 export const DOCK_TABS = [{ id: 'scene', label: 'Scene' }, { id: 'ref', label: 'Reference' }] as const;

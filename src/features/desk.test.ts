@@ -97,7 +97,7 @@ describe('the reader’s copy', () => {
   });
   it('shows each format’s counted headings, and OMITTED for an omitted scene', () => {
     const comic = [B('scene', ''), B('shot', ''), B('action', 'A lighthouse.'), B('character', 'caption'), B('dialogue', 'Dark for a year.')];
-    expect(readerLines(comic, COMIC).map((l) => l.text)).toEqual(['PAGE ONE', 'PANEL 1', 'A lighthouse.', 'CAPTION', 'Dark for a year.']);
+    expect(readerLines(comic, COMIC).map((l) => l.text)).toEqual(['PAGE ONE', 'Panel 1', 'A lighthouse.', 'CAPTION', 'Dark for a year.']);
     const cut = [B('scene', 'INT. A - DAY', { omitted: true }), B('action', 'Gone.'), B('scene', 'INT. B - DAY'), B('action', '*Here*.')];
     expect(readerLines(cut, SCREENPLAY).map((l) => l.text)).toEqual(['OMITTED', 'INT. B - DAY', 'Here.']);
     expect(readerLines([B('section', 'Act One'), B('scene', ''), B('action', 'A room.')], STAGE).map((l) => l.text)).toEqual(['ACT ONE', 'SCENE 1', '(A room.)']);

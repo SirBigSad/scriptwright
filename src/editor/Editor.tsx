@@ -4,10 +4,12 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import type { Block, BlockType } from '../model/ast';
 import type { PageLayout } from '../pagination/paginate';
 import type { SceneRow } from '../model/rules';
-import { autoHeads, isLyric, isPrinted, whoLine } from '../model/formats';
+import type { Profile } from '../model/formats';
+import { autoHeads, headJoin, headRest, isLyric, isPrinted, whoLine } from '../model/formats';
+import { BALLOON, wordsIn } from '../model/comic';
 import { hintFor } from '../model/hints';
 import { toSvg } from '../spen/ink';
-import { editor, openSheet } from '../ui/actions';
+import { editor, openSheet, sideOf } from '../ui/actions';
 import { loadSketches } from '../ui/tools';
 import { useApp } from '../ui/state';
 
@@ -45,23 +47,41 @@ function layoutDual(root: HTMLElement): void {
   }
 }
 
+/** What a line on the page was last marked from. A line whose words and place are as they were is left alone: a long script has thousands. */
+interface Marked { P: Profile; b: Block; num: string | null; no: string | null; head: string | undefined; contd: boolean }
+const marked = new WeakMap<Element, Marked>();
+
 function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout: PageLayout, scenes: SceneRow[], colors: Map<string, string>, pins: Map<string, string>): void {
   const P = layout.profile;
   const numbers = new Map(P.sceneNumbers ? scenes.map((s) => [s.id, s.n]) : []);
   // Headings the format counts by itself (PAGE ONE, PANEL 2) are shown before whatever the writer adds.
-  const heads = autoHeads(blocks, P);
+  const heads = autoHeads(blocks, P, true);
   setAttr(root, 'data-fmt', P.id);
   root.classList.toggle('nodual', !P.dual);
+  root.classList.toggle('namesbeside', P.id === 'comic' && P.beside);
   root.classList.toggle('plainheads', P.id === 'screenplay' && !P.el.scene.bold);
   const els = root.children;
   const n = Math.min(els.length, blocks.length);
+  // Balloons are numbered down each comic page.
+  let cue = 0;
   for (let i = 0; i < n; i++) {
     const b = blocks[i], el = els[i];
+    if (b.type === 'scene') cue = 0;
+    const no = P.number === 'scene' && b.type === 'character' && b.text.trim() ? String(++cue) : null;
     if (el.getAttribute('data-id') !== b.id) continue; // the page is ahead of the model for a moment
-    setAttr(el, 'data-n', b.type === 'scene' ? numbers.get(b.id) ?? null : null);
-    setAttr(el, 'data-contd', b.type === 'character' && layout.contd.has(b.id) ? '1' : null);
-    const head = heads.get(b.id);
-    setAttr(el, 'data-pre', head ? (b.text.trim() ? `${head}: ` : head) : null);
+    const head = heads.get(b.id), num = b.type === 'scene' ? numbers.get(b.id) ?? null : null, contd = b.type === 'character' && layout.contd.has(b.id), was = marked.get(el);
+    // Who is in a sitcom's scene comes from the lines after it, so those headings are always looked at.
+    if (was && was.b === b && was.P === P && was.head === head && was.no === no && was.num === num && was.contd === contd && !(P.who && b.type === 'scene')) continue;
+    marked.set(el, { P, b, num, no, head, contd });
+    setAttr(el, 'data-n', num);
+    setAttr(el, 'data-contd', contd ? '1' : null);
+    setAttr(el, 'data-pre', head ? (b.text.trim() ? `${head}${headJoin(head)}` : head) : null);
+    setAttr(el, 'data-no', no && `${no}.`);
+    // A comic page marked as a spread by the one word: its heading says PAGES already.
+    setAttr(el, 'data-mark', head && b.text.trim() && !headRest(head, b.text) ? '1' : null);
+    // A balloon that has grown long says so in the margin, once the writer has gone on to another line.
+    const long = P.id === 'comic' && b.type === 'dialogue' && b.text.length > 60 ? wordsIn(b.text) : 0;
+    setAttr(el, 'data-long', long > BALLOON ? `${long} words` : null);
     setAttr(el, 'data-ph', b.text || head ? null : (b.type === 'section' || isPrinted(P, b.type) ? P.el[b.type as 'scene'].hint : PLACEHOLDER[b.type]) || null);
     setAttr(el, 'data-who', b.type === 'scene' && P.who ? whoLine(P, blocks, i) || null : null);
     setAttr(el, 'data-sung', isLyric(P, b) ? '1' : null);
@@ -144,7 +164,7 @@ export function Editor({ hidden, zoom }: { hidden: boolean; zoom?: number }) {
   // A script was opened: put it on the page.
   useLayoutEffect(() => {
     const s = useApp.getState().script;
-    if (s) { editor.load(s.blocks); scrollRef.current!.scrollTop = 0; }
+    if (s) { editor.load(s.blocks, sideOf(s)); scrollRef.current!.scrollTop = 0; }
   }, [loadToken]);
 
   // Keep the caret in sight: above the pill, or held at one height in typewriter mode.

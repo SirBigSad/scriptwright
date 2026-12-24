@@ -378,7 +378,7 @@ function Print() {
   const v = { title: script.titlePage.title || script.title, date: new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), page: '2', draft: script.titlePage.draft.split('\n')[0].trim(), revision: revisionName({ revisions: script.revisions, blocks }) };
   return (
     <Sheet title="Header, footer and CONTINUED">
-      <p className="hint">These print in the margins of the script pages, so the page count stays exactly as it is. They show in the page view and in the PDF. All are off until you turn them on.</p>
+      <p className="hint">These print in the margins of the script pages, so the page count stays exactly as it is. They show in the page view and in the PDF. {P.header ? 'A comic script has its title, issue and writer at the top of every sheet; a header you write here takes their place.' : 'All are off until you turn them on.'}</p>
       {P.intExt
         ? <Toggle label="CONTINUED" hint="(CONTINUED) at the foot of a page and CONTINUED: at the top of the next, when a scene runs over." on={!!pr.contd} set={(on) => setPrint({ contd: on })} />
         : <p className="hint" data-testid="print-format-note">CONTINUED marks are for scripts written in scenes with INT. and EXT.; a {P.name.toLowerCase()} does not use them.</p>}

@@ -9,7 +9,7 @@ import { RefDrawer } from '../features/RefDrawer';
 import { clock } from '../features/sprint';
 import { Series } from '../features/Series';
 import { Board } from '../planning/Board';
-import { IconCards, IconDrawer, IconMenu, IconPages, IconPen, IconRedo, IconUndo } from './icons';
+import { IconPlanner, IconCards, IconDrawer, IconMenu, IconPages, IconPen, IconRedo, IconUndo } from './icons';
 import { PageView } from './PageView';
 import { Panel } from './Panel';
 import { Sheets } from './Sheets';
@@ -17,6 +17,8 @@ import { app, useApp } from './state';
 import { pauseRead, resumeRead, stopRead, toggleRef } from './tools';
 
 // The guides are fetched only when one is asked for or offered.
+// The page planner of a graphic novel, too: nobody else ever loads it.
+const Planner = lazy(() => import('../comic/Planner'));
 const Coach = lazy(() => import('../guide/Coach'));
 
 function TopBar() {
@@ -53,6 +55,7 @@ function TopBar() {
       <button className={`icon-btn${view === 'write' ? ' on' : ''}`} aria-label="Write" title="Write" aria-pressed={view === 'write'} onClick={() => setView('write')} data-act="write"><IconPen /></button>
       <button className={`icon-btn${view === 'pages' ? ' on' : ''}`} aria-label="Page view" title="Page view" aria-pressed={view === 'pages'} onClick={() => setView('pages')} data-act="pages"><IconPages /></button>
       <button className={`icon-btn${view === 'board' ? ' on' : ''}`} aria-label="Cards, beats and outline" title="Cards, beats and outline" aria-pressed={view === 'board'} onClick={() => setView('board')} data-act="board"><IconCards /></button>
+      {script?.format === 'comic' && <button className={`icon-btn${view === 'planner' ? ' on' : ''}`} aria-label="Page planner" title="Page planner" aria-pressed={view === 'planner'} onClick={() => setView('planner')} data-act="planner"><IconPlanner /></button>}
       <button className={`icon-btn only-wide${refOpen ? ' on' : ''}`} aria-label="Reference drawer" title="Reference drawer" aria-pressed={refOpen} onClick={toggleRef} data-act="ref"><IconDrawer /></button>
     </div>
   );
@@ -137,6 +140,7 @@ function Shell() {
               <Editor hidden={view !== 'write'} zoom={wide ? zoom / 100 : undefined} />
               {view === 'pages' && (wide ? <wide.PagesArea /> : <PageView />)}
               {view === 'board' && (wide ? <wide.BoardArea /> : <Board />)}
+              {view === 'planner' && <Suspense fallback={null}>{wide ? <wide.PlannerArea /> : <Planner />}</Suspense>}
               {view === 'series' && <Series />}
               {view === 'write' && (readState === 'off' ? <Pill wide={!!wide} /> : <ReadBar />)}
             </div>

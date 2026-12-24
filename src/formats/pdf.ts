@@ -9,7 +9,7 @@ import type { Sketch } from '../spen/ink';
 import { toRuns } from './emphasis';
 import { LAYOUT, PAPER, paginate, rowEl } from '../pagination/paginate';
 import type { Cell, PageLayout, Row } from '../pagination/paginate';
-import { TEXT_LEFT, lineLeft, scenesFor } from '../model/formats';
+import { lineLeft, numberLeft, scenesFor } from '../model/formats';
 import { frontPages } from '../features/front';
 import { pageMargins } from '../features/print';
 
@@ -200,6 +200,7 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
     centered(pg, title, y, bold);
     const tw = bold.widthOfTextAtSize(safe(bold, title), SIZE);
     pg.drawLine({ start: { x: (W - tw) / 2, y: y - 2 }, end: { x: (W + tw) / 2, y: y - 2 }, thickness: 0.8, color: INK });
+    if (tp.issue?.trim()) { y -= LINE * 2; centered(pg, tp.issue.trim(), y); }
     y -= LINE * 4;
     if (tp.credit) { centered(pg, tp.credit, y); y -= LINE * 2; }
     for (const l of tp.author.split('\n').filter(Boolean)) { centered(pg, l, y); y -= LINE; }
@@ -348,7 +349,7 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
       const text = safe(font, r.text);
       const x = lineLeft(r.center ? { ...el, align: 'center' } : el, text.length, right / IN) * IN;
       if (r.kind !== 'more') lit(r.blockId, r.tag ? P.el.character.left * IN : x, y, r.tag ? Math.round((x - P.el.character.left * IN) / CH) + text.length : text.length);
-      if (r.no) draw(pg, `${r.no}.`, TEXT_LEFT * IN, y);
+      if (r.no) draw(pg, `${r.no}.`, numberLeft(P, r.no) * IN, y);
       if (r.tag) draw(pg, r.tag, P.el.character.left * IN, y);
       // Who is in the scene is worked out by the app: there is nothing in the heading to read it back from.
       if (r.as === 'who') draw(pg, text, x, y, font);

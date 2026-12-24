@@ -1,6 +1,7 @@
 // The right side of the PC workspace: the scene the caret is in, always at hand, and the reference
 // drawer as its second tab. A later stage adds a tab in layout.ts (DOCK_TABS) and its body here.
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
+import { letteringOf } from '../model/comic';
 import { profileOf } from '../model/formats';
 import { charName, sceneOf } from '../model/rules';
 import { eighths } from '../pagination/paginate';
@@ -29,6 +30,7 @@ function Block({ title, act, onAct, actName, children }: { title: string; act?: 
   );
 }
 
+const Aside = lazy(() => import('../comic/Aside'));
 function Inspector() {
   const { script: open, blocks, scenes, layout, at } = useBeside(), script = open!;
   const [cat, setCat] = useState('props');
@@ -40,9 +42,9 @@ function Inspector() {
   const notes = useMemo(() => (id ? listNotes(blocks, !!P.letters).filter((n) => n.i >= from && n.i < end) : []), [blocks, id, from, end, P]);
   const speeches = useMemo(() => {
     const out = new Map<string, number>();
-    for (let i = from; i < end && i < blocks.length; i++) if (blocks[i].type === 'character') { const n = charName(blocks[i].text); if (n) out.set(n, (out.get(n) ?? 0) + 1); }
+    for (let i = from; i < end && i < blocks.length; i++) if (blocks[i].type === 'character') { const n = charName(blocks[i].text); if (n && (P.id !== 'comic' || letteringOf(n) === 'balloon')) out.set(n, (out.get(n) ?? 0) + 1); }
     return out;
-  }, [blocks, from, end]);
+  }, [blocks, from, end, P]);
   const lines = useMemo(() => { let n = 0; if (layout) for (let i = from; i < end && i < blocks.length; i++) n += layout.used.get(blocks[i].id) ?? 0; return n; }, [blocks, layout, from, end]);
   if (!row || !id) return <div className="ins-none"><p>The caret is before the first {one}.</p><p>Go to a {one}, and what you know about it stands here: its summary, colour, plotlines, notes and needs.</p></div>;
   const cap = one.replace(/^./, (c) => c.toUpperCase());
@@ -53,10 +55,11 @@ function Inspector() {
   return (
     <div className="ins-all" data-testid="inspector" data-scene={id}>
       <div className="ins-top">
-        <div><b>{cap} {row.n}</b><small>{P.auto.shot ? '' : `Page ${page} · `}{eighths(lines, layout?.perPage)} {P.auto.shot ? 'script pages' : 'pages'}{omitted ? ' · Omitted' : ''}</small></div>
+        <div><b>{row.n.includes('–') ? many.replace(/^./, (c) => c.toUpperCase()) : cap} {row.n}</b><small>{P.auto.shot ? '' : `Page ${page} · `}{eighths(lines, layout?.perPage)} {P.auto.shot ? 'script pages' : 'pages'}{omitted ? ' · Omitted' : ''}</small></div>
         <button className="tiny" disabled={k <= 0} aria-label={`Previous ${one}`} title={`Previous ${one} (Alt+↑)`} onClick={() => goScene(scenes[k - 1].id)}><i className="chev up" /></button>
         <button className="tiny" disabled={k >= scenes.length - 1} aria-label={`Next ${one}`} title={`Next ${one} (Alt+↓)`} onClick={() => goScene(scenes[k + 1].id)}><i className="chev down" /></button>
       </div>
+      {P.id === 'comic' && <Suspense fallback={null}><Aside /></Suspense>}
       {!P.auto.scene && <Late key={`${id}h`} label="Heading" value={blocks[row.i]?.text ?? ''} placeholder={P.el.scene.hint} commit={(v) => renameUnit(id, v)} testid="ins-heading" />}
       <Late key={`${id}s`} label="What happens" value={m?.synopsis ?? ''} placeholder={row.syn || 'One or two lines for the card.'} many commit={(v) => setSceneMeta(id, { synopsis: v })} testid="ins-synopsis" />
       <Block title="Colour"><Colors value={m?.color} set={(color) => setSceneMeta(id, { color })} /></Block>
@@ -106,7 +109,7 @@ function Inspector() {
         {!m?.links?.length && !pics && <p className="ins-say">No links or pictures.</p>}
       </Block>
       <div className="ins-foot">
-        <button className="btn sm" onClick={() => openSheet('shots', id)}>Shots{shots ? ` (${shots})` : ''}</button>
+        <button className="btn sm" onClick={() => openSheet('shots', id)}>{P.id === 'comic' ? 'Shot list' : 'Shots'}{shots ? ` (${shots})` : ''}</button>
         <button className="btn sm" onClick={() => copyScene(id)}>Duplicate</button>
         <button className="btn sm" onClick={() => omitScene(id, !omitted)} title="An omitted one keeps its number and prints OMITTED in its place">{omitted ? 'Bring back' : 'Omit'}</button>
         <button className="btn sm" onClick={RUN['scene-up']} disabled={k <= 0} title="Move earlier (Alt+Shift+↑)">Earlier</button>

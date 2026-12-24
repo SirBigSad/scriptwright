@@ -1,8 +1,8 @@
 // The left side of the PC workspace: a rail with Scenes, Scripts and Tools, and the panel of the one
 // chosen. All three panels stay in the page (the other two hidden), so their places are kept.
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { SceneMeta } from '../model/ast';
-import { GUIDED, profileOf } from '../model/formats';
+import { GUIDED, profileOf, wordsOf } from '../model/formats';
 import { backupDue } from '../features/stats';
 import { useDragSort } from '../planning/useDragSort';
 import { addAct, addSceneAfter, moveScene, openScript, openSheet, pickAndImport, removeScript, setView } from '../ui/actions';
@@ -19,6 +19,7 @@ import type { NavRow } from './outline';
 import { useBeside, Keys, Splitter, stepList, useTip } from './parts';
 import { setPc, useArranged, useWide } from './store';
 
+const PageThumb = lazy(() => import('../comic/PageThumb'));
 const STATUS = { idea: 'Idea', draft: 'Draft', done: 'Done' } as const;
 const cap = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
 /** Opens the right-button menu at the mouse, or under the thing itself when the Menu key asked for it. */
@@ -31,7 +32,14 @@ export function openMenu(e: React.MouseEvent, menu: ReturnType<typeof sceneMenu>
 }
 
 type SceneNav = Extract<NavRow, { kind: 'scene' }>;
-const SceneRowView = memo(function SceneRowView({ r, m, on, panel, cls, auto, none }: { r: SceneNav; m?: SceneMeta; on: boolean; /** The panel the caret is in, when this is its page. */ panel: string | null; cls: string; auto: boolean; none: string }) {
+/** The rows are worked out afresh after every letter; only the one that says something else is drawn again. */
+function sameRow(a: { r: SceneNav }, b: { r: SceneNav }): boolean {
+  const x = a.r, y = b.r, rest = b as unknown as Record<string, unknown>;
+  return Object.entries(a).every(([k, v]) => k === 'r' || Object.is(v, rest[k]))
+    && x.id === y.id && x.n === y.n && x.head === y.head && x.syn === y.syn && x.page === y.page && x.length === y.length && x.omitted === y.omitted
+    && x.panels.length === y.panels.length && x.panels.every((p, i) => p.id === y.panels[i].id && p.n === y.panels[i].n && p.text === y.panels[i].text);
+}
+const SceneRowView = memo(function SceneRowView({ r, m, on, panel, cls, auto, comic, none }: { r: SceneNav; m?: SceneMeta; on: boolean; /** The panel the caret is in, when this is its page. */ panel: string | null; cls: string; auto: boolean; comic: boolean; none: string }) {
   const line = m?.synopsis || r.syn;
   // A counted heading ("PAGE THREE") says nothing the number does not: the page's own summary stands there instead.
   const main = auto ? line || r.panels[0]?.text || none : r.head || 'Untitled scene';
@@ -39,6 +47,7 @@ const SceneRowView = memo(function SceneRowView({ r, m, on, panel, cls, auto, no
     <div className={`nv-scene${on ? ' on' : ''}${r.omitted ? ' omitted' : ''}${cls}`} data-card-id={r.id} style={{ '--ribbon': m?.color ?? 'transparent' } as React.CSSProperties}>
       <button className="nv-row" onClick={() => goScene(r.id)} aria-current={on ? 'true' : undefined} data-nav={r.id} title={auto ? undefined : line || undefined}>
         <span className="n">{r.n}</span>
+        {comic && <span className="page-thumb"><Suspense fallback={null}><PageThumb id={r.id} /></Suspense></span>}
         <span className="grow"><b>{main}</b><small>{r.length}{m?.status ? ` · ${STATUS[m.status]}` : ''}{r.omitted ? ' · Omitted' : ''}</small></span>
         {!auto && <span className="pg" title={`Starts on page ${r.page}`}>p. {r.page}</span>}
       </button>
@@ -49,7 +58,7 @@ const SceneRowView = memo(function SceneRowView({ r, m, on, panel, cls, auto, no
       )}
     </div>
   );
-});
+}, sameRow);
 
 function Scenes({ hidden }: { hidden: boolean }) {
   const { script, blocks, scenes, layout, at } = useBeside();
@@ -82,9 +91,9 @@ function Scenes({ hidden }: { hidden: boolean }) {
         {rows.length > 0 && shown.length === 0 && <p className="nv-none">Nothing matches “{q}”.</p>}
         {shown.map((r) => (r.kind === 'act'
           ? <button key={r.id} className={`nv-act${drag.cls(r.id)}`} data-card-id={r.id} onClick={() => goScene(r.id)}>{r.title}</button>
-          : <SceneRowView key={r.id} r={r} m={script?.scenes[r.id]} on={here.scene === r.id} panel={here.scene === r.id ? here.panel : null} cls={drag.cls(r.id)} auto={!!P.auto.scene} none={`Empty ${one}`} />))}
+          : <SceneRowView key={r.id} r={r} m={script?.scenes[r.id]} on={here.scene === r.id} panel={here.scene === r.id ? here.panel : null} cls={drag.cls(r.id)} auto={!!P.auto.scene} comic={P.id === 'comic'} none={`Empty ${one}`} />))}
       </div>
-      <footer className="nv-foot"><button className="quiet" onClick={() => addAct(here.scene, '')} data-act="nav-act"><IconPlus />Act line before this {one}</button></footer>
+      <footer className="nv-foot"><button className="quiet" onClick={() => addAct(here.scene, '')} data-act="nav-act"><IconPlus />{wordsOf(P).Act} line before this {one}</button></footer>
     </section>
   );
 }
@@ -109,7 +118,7 @@ function Scripts({ hidden }: { hidden: boolean }) {
         {list.map((m) => (
           <div key={m.id} className={`nv-script${m.id === open ? ' on' : ''}`} onContextMenu={(e) => openMenu(e, scriptMenu(m.id))}>
             <button className="row" onClick={() => void openScript(m.id)} aria-current={m.id === open ? 'true' : undefined}>
-              <span className="grow"><b>{m.title}</b><small>{m.scenes} {m.scenes === 1 ? 'scene' : 'scenes'} · {m.words.toLocaleString()} words · {when(m.updatedAt)}</small></span>
+              <span className="grow"><b>{m.title}</b><small>{m.scenes} {profileOf(m.format).unit[m.scenes === 1 ? 0 : 1]} · {m.words.toLocaleString()} words · {when(m.updatedAt)}</small></span>
             </button>
             <button className="tiny" aria-label={`Delete ${m.title}`} title="Move to the bin"
               onClick={() => { if (window.confirm(`Move “${m.title}” to the bin? It waits there for 30 days (Settings, Bin).`)) void removeScript(m.id); }}><IconTrash /></button>

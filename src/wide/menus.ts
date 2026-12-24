@@ -115,7 +115,7 @@ export function beatMenu(id: string): Omit<OpenMenu, 'x' | 'y'> | null {
   const s = app.getState().script, k = s?.beats.findIndex((b) => b.id === id) ?? -1, b = s?.beats[k];
   if (!s || !b) return null;
   return { title: b.title || 'Untitled beat', items: tidy([
-    item('Open the beat', () => openSheet('beat', id)), item('Write a scene for it', () => sceneForBeat(id)), LINE,
+    item('Open the beat', () => openSheet('beat', id)), item(`Write a ${profileOf(s.format).unit[0]} for it`, () => sceneForBeat(id)), LINE,
     { kind: 'choices', label: 'Colour', dots: true, options: COLORS.map((c) => ({ id: c.name, label: c.name, color: c.value, on: (b.color ?? '') === (c.value ?? ''), run: () => updateBeat(id, { color: c.value }) })) }, LINE,
     k > 0 && item('Move earlier', () => moveBeat(id, s.beats[k - 1].id)), k < s.beats.length - 1 && item('Move later', () => moveBeat(id, s.beats[k + 2]?.id ?? null)), LINE,
     item('Delete the beat', () => deleteBeat(id), { danger: true }),

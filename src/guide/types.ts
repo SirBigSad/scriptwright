@@ -23,6 +23,8 @@ export interface PagePart {
   what?: 'who' | 'number' | 'page' | 'lyric' | 'entrance';
   name: string;
   says: string;
+  /** A graphic novel's: the same number stands on the drawn page, at the thing itself. */
+  art?: true;
 }
 export interface Slip { no: string; yes: string; why: string }
 export type Part =
@@ -35,7 +37,11 @@ export type Part =
   | { slips: Slip[] }
   | { words: [string, string][] }
   /** How long a script of this kind is, and how long the open one is. */
-  | { length: true };
+  | { length: true }
+  /** The practice comic as facing pages, with its page turn marked. */
+  | { openings: true }
+  /** How many words and panels are comfortable, from model/comic.ts. */
+  | { limits: true };
 export interface Chapter { id: string; title: string; parts: Part[] }
 
 /** What a step of the walkthrough waits for. Without one it only waits for Next. */
@@ -43,7 +49,9 @@ export type Done =
   /** One more line of this kind with words in it than when the step began. */
   | { made: PrintedType }
   | { sung: true }
-  | { view: 'pages' | 'write' }
+  | { view: 'pages' | 'write' | 'planner' }
+  /** One more panel with a drawing than when the step began. */
+  | { drawn: true }
   | { sheet: 'check' | 'files' | 'front' | 'look' };
 export interface Step {
   say: string;
@@ -63,5 +71,7 @@ export interface Guide {
   chapters: Chapter[];
   steps: Step[];
   sample: () => Script;
+  /** The practice script has layouts and drawings (comicart.ts), and the picture shows the drawn page too. */
+  comic?: true;
 }
 export type Made = (type: Block['type'], text?: string) => Block;

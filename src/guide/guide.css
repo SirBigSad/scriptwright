@@ -131,3 +131,16 @@
 .f-role.off .field { opacity: .5; }
 .f-act { display: flex; gap: 6px; margin-top: 6px; }
 .f-act .btn { min-height: 44px; min-width: 44px; }
+/* A comic: the script page and the page it makes, with the same numbers. */
+.g-drawn { position: relative; aspect-ratio: 1000 / 1547; margin-top: 12px; outline: 1px solid var(--line); }
+.g-drawn .g-pin { outline: 2px solid var(--paper); }
+.g-openings { display: grid; gap: 14px; margin: 4px 0 18px; }
+.g-openings > div { display: grid; grid-template-columns: 1fr 1fr; }
+.g-openings figure { margin: 0; } .g-openings figure.wide { grid-column: 1 / -1; }
+.g-openings svg { outline: 1px solid var(--line); height: auto; }
+.g-openings figcaption { padding: 5px 4px 0; font-size: calc(12.5px * var(--ts, 1)); color: var(--ink-2); }
+@media (min-width: 900px) {
+  .g-picture.both { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; align-items: start; }
+  .g-picture.both .g-parts { grid-column: 1 / -1; } .g-drawn { margin-top: 0; }
+  .g-openings { grid-template-columns: repeat(3, 1fr); gap: 16px; }
+}

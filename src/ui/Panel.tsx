@@ -5,7 +5,7 @@ import { openRelease, updateFound } from './kit';
 import { toggleRef } from './tools';
 import { IconDesk, IconCheck, IconCompare, IconGoto, IconList, IconCast, IconFind, IconGoal, IconPlot, IconReport, IconSnap, IconBug, IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
 import { useApp } from './state';
-import { GUIDED, profileOf } from '../model/formats';
+import { GUIDED, profileOf, wordsOf } from '../model/formats';
 import { backupDue } from '../features/stats';
 
 const when = (iso: string): string => {
@@ -18,6 +18,7 @@ export function Panel() {
   const script = useApp((s) => s.script);
   const scenes = useApp((s) => s.scenes);
   const P = profileOf(script?.format);
+  const W = wordsOf(P), comic = P.id === 'comic';
   const caret = useApp((s) => s.caret);
   const layout = useApp((s) => s.layout);
   const kept = useApp((s) => s.keptCount);
@@ -35,14 +36,14 @@ export function Panel() {
 
   return (
     <>
-      <div className="lbl" style={{ marginLeft: 12 }}>Scenes</div>
+      <div className="lbl" style={{ marginLeft: 12 }}>{W.Many}</div>
       <div data-testid="scene-list">
-        {scenes.length === 0 && <p style={{ margin: '0 12px', color: 'var(--ink-2)' }}>No scenes yet. Start a line with INT. or EXT.</p>}
+        {scenes.length === 0 && <p style={{ margin: '0 12px', color: 'var(--ink-2)' }}>{P.intExt ? `No ${W.many} yet. Start a line with INT. or EXT.` : `No ${W.many} yet. The ${P.el.scene.short} button makes one.`}</p>}
         {scenes.map((s, k) => (
           <button key={s.id} className={`row${k === here ? ' on' : ''}`} onClick={() => goToBlock(s.id)}>
             <span className="n">{s.n}</span>
-            <span className="grow"><b>{s.head || 'Untitled scene'}</b><small>{s.syn || ' '}</small></span>
-            <span className="n">p.{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1}</span>
+            <span className="grow"><b>{s.head || `Untitled ${W.one}`}</b><small>{s.syn || ' '}</small></span>
+            {!comic && <span className="n">p.{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1}</span>}
           </button>
         ))}
       </div>
@@ -80,7 +81,7 @@ export function Panel() {
         {list.map((m) => (
           <div key={m.id} className={`row${m.id === script?.id ? ' on' : ''}`} style={{ padding: 0 }}>
             <button className="row" style={{ flex: 1, minWidth: 0 }} onClick={() => void openScript(m.id)}>
-              <span className="grow"><b>{m.title}</b><small>{m.scenes} {m.scenes === 1 ? 'scene' : 'scenes'} · {m.words} words · {when(m.updatedAt)}</small></span>
+              <span className="grow"><b>{m.title}</b><small>{m.scenes} {profileOf(m.format).unit[m.scenes === 1 ? 0 : 1]} · {m.words} words · {when(m.updatedAt)}</small></span>
             </button>
             <button className="icon-btn" aria-label={`Delete ${m.title}`} title="Delete"
               onClick={() => { if (window.confirm(`Move “${m.title}” to the bin? It waits there for 30 days (Settings, Bin).`)) void removeScript(m.id); }}><IconTrash /></button>

@@ -4,7 +4,7 @@ import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from '
 import type { ReactNode } from 'react';
 import { LAYOUT, LINES, PAPER, rowEl } from '../pagination/paginate';
 import type { Cell, Page } from '../pagination/paginate';
-import { TEXT_LEFT } from '../model/formats';
+import { TEXT_LEFT, numberLeft } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { pageMargins } from '../features/print';
 import type { PageMargin } from '../features/print';
@@ -57,7 +57,7 @@ export function PrintedPage({ page, w, h, right, numbers, showNumber, revs, P, m
         if (el.align === 'right') style.right = w - right * PX;
         else if (r.center || el.align === 'center') { style.left = TEXT_LEFT * PX; style.width = (right - TEXT_LEFT) * PX; style.textAlign = 'center'; }
         else style.left = el.left * PX;
-        if (r.no) out.push(<div key={`n${k}`} className="r" style={{ top: y, left: TEXT_LEFT * PX }}>{r.no}.</div>);
+        if (r.no) out.push(<div key={`n${k}`} className="r" style={{ top: y, left: numberLeft(P, r.no) * PX }}>{r.no}.</div>);
         if (r.tag) out.push(<div key={`t${k}`} className="r" data-id={r.blockId ?? undefined} style={{ top: y, left: P.el.character.left * PX }}>{r.tag}</div>);
         out.push(<div key={k} className={`r ${r.kind}${el.bold ? ' bd' : ''}${el.underline ? ' ul' : ''}${el.italic ? ' it' : ''}`} data-id={r.blockId ?? undefined} style={style}>{r.under ? underlined(r.text, r.under) : r.text}</div>);
         return out;

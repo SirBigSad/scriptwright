@@ -6,18 +6,19 @@ import { clock } from '../features/sprint';
 import { dayOf, wordCount } from '../features/stats';
 import { profileOf } from '../model/formats';
 import { openSheet, redo, undo } from '../ui/actions';
-import { IconCards, IconDrawer, IconFind, IconFocus, IconPages, IconPen, IconRedo, IconSeries, IconSide, IconSplit, IconUndo } from '../ui/icons';
+import { IconPlanner, IconCards, IconDrawer, IconFind, IconFocus, IconPages, IconPen, IconRedo, IconSeries, IconSide, IconSplit, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
 import type { View } from '../ui/state';
 import type { CommandId } from './commandList';
 import { RUN, show, toggleReference, zoom } from './commands';
 import type { Spread } from './layout';
 import { useHere, useTip } from './parts';
+import { usePlanner } from '../comic/store';
 import { setPc, useArranged, useWide } from './store';
 
 const VIEWS: { id: View; label: string; act: string; by: CommandId; icon: React.ReactNode }[] = [
   { id: 'write', label: 'Write', act: 'write', by: 'view-write', icon: <IconPen /> }, { id: 'pages', label: 'Pages', act: 'pages', by: 'view-pages', icon: <IconPages /> },
-  { id: 'board', label: 'Board', act: 'board', by: 'view-cards', icon: <IconCards /> }, { id: 'series', label: 'Series', act: 'view-series', by: 'view-series', icon: <IconSeries /> },
+  { id: 'board', label: 'Board', act: 'board', by: 'view-cards', icon: <IconCards /> }, { id: 'planner', label: 'Planner', act: 'planner', by: 'view-planner', icon: <IconPlanner /> }, { id: 'series', label: 'Series', act: 'view-series', by: 'view-series', icon: <IconSeries /> },
 ];
 
 export function Bar() {
@@ -36,7 +37,7 @@ export function Bar() {
         <div className="title"><b data-testid="title" title={script?.title}>{script?.title ?? ''}</b><small>{profileOf(script?.format).name}</small></div>
       </div>
       <div className="views" role="group" aria-label="Views">
-        {VIEWS.map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} aria-pressed={view === v.id} title={tip(v.by, v.id === 'write' ? 'Write' : v.id === 'pages' ? 'The pages as they print' : v.id === 'board' ? 'Cards, beats, outline and map' : 'Series')} onClick={() => show(v.id)} data-act={v.act}>{v.icon}<span>{v.label}</span></button>)}
+        {VIEWS.filter((v) => v.id !== 'planner' || script?.format === 'comic').map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} aria-pressed={view === v.id} title={tip(v.by, v.id === 'write' ? 'Write' : v.id === 'pages' ? 'The pages as they print' : v.id === 'board' ? 'Cards, beats, outline and map' : v.id === 'planner' ? 'Page planner: each page as its panels' : 'Series')} onClick={() => show(v.id)} data-act={v.act}>{v.icon}<span>{v.label}</span></button>)}
       </div>
       <div className="tb-right">
         {left !== null && <button className="sprint-chip" aria-label={`Writing sprint: ${clock(left)} left. Opens the sprint.`} onClick={() => openSheet('sprint')} data-act="sprint-chip">{clock(left)}</button>}
@@ -59,6 +60,7 @@ export function Foot() {
   const format = useApp((s) => s.script?.format);
   const { k, scenes } = useHere();
   const { fit, focus } = useWide();
+  const plan = usePlanner((s) => s.zoom);
   const tip = useTip();
   const settled = useDeferredValue(blocks), words = useMemo(() => wordCount(settled), [settled]);
   const P = profileOf(format), [one, many] = P.unit;
@@ -68,13 +70,13 @@ export function Foot() {
   const type = blocks[Math.min(at, blocks.length - 1)]?.type;
   const today = days[dayOf(new Date())] ?? 0;
   const kind = !type ? '' : type === 'note' ? 'Note' : type === 'synopsis' ? 'Summary line' : type === 'pageBreak' ? 'Page break' : P.el[type].name;
-  const percent = view === 'pages' ? fit.percent : view === 'board' ? Math.round((pc.card / 250) * 100) : pc.zoom;
+  const percent = view === 'planner' ? plan : view === 'pages' ? fit.percent : view === 'board' ? Math.round((pc.card / 250) * 100) : pc.zoom;
   const usual = view === 'pages' ? pc.pageZoom === 0 : percent === 100;
   const spreadOn: Spread = fit.cols > 1 ? 'two' : 'one';
   return (
     <footer className="foot">
       <span className="status" data-testid="status"><span className="pg"><span className="pw">Page </span>{layout?.pages[page - 1]?.label ?? '1'} of {layout?.pages.length ?? 1}</span><span className="sv">{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' || writing > 0 ? ' · saving…' : ' · saved'}</span></span>
-      {scenes.length > 0 && <button onClick={RUN.goto} title={tip('goto')} data-testid="foot-scene">{k < 0 ? `${scenes.length} ${scenes.length === 1 ? one : many}` : `${P.auto.shot ? 'Comic page' : one.replace(/^./, (c) => c.toUpperCase())} ${k + 1} of ${scenes.length}`}</button>}
+      {scenes.length > 0 && <button onClick={RUN.goto} title={tip('goto')} data-testid="foot-scene">{k < 0 ? `${scenes.length} ${scenes.length === 1 ? one : many}` : `${P.auto.shot ? 'Comic page' : one.replace(/^./, (c) => c.toUpperCase())} ${P.auto.shot ? scenes[k].n : k + 1} of ${P.auto.shot ? scenes[scenes.length - 1].n.split('–').pop() : scenes.length}`}</button>}
       {view === 'write' && <span className="soft" data-testid="foot-kind">{kind}</span>}
       <span className="gap" />
       <span className="soft" data-testid="foot-words">{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>
@@ -88,7 +90,7 @@ export function Foot() {
       {view !== 'series' && (
         <span className="zoom" role="group" aria-label="Zoom">
           <button aria-label="Smaller" title={tip('zoom-out')} onClick={() => zoom(-1)} data-act="zoom-out">−</button>
-          <button className="pc-num" title={`${view === 'pages' ? 'Fit the pages to the window' : 'Back to the usual size'} (Ctrl+0)`} disabled={usual} onClick={() => { zoom(0); if (view === 'pages') setPc({ spread: 'auto' }); }} data-act="zoom-reset" data-testid="zoom">{percent}%</button>
+          <button className="pc-num" title={`${view === 'planner' ? 'Fit the page to the window' : view === 'pages' ? 'Fit the pages to the window' : 'Back to the usual size'} (Ctrl+0)`} disabled={usual} onClick={() => { zoom(0); if (view === 'pages') setPc({ spread: 'auto' }); }} data-act="zoom-reset" data-testid="zoom">{percent}%</button>
           <button aria-label="Larger" title={tip('zoom-in')} onClick={() => zoom(1)} data-act="zoom-in">+</button>
         </span>
       )}

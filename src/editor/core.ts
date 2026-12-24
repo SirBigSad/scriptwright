@@ -13,7 +13,7 @@ import type { Shortcut } from '../features/shortcuts';
 
 export type ChangeKind = 'type' | 'enter' | 'join' | 'set' | 'dual' | 'replace' | 'insert' | 'paste' | 'structure' | 'undo' | 'load';
 export interface Caret { i: number; o: number }
-interface State { blocks: Block[]; caret: Caret }
+interface State { blocks: Block[]; caret: Caret; side: unknown }
 
 /** A new line written in the editor: during a revision it carries that revision's mark. */
 const makeBlock: typeof plainBlock = (type, text = '', extra = {}) => {
@@ -55,6 +55,13 @@ export class EditorCore {
   /** Called after every change to the script, and when the caret moves. */
   onChange: (kind: ChangeKind) => void = () => {};
   onCaret: (c: Caret) => void = () => {};
+  /**
+   * What stands beside the words and is undone with them, in one row of steps: the page planner's
+   * layouts and drawings (src/ui/actions.ts, setPlan). Never changed in place. The editor only carries it.
+   */
+  side: unknown = undefined;
+  onSide: (side: unknown) => void = () => {};
+  private sideJoin = '';
   /** Set by the screen: keeps the caret in sight above the bars. */
   revealer: (jump?: boolean) => void = () => {};
 
@@ -204,7 +211,7 @@ export class EditorCore {
   }
 
   // ---------- undo ----------
-  private state(): State { return { blocks: this.blocks.slice(), caret: { ...this.caretPos } }; }
+  private state(): State { return { blocks: this.blocks.slice(), caret: { ...this.caretPos }, side: this.side }; }
   /** Marks a change: the state before it goes on the undo list, joined with the last one while typing continues. */
   private changed(kind: ChangeKind): void {
     const now = Date.now();
@@ -215,10 +222,30 @@ export class EditorCore {
     }
     this.lastKind = kind;
     this.redoList = [];
+    this.sideJoin = '';
     this.cur = this.state();
     this.onChange(kind);
   }
+  /** Puts something new beside the words as one step of undo. Steps with the same `join`, close together, are one. */
+  setSide(side: unknown, join = ''): void {
+    this.flush();
+    const now = Date.now();
+    if (this.cur && !(join && join === this.sideJoin && now - this.lastPush < 1200)) {
+      this.undoList.push(this.cur);
+      if (this.undoList.length > 300) this.undoList.shift();
+    }
+    this.lastPush = now; this.lastKind = ''; this.sideJoin = join;
+    this.redoList = [];
+    this.side = side;
+    this.cur = this.state();
+  }
+  /** Puts something beside the words without a step of its own: it goes with what was done last. */
+  amendSide(side: unknown): void { this.flush(); this.side = side; this.cur = this.state(); }
   private restore(st: State): void {
+    this.sideJoin = '';
+    if (st.side !== this.side) { this.side = st.side; this.onSide(st.side); }
+    // Only what stands beside the words changed: the page and the caret stay as they are.
+    if (st.blocks.length === this.blocks.length && st.blocks.every((b, i) => b === this.blocks[i])) { this.cur = this.state(); this.lastKind = ''; return; }
     this.blocks = st.blocks.slice();
     this.render();
     const i = Math.min(st.caret.i, this.blocks.length - 1);
@@ -231,6 +258,11 @@ export class EditorCore {
   }
   undo(): boolean { this.flush(); const st = this.undoList.pop(); if (!st) return false; this.redoList.push(this.state()); this.restore(st); return true; }
   redo(): boolean { this.flush(); const st = this.redoList.pop(); if (!st) return false; this.undoList.push(this.state()); this.restore(st); return true; }
+  /** Whether the next step back (-1) or forward (1) leaves the words alone: while drawing, only those are on offer. */
+  besideNext(dir: -1 | 1): boolean {
+    const list = dir < 0 ? this.undoList : this.redoList, st = list[list.length - 1];
+    return !!st && st.side !== this.side && st.blocks.length === this.blocks.length && st.blocks.every((b, i) => b === this.blocks[i]);
+  }
   canUndo(): boolean { return this.undoList.length > 0; }
   canRedo(): boolean { return this.redoList.length > 0; }
 
@@ -654,8 +686,9 @@ export class EditorCore {
   }
   unmount(): void { window.clearTimeout(this.syncTimer); for (const f of this.offs) f(); this.offs = []; }
 
-  load(blocks: Block[]): void {
+  load(blocks: Block[], side?: unknown): void {
     this.blocks = blocks.slice();
+    this.side = side; this.sideJoin = '';
     this.undoList = []; this.redoList = []; this.lastKind = '';
     this.render();
     this.caretPos = { i: 0, o: 0 };

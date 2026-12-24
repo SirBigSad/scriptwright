@@ -1,6 +1,7 @@
 // "How a stage play works": a guide, one short chapter at a time.
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { GUIDED, PROFILES, TEXT_LEFT, profileOf } from '../model/formats';
+import { BALLOON, BALLOONS, PAGE, PANEL, PANELS, PANEL_MOST } from '../model/comic';
 import type { El, FormatId, PrintedType, Profile } from '../model/formats';
 import { openSheet } from '../ui/actions';
 import { Sheet } from '../ui/Sheets';
@@ -12,6 +13,7 @@ import type { Guide, Part } from './types';
 import { Words } from './Words';
 import './guide.css';
 
+const Openings = lazy(() => import('./ComicSheet').then((m) => ({ default: m.Openings })));
 const KINDS: PrintedType[] = ['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'];
 /** Where a kind of line starts, in words, straight from the figures the page is printed by. */
 function place(el: El): string {
@@ -45,6 +47,16 @@ function Show({ part, g, P }: { part: Part; g: Guide; P: Profile }) {
   if ('list' in part) return <ul>{part.list.map((t) => <li key={t}>{w(t)}</li>)}</ul>;
   if ('picture' in part) return <Picture guide={g} />;
   if ('kinds' in part) return <Kinds g={g} P={P} />;
+  if ('openings' in part) return <Suspense fallback={null}><Openings guide={g} /></Suspense>;
+  if ('limits' in part) return (
+    <dl className="g-limits" data-testid="guide-limits">
+      <div><dt>{BALLOON} words</dt><dd>in one balloon. Longer ones read better as two.</dd></div>
+      <div><dt>{PANEL} words</dt><dd>in one panel, and {PANEL_MOST} at the most.</dd></div>
+      <div><dt>{BALLOONS} balloons</dt><dd>in one panel.</dd></div>
+      <div><dt>{PAGE} words</dt><dd>on one page.</dd></div>
+      <div><dt>5 to {PANELS} panels</dt><dd>on an ordinary page, and 3 or 4 when a lot is happening.</dd></div>
+    </dl>
+  );
   if ('length' in part) return <Length g={g} P={P} />;
   if ('words' in part) return <dl>{part.words.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{w(b)}</dd></div>)}</dl>;
   return (

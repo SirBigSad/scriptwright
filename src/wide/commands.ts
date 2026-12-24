@@ -1,10 +1,11 @@
 // What each command does. The names and keys are in commandList.ts; the compiler holds the two together.
 import { app as store } from '../ui/state';
-import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
+import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setPlan, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
 import { lockNow } from '../ui/kit';
 import { addBookmark } from '../ui/studio';
 import { GUIDED, profileOf, suggestFor } from '../model/formats';
 import type { Profile } from '../model/formats';
+import { carryPlan } from '../model/planner';
 import { sceneOf } from '../model/rules';
 import type { BoardTab, Sheet, View } from '../ui/state';
 import type { Command, CommandId } from './commandList';
@@ -12,6 +13,7 @@ import { LIMITS, stepZoom } from './layout';
 import type { DockTab, Panel, SplitId } from './layout';
 import { duplicateLine, duplicateScene, emphasise } from './lines';
 import type { Mark } from './lines';
+import { planner } from '../comic/store';
 import { arranged, setPc, useWide } from './store';
 
 /** The scene the caret is in, by its heading's id. */
@@ -33,7 +35,7 @@ export function goScene(id: string): void {
   const st = store.getState(), view = st.settings.view;
   const i = editor.peek().findIndex((b) => b.id === id);
   if (i < 0) return;
-  if (view === 'pages') { editor.place(i); return; }
+  if (view === 'pages' || view === 'planner') { editor.place(i); return; }
   if (view === 'board') {
     editor.place(i);
     const scene = st.scenes[sceneOf(st.scenes, i)]?.id ?? id;
@@ -84,6 +86,7 @@ export function toggleFocus(): void {
 export function zoom(dir: -1 | 0 | 1): void {
   const { view, pc } = store.getState().settings;
   if (view === 'pages') setPc({ pageZoom: dir === 0 ? 0 : stepZoom(pc.pageZoom || useWide.getState().fit.percent, dir) });
+  else if (view === 'planner') planner.setState((s) => ({ zoom: dir === 0 ? 100 : Math.min(300, Math.max(50, s.zoom + dir * 25)) }));
   else if (view === 'board') setPc({ card: dir === 0 ? 250 : Math.min(LIMITS.card[1], Math.max(LIMITS.card[0], pc.card + dir * 25)) });
   else if (view === 'write') {
     setPc({ zoom: dir === 0 ? 100 : stepZoom(pc.zoom, dir) });
@@ -102,7 +105,10 @@ export function copyLine(id: string): void { apply(duplicateLine(editor.getBlock
 export function copyScene(id: string): void {
   const r = duplicateScene(editor.getBlocks(), id), m = store.getState().script?.scenes[id];
   if (!r) return;
-  apply(r.blocks);
+  const plan = store.getState().script?.comic, from = editor.getBlocks(), i = from.findIndex((b) => b.id === id), k = r.blocks.findIndex((b) => b.id === r.id);
+  // A page's layout and drawings are copied with it.
+  const next = carryPlan(plan, new Map(Array.from({ length: k - i }, (_, n) => [from[i + n].id, r.blocks[k + n].id] as const)), { from: id, to: r.id });
+  if (next !== plan) setPlan(next, { blocks: r.blocks }); else apply(r.blocks);
   if (m) setSceneMeta(r.id, { synopsis: m.synopsis, color: m.color, status: m.status, beatId: m.beatId, plots: m.plots?.slice() });
   toast('Copied. The copy is right after it.');
 }
@@ -116,6 +122,13 @@ async function save(): Promise<void> {
   if (store.getState().saveState === 'saved') toast('Saved on this device.');
 }
 
+/** The panel the caret is in, by its heading's id. */
+function herePanel(): string | null {
+  const b = editor.peek();
+  for (let i = Math.min(editor.caret().i, b.length - 1); i >= 0; i--) { if (b[i].type === 'shot') return b[i].id; if (b[i].type === 'scene') return null; }
+  return null;
+}
+const plan = (f: (m: typeof import('../comic/acts')) => void) => import('../comic/acts').then(f);
 const inScene = (f: (id: string) => void) => () => { const id = hereScene(); if (id) f(id); else toast('Put the caret in a scene first.'); };
 const inLine = (f: (id: string) => void) => () => { editor.flush(); const b = hereLine(); if (b) f(b.id); };
 const sheet = (name: Exclude<Sheet, null>, arg: string | null = null) => () => openSheet(name, arg);
@@ -135,6 +148,9 @@ export const RUN: Record<CommandId, () => void> = {
   takes: () => openSheet('takes', hereScene()),
   'view-write': () => show('write'), 'view-pages': () => show('pages'), 'view-series': () => show('series'),
   'view-cards': () => showBoard('cards'), 'view-beats': () => showBoard('beats'), 'view-outline': () => showBoard('outline'), 'view-map': () => showBoard('map'),
+  'view-planner': () => show('planner'), 'planner-book': () => { planner.setState({ mode: 'book', draw: false }); show('planner'); }, 'planner-side': () => showSplit('planner'),
+  'panel-new': () => void plan((m) => { const p = m.pageOfPanel(hereScene() ?? ''); if (p) m.addPanel(p, herePanel()); else toast('Put the caret in a page first.'); }),
+  'panel-draw': () => { if (!herePanel()) { toast('Put the caret in a panel first.'); return; } planner.setState({ mode: 'page', draw: true, spot: null }); show('planner'); },
   split: () => togglePanel('split'), nav: () => togglePanel('nav'), dock: () => togglePanel('dock'), ref: toggleReference,
   focus: toggleFocus, 'zoom-in': () => zoom(1), 'zoom-out': () => zoom(-1), 'zoom-reset': () => zoom(0),
   fade: () => setSettings({ focusFade: !store.getState().settings.focusFade }), typewriter: () => setSettings({ typewriter: !store.getState().settings.typewriter }),
@@ -152,6 +168,7 @@ export function offered(id: CommandId): boolean {
   const st = store.getState(), view = st.settings.view, P = profileOf(st.script?.format);
   if (id === 'dual') return P.dual && view === 'write';
   if (id === 'lyric') return !!P.lyric && view === 'write';
+  if (/^(view-planner|planner-|panel-)/.test(id)) return P.id === 'comic';
   if (id === 'front') return P.id === 'stage';
   if (id === 'guide' || id === 'tour') return GUIDED.includes(P.id);
   if (id === 'lock') return st.hasPin;

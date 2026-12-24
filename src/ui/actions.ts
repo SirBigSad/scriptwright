@@ -5,9 +5,11 @@ import type { ChangeKind } from '../editor/core';
 import { isFdx, parseFdx, writeFdx } from '../formats/fdx';
 import { parseFountain, writeFountain } from '../formats/fountain';
 import { emptyTitlePage, makeBlock, newScript, now, setDevice, setRevision, uid } from '../model/ast';
-import type { Beat, Block, BlockType, Front, PageSet, Paper, SceneMeta, Script, TitlePage } from '../model/ast';
+import type { Beat, Block, BlockType, Front, PageSet, Paper, SceneMeta, SceneTake, Script, TitlePage } from '../model/ast';
 import { GUIDED, profileOf, scenesFor, tidyFormat, writtenOut } from '../model/formats';
 import type { FormatId } from '../model/formats';
+import { carryPlan, orNone } from '../model/planner';
+import type { ComicPlan, Drawing } from '../model/planner';
 import { pageStarts, paginate } from '../pagination/paginate';
 import type { PdfFonts, PdfOptions } from '../formats/pdf';
 import { clearRevisionMarks, lockSceneNumbers, unlockSceneNumbers } from '../features/production';
@@ -17,7 +19,7 @@ import * as structure from '../planning/structure';
 import { beatsFrom, isEmptyScript, scaffold, template } from '../planning/templates';
 import { isZip, platform } from '../platform';
 import type { PickedFile } from '../platform';
-import { binScript, getSetting, getSketches, listScripts, loadScript, markDeleted, onWrites, putSetting, saveScript, settled } from '../store/db';
+import { binScript, getSetting, getSketches, listScripts, loadScript, markDeleted, onWrites, putSetting, putSketch, saveScript, settled } from '../store/db';
 import { tidyPc } from '../wide/layout';
 import { sampleScript } from './sample';
 import { DEFAULT_SETTINGS, app } from './state';
@@ -121,7 +123,7 @@ function dirty(): void {
 }
 
 editor.onChange = (kind: ChangeKind) => {
-  if (kind === 'load') { relayout(); return; }
+  if (kind === 'load') { inkWas.clear(); relayout(); return; }
   dirty();
   // What is being written shows at once; the pages are counted again when typing pauses.
   app.setState({ blocks: editor.peek(), canUndo: editor.canUndo(), canRedo: editor.canRedo() });
@@ -134,11 +136,17 @@ editor.onCaret = (caret) => {
 };
 
 // ---------- scripts ----------
+/** The page planner is a graphic novel's: with any other script, the writing is shown instead. */
+function settleView(): void {
+  const st = app.getState();
+  if (st.settings.view === 'planner' && profileOf(st.script?.format).id !== 'comic') setSettings({ view: 'write' });
+}
 async function show(script: Script): Promise<void> {
   await saveNow();
   setRevision(script.revisions.active);
   app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, coach: null, cardSel: [], caret: { i: 0, o: 0 } });
   setSettings({ lastScript: script.id });
+  settleView();
 }
 
 /** Offers the guide of a format the first time a script in it is started on this device. Never twice. */
@@ -211,27 +219,81 @@ export async function refreshFromStore(always = false): Promise<void> {
       window.clearTimeout(saveTimer);
       setRevision(fresh.revisions.active);
       app.setState({ script: fresh, blocks: fresh.blocks, loadToken: st.loadToken + 1, saveState: 'saved' });
+      settleView();
     }
   } else {
     window.clearTimeout(saveTimer);
     app.setState({ saveState: 'saved' });
     if (list[0]) await openScript(list[0].id); else await createScript('Untitled');
   }
+  // Drawings already on a screen may have been changed on another device: the ones in memory follow.
+  const held = Object.keys(app.getState().sketches);
+  if (held.length) {
+    const rows = await getSketches(held), all = { ...app.getState().sketches };
+    for (const id of held) { const row = rows.get(id); if (!row) delete all[id]; else if (!all[id] || row.rev !== all[id].rev || row.updatedAt > all[id].updatedAt) all[id] = row; }
+    app.setState({ sketches: all });
+  }
   await hooks.bootTools();
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks' | 'schedule' | 'places' | 'print' | 'pitch' | 'pageSet' | 'front'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks' | 'schedule' | 'places' | 'print' | 'pitch' | 'pageSet' | 'front' | 'comic'>>): void {
   const st = app.getState();
   if (!st.script) return;
   const script = { ...st.script, ...change };
   if (!script.format) delete script.format;
   // Left out while there is nothing in them, so a script that never used them is stored as it always was.
-  for (const k of ['schedule', 'places', 'print', 'pitch', 'pageSet', 'front'] as const) if (script[k] === undefined) delete script[k];
+  for (const k of ['schedule', 'places', 'print', 'pitch', 'pageSet', 'front', 'comic'] as const) if (script[k] === undefined) delete script[k];
   app.setState({ script });
   dirty();
   relayout();
 }
+// ---------- the page planner: layouts and drawings, undone in one row with the words ----------
+interface Side { comic?: ComicPlan; ink: Record<string, Drawing> }
+export const sideOf = (s: Pick<Script, 'comic'>): Side => ({ comic: s.comic, ink: {} });
+/** How each drawing was before it was first changed here, for undoing to a step from before that. */
+const inkWas = new Map<string, Drawing>();
+function putInk(id: string, d: Drawing): void {
+  const all = app.getState().sketches, old = all[id];
+  if (old && old.strokes === d.strokes && old.w === d.w && old.h === d.h) return;
+  const row = { id, w: d.w, h: d.h, strokes: d.strokes, rev: (old?.rev ?? 0) + 1, updatedAt: now() };
+  app.setState({ sketches: { ...all, [id]: row } });
+  putSketch(row).catch((e) => { console.error(e); app.setState({ saveState: 'failed' }); toast('The drawing could not be saved. It is still on the screen.'); });
+}
+function showPlan(comic: ComicPlan | undefined): void {
+  const s = app.getState().script;
+  if (!s) return;
+  const script = { ...s, comic };
+  if (!comic) delete script.comic;
+  app.setState({ script });
+}
+/**
+ * A change in the page planner, as one step of undo: the layouts and panels, the drawings that
+ * changed with them, and the script itself where a panel was added, joined or moved.
+ */
+export function setPlan(comic: ComicPlan | undefined, more: { ink?: Record<string, Drawing>; blocks?: Block[]; join?: string } = {}): void {
+  if (!app.getState().script) return;
+  const was = editor.side as Side | undefined, side: Side = { comic, ink: { ...was?.ink, ...more.ink } };
+  for (const id of Object.keys(more.ink ?? {})) { const old = app.getState().sketches[id]; if (old && !inkWas.has(id)) inkWas.set(id, old); }
+  const moves = !!more.blocks && more.blocks !== editor.getBlocks();
+  if (moves) { editor.flush(); editor.side = side; } else editor.setSide(side, more.join);
+  showPlan(comic);
+  for (const [id, d] of Object.entries(more.ink ?? {})) putInk(id, d);
+  if (moves) editor.setAll(more.blocks!, 'structure');
+  else { dirty(); app.setState({ canUndo: editor.canUndo(), canRedo: editor.canRedo() }); }
+}
+editor.onSide = (x) => {
+  const side = x as Side | undefined, s = app.getState().script;
+  // Takes are not undone, so what the planner holds for their lines stays with them.
+  const comic = side?.comic, now = s?.comic, held = new Set(Object.values(s?.scenes ?? {}).flatMap((m) => (m.takes ?? []).flatMap((t) => [t.id, ...t.blocks.slice(1).map((b) => b.id)])));
+  const keep = <T,>(from: Record<string, T> | undefined, to: Record<string, T> | undefined): Record<string, T> => ({ ...Object.fromEntries(Object.entries(from ?? {}).filter(([id]) => held.has(id))), ...to });
+  const plan = held.size && now ? orNone({ pages: keep(now.pages, comic?.pages), panels: keep(now.panels, comic?.panels) }) : comic;
+  editor.side = { ink: {}, ...side, comic: plan };
+  showPlan(plan);
+  for (const [id, was] of inkWas) putInk(id, side?.ink[id] ?? was);
+  for (const [id, d] of Object.entries(side?.ink ?? {})) if (!inkWas.has(id)) putInk(id, d);
+  dirty();
+};
 export function setTitlePage(tp: TitlePage): void {
   updateScript({ titlePage: tp, title: tp.title.trim() || 'Untitled' });
 }
@@ -255,6 +317,7 @@ export function setFront(c: Partial<Pick<Front, 'cast' | 'place' | 'time' | 'not
 export function setFormat(id: FormatId): void {
   const p = profileOf(id);
   updateScript({ format: tidyFormat(id) });
+  settleView();
   toast(`This is now a ${p.name.toLowerCase()}. Nothing was changed in your lines.`);
 }
 
@@ -527,11 +590,19 @@ export function keepLineTake(blockId: string): void {
 export function useLineTake(blockId: string, takeId: string): void { const b = blockById(blockId); if (b) replaceBlock(takes.useLineTake(b, takeId)); }
 export function dropLineTake(blockId: string, takeId: string): void { const b = blockById(blockId); if (b) replaceBlock(takes.dropLineTake(b, takeId)); }
 
+/** What the page planner holds for some lines goes with their copy in a take, filed under the copy's own ids. */
+const withTake = (plan: ComicPlan | undefined, sceneId: string, scene: readonly Block[], take: SceneTake): ComicPlan | undefined =>
+  carryPlan(plan, new Map(scene.flatMap((b, i) => (take.blocks[i] && take.blocks[i].id !== b.id ? [[b.id, take.blocks[i].id] as const] : []))), { from: sceneId, to: take.id });
+function carryTo(sceneId: string, scene: readonly Block[], take: SceneTake): void {
+  const plan = app.getState().script?.comic, next = withTake(plan, sceneId, scene, take);
+  if (next !== plan) { editor.amendSide({ ink: {}, ...(editor.side as Side | undefined), comic: next }); showPlan(next); }
+}
 export function branchScene(sceneId: string, label?: string): void {
   const s = app.getState().script!;
   const scene = structure.sceneBlocks(editor.getBlocks(), sceneId);
   if (!scene.length) return;
   const meta = takes.branchScene(s.scenes[sceneId], scene, label);
+  carryTo(sceneId, scene, meta.takes![meta.takes!.length - 1]);
   updateScript({ scenes: { ...s.scenes, [sceneId]: meta } });
   toast(`Kept as “${meta.takes![meta.takes!.length - 1].label}”. Go on writing; you can switch back any time.`);
   platform().buzz('confirm');
@@ -542,7 +613,14 @@ export function switchTake(sceneId: string, takeId: string): void {
   const r = s.scenes[sceneId] && takes.switchToTake(s.scenes[sceneId], structure.sceneBlocks(blocks, sceneId), takeId);
   if (!r) return;
   updateScript({ scenes: { ...s.scenes, [sceneId]: r.meta } });
-  apply(structure.replaceScene(blocks, sceneId, r.blocks));
+  const next = structure.replaceScene(blocks, sceneId, r.blocks);
+  if (s.comic) {
+    // The version that is left takes its layout along; the one that comes back brings its own.
+    const was = r.meta.takes!.find((t) => !s.scenes[sceneId].takes!.some((x) => x.id === t.id))!;
+    const plan = withTake(s.comic, sceneId, structure.sceneBlocks(blocks, sceneId), was)!, pages = { ...plan.pages };
+    if (pages[takeId]) { pages[sceneId] = pages[takeId]; delete pages[takeId]; } else delete pages[sceneId];
+    setPlan({ ...plan, pages }, { blocks: next });
+  } else apply(next);
   toast('Switched. The version you left is kept as a take.');
   platform().buzz('confirm');
 }
@@ -553,6 +631,7 @@ export function mergeTake(sceneId: string, takeId: string, pick: ('mine' | 'thei
   if (!r) return;
   updateScript({ scenes: { ...s.scenes, [sceneId]: r.meta } });
   apply(structure.replaceScene(blocks, sceneId, r.blocks));
+  carryTo(sceneId, structure.sceneBlocks(blocks, sceneId), r.meta.takes![r.meta.takes!.length - 1]);
   openSheet('takes', sceneId);
   toast('Merged. The scene as it was is kept as a take.');
   platform().buzz('confirm');
@@ -597,6 +676,8 @@ export function setPagesLocked(on: boolean): void {
 export const hooks = {
   /** Filled in by src/wide/ while the PC workspace is up: the reference drawer is a tab of its right sidebar. */
   wideRef: null as (() => void) | null,
+  /** Filled in by the page planner once it has been opened (src/comic/): closes what is open in it. */
+  plannerBack: (): boolean => false,
   stopRead: () => {}, bootTools: async () => {}, bootSync: async () => {}, backupFile: async (_text: string): Promise<boolean> => false,
   wrote: (_before: readonly Block[], _after: readonly Block[]) => {}, bootMore: async (_firstRun: boolean) => {},
   /** Filled in by src/ui/desk.ts: a reader's notes file. Answers true when the file was one (whether or not its script is here). */
@@ -641,6 +722,7 @@ export async function boot(): Promise<void> {
   // The lock is known before anything is shown, so a script is never seen behind it.
   const locked = await hooks.lockAtStart().catch(() => false);
   app.setState({ list, script, blocks: script.blocks, loadToken: 1, ready: true, locked });
+  settleView();
 
   // Never lose writing: save when the app goes to the background or closes.
   const leave = () => void flushAll();
@@ -656,6 +738,7 @@ export async function boot(): Promise<void> {
     if (st.sheet) { closeSheet(); return true; }
     if (st.readState !== 'off') { hooks.stopRead(); return true; }
     if (st.drawer) { setDrawer(false); return true; }
+    if (st.settings.view === 'planner' && hooks.plannerBack()) return true;
     if (st.settings.view !== 'write') { setView('write'); return true; }
     return false;
   });

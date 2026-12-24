@@ -1,6 +1,7 @@
 // Starting a guide's practice script, and ending it. The script is the writer's own: kept or thrown away as they say.
 import { makeBlock, now, uid } from '../model/ast';
 import type { FormatId } from '../model/formats';
+import { putSketch } from '../store/db';
 import { goToBlock, openMade, openScript, removeScript, setSettings, setView } from '../ui/actions';
 import { app } from '../ui/state';
 import { GUIDES } from './index';
@@ -13,6 +14,14 @@ export async function startTour(format: FormatId): Promise<void> {
   s.id = uid();
   s.title = `${s.title} (practice)`;
   s.createdAt = t;
+  if (g.comic && s.comic) {
+    // Its drawings become sketches of its own, kept like any other.
+    const { artRows } = await import('./comicart');
+    const { rows, comic } = artRows(s);
+    s.comic = comic;
+    await Promise.all(rows.map(putSketch));
+    app.setState({ sketches: { ...app.getState().sketches, ...Object.fromEntries(rows.map((r) => [r.id, r])) } });
+  }
   // The sample's own note is about something else; the practice ends on an empty line to go on from.
   s.blocks = [...s.blocks.filter((b) => b.type !== 'note'), makeBlock('action', '')];
   app.setState({ sheet: null, drawer: false });

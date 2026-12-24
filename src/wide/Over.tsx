@@ -5,6 +5,7 @@ import { goTo } from '../features/notes';
 import { profileOf } from '../model/formats';
 import { picked } from '../platform/types';
 import { editor, hooks, importFile, openScript, openSheet, toast } from '../ui/actions';
+import { IconCheck } from '../ui/icons';
 import { Sheet } from '../ui/Sheets';
 import { app, useApp } from '../ui/state';
 import { COMMANDS, commandFor, GROUPS } from './commandList';
@@ -98,7 +99,7 @@ function MenuView() {
     <div className="menu" role="menu" aria-label={menu.title} tabIndex={-1} ref={ref} style={pos} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()} data-testid="menu">
       <h4>{menu.title}</h4>
       {menu.items.map((x, i) => (x.kind === 'line' ? <hr key={i} /> : x.kind === 'item'
-        ? <button key={i} role="menuitem" className={x.danger ? 'danger' : ''} onClick={() => go(x.run)}><span className="grow">{x.label}</span>{x.keys && <kbd>{say(x.keys)}</kbd>}</button>
+        ? <button key={i} role={x.on === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={x.on} className={x.danger ? 'danger' : ''} onClick={() => go(x.run)}><span className="grow">{x.label}</span>{x.on && <IconCheck />}{x.keys && <kbd>{say(x.keys)}</kbd>}</button>
         : <div key={i} className={`mn-choices${x.dots ? ' dots' : ''}`} role="group" aria-label={x.label}><span>{x.label}</span><div>
           {x.options.map((o) => <button key={o.id} role="menuitemradio" aria-checked={o.on} aria-label={o.label} title={o.label} className={`${o.on ? 'on' : ''}${x.dots ? ` dot${o.color ? '' : ' none'}` : ''}`} style={x.dots ? { background: o.color } : undefined} onClick={() => go(o.run)}>{x.dots ? null : o.label}</button>)}
         </div></div>))}

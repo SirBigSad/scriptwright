@@ -39,6 +39,8 @@ export interface El {
   newPage?: boolean;
   /** Blank lines below it, where the next line would ask for fewer. */
   after?: number;
+  /** The description after it stands straight under it, with no blank line between. */
+  hug?: boolean;
 }
 
 /** A heading the app counts by itself: "PAGE ONE", "PANEL 3", "SCENE 2". */
@@ -48,6 +50,10 @@ export interface AutoHead {
   style: 'words' | 'digits';
   /** Counting starts again after every block of this kind. */
   reset?: 'scene' | 'section';
+  /** A full stop after it, and what the writer adds follows as a sentence: "Panel 1. Wide." */
+  dot?: boolean;
+  /** How many of the kind below it holds is counted too: "PAGE ONE (FOUR PANELS)". One, many. */
+  holds?: [string, string];
 }
 
 export interface Starter { id: string; name: string; acts: string[] }
@@ -85,6 +91,12 @@ export interface Profile {
   entrances?: boolean;
   /** (HOW) runs into the speech instead of standing on a line of its own. */
   inlineParen?: boolean;
+  /** (HOW) stands beside the name, on its line: "MAYA (WHISPER)". */
+  cueParen?: boolean;
+  /** Where a scene runs over a page, its heading is printed again: "PAGE ONE (CONTINUED)". */
+  goesOn?: boolean;
+  /** The title, the issue and the writer stand at the top of every page, unless the writer set a header of their own. */
+  header?: boolean;
   /** Lines of a speech that begin with ~ are sung: where they print. They are always in capitals. */
   lyric?: El;
   /** Pages are numbered by act, scene and page: I-2-16. */
@@ -222,44 +234,59 @@ export const RADIO: Profile = {
 };
 
 export const COMIC: Profile = {
-  id: 'comic', name: 'Graphic novel', about: 'A comic script: PAGE and PANEL headings counted for you, a description, then numbered balloons, captions and sound effects.',
+  id: 'comic', name: 'Graphic novel', about: 'A full comic script: every page on a new sheet with its panels counted, what the artist draws, then numbered balloons, captions and sound effects set in under their names.',
   el: {
     scene: { name: 'Page', short: 'Page', hint: '', left: 1.5, width: 60, before: 2, caps: true, underline: true, bold: true, newPage: true },
     action: { name: 'Description', short: 'Describe', hint: 'What the artist draws.', left: 1.5, width: 60, before: 1 },
-    character: { name: 'Speaker', short: 'Speaker', hint: 'NAME, CAPTION or SFX', left: 2.0, width: 40, before: 1, caps: true },
-    paren: { name: 'Balloon Kind', short: 'Kind', hint: '(thought)', left: 3.5, width: 30, before: 0 },
-    dialogue: { name: 'Balloon', short: 'Balloon', hint: 'The lettering.', left: 3.5, width: 40, before: 0 },
+    character: { name: 'Speaker', short: 'Speaker', hint: 'NAME, CAPTION or SFX', left: 2.5, width: 45, before: 1, caps: true },
+    paren: { name: 'Balloon Kind', short: 'Kind', hint: '(WHISPER)', left: 2.5, width: 45, before: 0, caps: true },
+    dialogue: { name: 'Balloon', short: 'Balloon', hint: 'The lettering.', left: 2.5, width: 45, before: 0 },
     transition: { name: 'Transition', short: 'Transition', hint: 'END OF CHAPTER.', left: 1.5, width: 30, before: 1, caps: true, align: 'right' },
-    shot: { name: 'Panel', short: 'Panel', hint: '', left: 1.5, width: 60, before: 1, caps: true, bold: true },
+    shot: { name: 'Panel', short: 'Panel', hint: '', left: 1.5, width: 60, before: 2, bold: true, hug: true },
     section: { ...NO, name: 'Chapter', short: 'Chapter', hint: 'Chapter One' },
   },
   printSection: false,
   enter: { ...ENTER, scene: 'shot', shot: 'action', dialogue: 'character' },
   emptyEnter: { dialogue: 'action', paren: 'dialogue', character: 'action', transition: 'action', action: 'shot' },
-  beside: true, number: 'scene',
-  auto: { scene: { word: 'PAGE', style: 'words' }, shot: { word: 'PANEL', style: 'digits', reset: 'scene' } },
+  beside: false, number: 'scene', cueParen: true, goesOn: true, header: true,
+  auto: { scene: { word: 'PAGE', style: 'words', holds: ['PANEL', 'PANELS'] }, shot: { word: 'Panel', style: 'digits', reset: 'scene', dot: true } },
   dual: false, contd: false, intExt: false, sceneNumbers: false,
+  changed: 'A comic script now prints the way most publishers and artists know it: panels counted in the page heading, the words of each balloon under its speaker, and the title at the top of every sheet. The number of sheets can change; your words, pages and panels do not.',
   transitions: ['END OF CHAPTER.', 'TO BE CONTINUED.', 'THE END.'],
-  cueNames: ['CAPTION', 'SFX'], shotStarts: [], unit: ['page', 'pages'],
+  cueNames: ['CAPTION', 'SFX'], shotStarts: [], parenStarts: ['(OFF)', '(WHISPER)', '(THOUGHT)', '(BURST)', '(WEAK)', '(SMALL)'], unit: ['page', 'pages'],
   length: { say: 'One PAGE in the script is one page of the finished comic, however many sheets it takes to describe.' },
   starters: [
     { id: 'blank', name: 'A blank page', acts: [] },
     { id: 'issue', name: 'A single issue: opening, middle, ending', acts: ['Opening', 'Middle', 'Ending'] },
     { id: 'book', name: 'A graphic novel: three chapters', acts: ['Chapter One', 'Chapter Two', 'Chapter Three'] },
   ],
-  fileNote: 'each PAGE as a scene heading and each PANEL as a shot, with their numbers written out, descriptions as action, and balloons as character and dialogue. The balloon numbers are only in the PDF',
+  fileNote: 'each PAGE as a scene heading and each Panel as a shot, with their numbers written out, descriptions as action, and balloons as character and dialogue. The balloon numbers, the count of panels and the page planner’s layouts are not in the file',
+};
+/** The comic script as this app first printed it: names at the left with the balloon beside them, panel headings in capitals. */
+const COMIC_BESIDE: Profile = {
+  ...COMIC,
+  el: {
+    ...COMIC.el,
+    character: { ...COMIC.el.character, left: 2.0, width: 40 },
+    paren: { ...COMIC.el.paren, left: 3.5, width: 30, caps: false },
+    dialogue: { ...COMIC.el.dialogue, left: 3.5, width: 40 },
+    shot: { ...COMIC.el.shot, before: 1, caps: true, hug: false },
+  },
+  beside: true, cueParen: false,
+  auto: { scene: { word: 'PAGE', style: 'words' }, shot: { word: 'PANEL', style: 'digits', reset: 'scene' } },
 };
 
 export const PROFILES: Record<FormatId, Profile> = { screenplay: SCREENPLAY, stage: STAGE, sitcom: SITCOM, radio: RADIO, comic: COMIC };
 
 /** The formats that have a guide (src/guide). */
-export const GUIDED: readonly FormatId[] = ['screenplay', 'stage', 'sitcom', 'radio'];
+export const GUIDED: readonly FormatId[] = ['screenplay', 'stage', 'sitcom', 'radio', 'comic'];
 
 /** A profile with the writer's own choices put in. */
 function chosen(P: Profile, set: PageSet): Profile {
   if (P.id === 'screenplay') return { ...P, el: { ...P.el, scene: { ...P.el.scene, bold: false } } };
   if (P.id === 'stage') return { ...P, actPages: true };
   if (P.id === 'sitcom') return { ...P, who: !set.noWho, entrances: !set.noEntrances };
+  if (P.id === 'comic') { const c = set.namesBeside ? COMIC_BESIDE : P; return { ...c, number: set.noNumbers ? undefined : c.number, header: !set.noHeader }; }
   // Radio in scenes: no numbers, the names on the left edge, speeches wider, sound in plain capitals.
   return {
     ...P, number: undefined, numberShots: false,
@@ -270,7 +297,7 @@ function chosen(P: Profile, set: PageSet): Profile {
   };
 }
 /** Which of the choices mean something in each format. */
-export const PAGE_CHOICES: Record<FormatId, readonly (keyof PageSet)[]> = { screenplay: ['plainHeads'], stage: ['actPages'], sitcom: ['noWho', 'noEntrances'], radio: ['sceneStyle'], comic: [] };
+export const PAGE_CHOICES: Record<FormatId, readonly (keyof PageSet)[]> = { screenplay: ['plainHeads'], stage: ['actPages'], sitcom: ['noWho', 'noEntrances'], radio: ['sceneStyle'], comic: ['noNumbers', 'noHeader', 'namesBeside'] };
 // One object per set of choices: wrapped lines are remembered by profile (pagination/paginate.ts).
 const variants = new Map<string, Profile>();
 
@@ -287,6 +314,11 @@ export function profileOf(id: unknown, set?: PageSet): Profile {
   let v = variants.get(key);
   if (!v) { v = chosen(P, set); variants.set(key, v); }
   return v;
+}
+/** What a part of the script and a line that groups parts are called, for sentences: "page" and "chapter" in a comic. */
+export function wordsOf(P: Profile): { one: string; many: string; One: string; Many: string; act: string; Act: string } {
+  const up = (s: string) => s.replace(/^./, (c) => c.toUpperCase()), [one, many] = P.unit, act = P.id === 'comic' ? 'chapter' : 'act';
+  return { one, many, One: up(one), Many: up(many), act, Act: up(act) };
 }
 /** A stored format id put right: undefined for a screenplay, so old saves and new ones read the same. */
 export function tidyFormat(id: unknown): Exclude<FormatId, 'screenplay'> | undefined {
@@ -313,36 +345,72 @@ export function numberWord(n: number): string {
   return TENS[Math.floor(n / 10)] + (n % 10 ? '-' + ONES[n % 10] : '');
 }
 
+// "Spread", "Double-page spread", "Two-page spread" at the start of what the writer adds to a comic page's heading.
+const SPREAD = /^\s*(?:(?:double|two)(?:[- ]?page)?[- ]+)?spread\b[\s:,.-]*/i;
+/** Whether a comic page is a spread, one picture or layout across two facing pages: its heading starts with the word Spread, or was typed out as PAGES. */
+export const isSpread = (text: string): boolean => !!text && (SPREAD.test(text) || /^\s*PAGES\b/i.test(text));
+/** The heading's own words with the mark of a spread put on or taken off. */
+export function markSpread(text: string, on: boolean): string {
+  if (on === isSpread(text)) return text;
+  const rest = text.replace(SPREAD, '').trim();
+  return on ? (rest ? `Spread: ${rest}` : 'Spread') : rest.replace(/^PAGES\b.*$/i, '');
+}
+/** Whether the writer typed the counted words themselves ("PAGE FOUR", "PANEL 2"). */
+const COUNTED = new Map<string, RegExp>();
+const typedOut = (a: AutoHead, text: string): boolean => {
+  if (!text) return false;
+  let re = COUNTED.get(a.word);
+  if (!re) { re = new RegExp(`^\\s*${a.word}S?\\b`, 'i'); COUNTED.set(a.word, re); }
+  return re.test(text);
+};
+const spans = (p: Profile, b: Block): 1 | 2 => (p.auto.shot && p.auto.scene && isSpread(b.text) ? 2 : 1);
+
 /**
- * The counted heading of every block that has one: block id → "PAGE ONE", "PANEL 3", "SCENE 2".
- * A heading where the writer typed the word themselves ("PAGES TWO AND THREE") still counts, but is
- * left as typed and is not in the map.
+ * The counted heading of every block that has one: block id → "PAGE ONE", "Panel 3", "SCENE 2".
+ * With `full`, as it is printed: "PAGE ONE (FOUR PANELS)", "Panel 3.". A comic page marked as a spread takes two
+ * numbers. A heading where the writer typed the word themselves ("PAGES TWO AND THREE") still counts,
+ * but is left as typed and is not in the map.
  */
-export function autoHeads(blocks: readonly Block[], p: Profile): Map<string, string> {
+export function autoHeads(blocks: readonly Block[], p: Profile, full = false): Map<string, string> {
   const out = new Map<string, string>();
   const { scene, shot } = p.auto;
   if (!scene && !shot) return out;
   let s = 0, k = 0;
-  const own = (a: AutoHead, text: string) => new RegExp(`^\\s*${a.word}S?\\b`, 'i').test(text);
-  const say = (a: AutoHead, n: number) => `${a.word} ${a.style === 'words' ? numberWord(n) : n}`;
+  // The page whose panels are being counted.
+  let page: { id: string; head: string } | null = null;
+  const holds = full ? scene?.holds : undefined;
+  const close = () => { if (page && holds && k) out.set(page.id, `${page.head} (${numberWord(k)} ${holds[k === 1 ? 0 : 1]})`); page = null; };
+  const num = (a: AutoHead, n: number) => (a.style === 'words' ? numberWord(n) : String(n));
   for (const b of blocks) {
     if (b.type === 'section') { if (scene?.reset === 'section') s = 0; if (shot?.reset === 'section') k = 0; }
     else if (b.type === 'scene') {
+      close();
+      const n = spans(p, b);
       s++;
       if (shot?.reset === 'scene') k = 0;
-      if (scene && !own(scene, b.text)) out.set(b.id, say(scene, s));
+      if (scene && !typedOut(scene, b.text)) {
+        const head = n === 2 ? `${scene.word}S ${num(scene, s)} AND ${num(scene, s + 1)}` : `${scene.word} ${num(scene, s)}`;
+        out.set(b.id, head);
+        if (!b.omitted) page = { id: b.id, head };
+      }
+      s += n - 1;
     } else if (b.type === 'shot' && shot) {
       k++;
-      if (!own(shot, b.text)) out.set(b.id, say(shot, k));
+      if (!typedOut(shot, b.text)) out.set(b.id, `${shot.word} ${num(shot, k)}${full && shot.dot ? '.' : ''}`);
     }
   }
+  close();
   return out;
 }
-/** A counted heading with what the writer added to it: "PAGE ONE", "PAGE ONE: SPLASH". */
+/** A counted heading with what the writer added to it: "PAGE ONE", "PAGE ONE: SPLASH", "Panel 2. Wide." The word Spread is already said by PAGES. */
 export function headLine(auto: string | undefined, text: string): string {
-  const t = text.trim();
-  return auto ? (t ? `${auto}: ${t}` : auto) : t;
+  const t = headRest(auto, text);
+  return auto ? (t ? `${auto}${auto.endsWith('.') ? '' : ':'} ${t}` : auto) : t;
 }
+/** What the writer added to a counted heading, without the word the heading already says. */
+export const headRest = (auto: string | undefined, text: string): string => (auto?.startsWith('PAGES ') ? text.replace(SPREAD, '') : text).trim();
+/** What stands between a counted heading and the words after it. */
+export const headJoin = (auto: string): string => (auto.endsWith('.') ? ' ' : ': ');
 
 /** The blocks with their counted headings written into the words, for a file that has no formats. */
 export function writtenOut(blocks: readonly Block[], p: Profile): Block[] {
@@ -355,6 +423,8 @@ export function scenesFor(blocks: readonly Block[], p: Profile): SceneRow[] {
   const rows = scenes(blocks, !!p.letters);
   const heads = autoHeads(blocks, p);
   if (heads.size) for (const r of rows) if (heads.has(r.id)) r.head = headLine(heads.get(r.id), r.head);
+  // A comic page is called by its place in the book: after a spread, two further on.
+  if (p.id === 'comic') { let n = 1; for (const r of rows) { const two = spans(p, blocks[r.i]) === 2; r.n = two ? `${n}–${n + 1}` : `${n}`; n += two ? 2 : 1; } }
   return rows;
 }
 
@@ -372,11 +442,16 @@ export function suggestFor(p: Profile, blocks: readonly Block[], i: number): Sug
   if (b.type === 'character') {
     const names = suggest(blocks, i);
     const fixed = starts(p.cueNames, b.text).filter((f) => !names.some((n) => n.text === f.text));
+    // A caption in someone's own voice: CAPTION (MAYA).
+    if (p.id === 'comic' && /^\s*CAPTION\s*\(?/i.test(b.text)) {
+      const typed = b.text.toUpperCase().trim();
+      return speakers(blocks).filter((n) => !p.cueNames.includes(n) && n !== charName(b.text)).map((n) => `CAPTION (${n})`).filter((t) => t.startsWith(typed) && t !== typed).slice(0, 5).map((t) => ({ text: t, label: t }));
+    }
     return [...names.slice(0, 2), ...fixed, ...names.slice(2)];
   }
   if (b.type === 'scene') return p.intExt ? suggest(blocks, i) : [];
   if (b.type === 'transition') return starts(p.transitions, b.text);
-  if (b.type === 'paren' && p.parenStarts) { const s = b.text.replace(/[()]/g, '').trim().toLowerCase(); return p.parenStarts.filter((t) => !s || (t.slice(1).startsWith(s) && t !== `(${s})`)).map((t) => ({ text: t, label: t })); }
+  if (b.type === 'paren' && p.parenStarts) { const s = b.text.replace(/[()]/g, '').trim().toLowerCase(); return p.parenStarts.filter((t) => !s || (t.slice(1).toLowerCase().startsWith(s) && t.toLowerCase() !== `(${s})`)).map((t) => ({ text: t, label: t })); }
   if (b.type === 'shot') return b.text.includes(':') ? [] : starts(p.shotStarts, b.text);
   return [];
 }
@@ -386,6 +461,9 @@ export function suggestFor(p: Profile, blocks: readonly Block[], i: number): Sug
 export const TEXT_LEFT = 1.5;
 /** How many letters of a name fit beside a speech before the name needs a line of its own. */
 export function nameRoom(p: Profile): number { return Math.round((p.el.dialogue.left - p.el.character.left) * 10) - 1; }
+
+/** Where a cue's number is printed: at the margin where names stand beside their speech, otherwise just before the name. */
+export const numberLeft = (p: Profile, no: string): number => (p.beside ? TEXT_LEFT : p.el.character.left - (no.length + 2) / 10);
 
 /** Where a printed line of `len` letters starts, in inches from the left edge. `right` is the right margin. */
 export function lineLeft(el: El, len: number, right: number): number {

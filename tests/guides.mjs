@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const FORMATS = ['screenplay', 'stage', 'sitcom', 'radio'];
+const FORMATS = ['screenplay', 'stage', 'sitcom', 'radio', 'comic'];
 
 export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, errors }) {
   console.log('The guides');
@@ -155,8 +155,11 @@ export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, erro
     await menu(); await tab(`${scope} .row:has-text("Export")`); await g.click(`${scope} .row:has-text("Export")`); await g.waitForSelector('[data-act=export-pdf]');
     for (const p of places.filter((x) => x.format === format && x.sheet === 'files')) if (!(await g.$(`[data-testid=sheet] [data-act=${p.act}]`))) missing.push(p);
     if (format === 'stage') { await g.waitForTimeout(250); await shot('g21-export'); }
-    for (const t of named.top) if (!(t === 'lyric' && format !== 'stage') && !(await g.$(`[data-act=${t}]`))) missing.push({ format, t });
     await close();
+    // The planner is a graphic novel's, and its own buttons are in it.
+    if (format === 'comic') { await g.click('[data-act=planner]'); await g.waitForSelector('[data-testid=planner]'); if (await g.$('[data-act=plan-page]')) await g.click('[data-act=plan-page]'); if (await g.$('[data-start="2"]')) await g.click('[data-start="2"]'); await g.waitForTimeout(150); }
+    for (const t of named.top) if (!(t === 'lyric' && format !== 'stage') && !(/^plan/.test(t) && format !== 'comic') && !(await g.$(`[data-act=${t}]`))) missing.push({ format, t });
+    if (format === 'comic') await g.click('[data-act=write]');
   }
   eq(missing, [], `every button the guides name is where they say (${places.length} places)`);
 

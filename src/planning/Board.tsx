@@ -1,7 +1,8 @@
 // The structure screen: the same script as index cards, as beats, as an outline and as a map.
 // Everything here edits the script itself, so a change shows on the page at once and the other way round.
-import { createContext, useContext, useMemo } from 'react';
+import { Suspense, createContext, lazy, useContext, useMemo } from 'react';
 import type { ReactNode } from 'react';
+import { profileOf, wordsOf } from '../model/formats';
 import type { Beat, Script } from '../model/ast';
 import type { SceneRow } from '../model/rules';
 import { eighths } from '../pagination/paginate';
@@ -13,6 +14,8 @@ import type { BoardTab } from '../ui/state';
 import { units } from './structure';
 import { useDragSort } from './useDragSort';
 
+// A comic's pages have a small picture on their cards; nothing else ever loads it.
+const PageThumb = lazy(() => import('../comic/PageThumb'));
 const Grip = () => (
   <span className="grip" data-grip aria-label="Drag to move" role="button">
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.6" /><circle cx="15" cy="6" r="1.6" /><circle cx="9" cy="12" r="1.6" /><circle cx="15" cy="12" r="1.6" /><circle cx="9" cy="18" r="1.6" /><circle cx="15" cy="18" r="1.6" /></svg>
@@ -38,7 +41,8 @@ function useBoard() {
   const blocks = useApp((s) => s.blocks);
   const len = useMemo(() => lengths(scenes, layout, blocks.map((b) => b.id)), [scenes, layout, blocks]);
   const beatOf = useMemo(() => new Map(script.beats.map((b) => [b.id, b])), [script.beats]);
-  return { script, scenes, layout, blocks, len, beatOf };
+  const P = profileOf(script.format);
+  return { script, scenes, layout, blocks, len, beatOf, comic: P.id === 'comic', w: wordsOf(P) };
 }
 
 /** What the PC workspace adds to the board; a phone has none of it. `here` is the scene the caret is in. */
@@ -55,12 +59,12 @@ const STATUS = { idea: 'Idea', draft: 'Draft', done: 'Done' } as const;
 
 // ---------- cards ----------
 function Cards() {
-  const { script, scenes, layout, blocks, len, beatOf } = useBoard();
+  const { script, scenes, layout, blocks, len, beatOf, comic, w: W } = useBoard();
   const order = useMemo(() => scenes.map((s) => s.id), [scenes]);
   const wide = useContext(WideBoardContext);
   const sel = useApp((s) => s.cardSel);
   const drag = useDragSort(order, moveCards, !!wide);
-  if (!scenes.length) return <Empty text="No scenes yet." action="Add the first scene" onAction={() => openSheet('scene', addSceneAfter(null))} />;
+  if (!scenes.length) return <Empty text={`No ${W.many} yet.`} action={`Add the first ${W.one}`} onAction={() => openSheet('scene', addSceneAfter(null))} />;
   return (
     <div className="cards" onPointerDown={drag.onPointerDown} data-testid="cards">
       {scenes.map((s, k) => {
@@ -68,15 +72,16 @@ function Cards() {
         const beat = m?.beatId ? beatOf.get(m.beatId) : undefined;
         const omitted = blocks[s.i]?.omitted;
         return (
-          <article key={s.id} {...w.tab} className={`card${drag.cls(s.id)}${omitted ? ' omitted' : ''}${w.cls}`} data-card-id={s.id} aria-label={wide ? `Scene ${s.n}: ${s.head || 'Untitled scene'}` : undefined} style={{ '--ribbon': m?.color ?? 'var(--line)' } as React.CSSProperties}>
+          <article key={s.id} {...w.tab} className={`card${drag.cls(s.id)}${omitted ? ' omitted' : ''}${w.cls}`} data-card-id={s.id} aria-label={wide ? `${W.One} ${s.n}: ${s.head || `Untitled ${W.one}`}` : undefined} style={{ '--ribbon': m?.color ?? 'var(--line)' } as React.CSSProperties}>
             <header>
               <span className="no">{s.n}</span>
-              <button className="head" onClick={() => openSheet('scene', s.id)}>{s.head || 'Untitled scene'}</button>
+              <button className="head" onClick={() => openSheet('scene', s.id)}>{s.head || `Untitled ${W.one}`}</button>
               <Grip />
             </header>
+            {comic && <button className="page-thumb" aria-hidden="true" tabIndex={-1} onClick={() => openSheet('scene', s.id)}><Suspense fallback={null}><PageThumb id={s.id} /></Suspense></button>}
             <button className="text" onClick={() => openSheet('scene', s.id)}>{omitted ? 'Omitted' : m?.synopsis || s.syn || (wide ? 'Say what happens.' : 'Tap to say what happens.')}</button>
             <footer>
-              <span>p.{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1} · {eighths(len.get(s.id) ?? 0, layout?.perPage)}</span>
+              <span>{comic ? 'sheet ' : 'p.'}{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1}{comic ? '' : ` · ${eighths(len.get(s.id) ?? 0, layout?.perPage)}`}</span>
               {(m?.plots ?? []).map((pid) => { const p = script.plots.find((x) => x.id === pid); return p ? <span key={pid} className="tag plot" style={{ '--ribbon': p.color } as React.CSSProperties}><i />{p.name}</span> : null; })}
               {beat && <span className="tag">{beat.title || 'Beat'}</span>}
               {m?.status && <span className={`tag st-${m.status}`}>{STATUS[m.status]}</span>}
@@ -85,14 +90,14 @@ function Cards() {
           </article>
         );
       })}
-      <button className="card add" onClick={() => openSheet('scene', addSceneAfter(scenes[scenes.length - 1]?.id ?? null))} data-act="add-scene"><IconPlus />New scene</button>
+      <button className="card add" onClick={() => openSheet('scene', addSceneAfter(scenes[scenes.length - 1]?.id ?? null))} data-act="add-scene"><IconPlus />New {W.one}</button>
     </div>
   );
 }
 
 // ---------- beats ----------
 function Beats() {
-  const { script, scenes } = useBoard();
+  const { script, scenes, w: W } = useBoard();
   const order = useMemo(() => script.beats.map((b) => b.id), [script.beats]);
   const wide = useContext(WideBoardContext);
   const sel = useApp((s) => s.cardSel);
@@ -105,7 +110,7 @@ function Beats() {
         <button className="btn" onClick={() => openSheet('beat', addBeat())} data-act="add-beat">New beat</button>
       </div>
       {!script.beats.length
-        ? <Empty text="Beats are the big moments of the story, before they are scenes. Start from a template or add your own." />
+        ? <Empty text={`Beats are the big moments of the story, before they are ${W.many}. Start from a template or add your own.`} />
         : (
           <div className="cards" onPointerDown={drag.onPointerDown} data-testid="beats">
             {script.beats.map((b, k) => {
@@ -120,8 +125,8 @@ function Beats() {
                   <button className="text" onClick={() => openSheet('beat', b.id)}>{b.text || (wide ? 'Write this beat.' : 'Tap to write this beat.')}</button>
                   <footer>
                     {b.at !== undefined && <span>about {Math.round(b.at * 100)}%</span>}
-                    {sc.map((s) => <button key={s.id} className="tag link" onClick={() => goToBlock(s.id)}>Scene {s.n}</button>)}
-                    {!sc.length && <span>no scene yet</span>}
+                    {sc.map((s) => <button key={s.id} className="tag link" onClick={() => goToBlock(s.id)}>{W.One} {s.n}</button>)}
+                    {!sc.length && <span>no {W.one} yet</span>}
                   </footer>
                 </article>
               );
@@ -134,15 +139,15 @@ function Beats() {
 
 // ---------- outline ----------
 function Outline() {
-  const { script, scenes, blocks, layout } = useBoard();
+  const { script, scenes, blocks, layout, comic, w: W } = useBoard();
   const wide = useContext(WideBoardContext);
   const byId = new Map(scenes.map((s) => [s.id, s]));
   const us = units(blocks).filter((u) => u.kind !== 'pre');
   return (
     <>
       <div className="board-actions">
-        <button className="btn" onClick={() => { const t = window.prompt('Name of the act or sequence', 'Act One'); if (t !== null) addAct(us[0]?.id ?? null, t); }} data-act="add-act">New act</button>
-        <button className="btn" onClick={() => openSheet('scene', addSceneAfter(scenes[scenes.length - 1]?.id ?? null))}>New scene</button>
+        <button className="btn" onClick={() => { const t = window.prompt(comic ? 'Name of the chapter' : 'Name of the act or sequence', `${W.Act} One`); if (t !== null) addAct(us[0]?.id ?? null, t); }} data-act="add-act">New {W.act}</button>
+        <button className="btn" onClick={() => openSheet('scene', addSceneAfter(scenes[scenes.length - 1]?.id ?? null))}>New {W.one}</button>
       </div>
       {!us.length && <Empty text="Nothing to outline yet." />}
       <div className="outline" data-testid="outline">
@@ -152,7 +157,7 @@ function Outline() {
           if (u.kind === 'section') {
             return (
               <div key={u.id} className="ol-row act" data-unit={u.id}>
-                <button className="grow" onClick={() => openSheet('scene', u.id)}><b>{blocks[u.from].text || 'Untitled act'}</b></button>{up}{down}
+                <button className="grow" onClick={() => openSheet('scene', u.id)}><b>{blocks[u.from].text || `Untitled ${W.act}`}</b></button>{up}{down}
               </div>
             );
           }
@@ -163,10 +168,10 @@ function Outline() {
             <div key={u.id} className={`ol-row${wide?.here === u.id ? ' here' : ''}`} data-unit={u.id} style={{ '--ribbon': m?.color ?? 'transparent' } as React.CSSProperties}>
               <span className="no">{s.n}</span>
               <button className="grow" onClick={() => openSheet('scene', u.id)}>
-                <b>{s.head || 'Untitled scene'}</b>
+                <b>{s.head || `Untitled ${W.one}`}</b>
                 <small>{blocks[u.from].omitted ? 'Omitted' : m?.synopsis || s.syn || ' '}</small>
               </button>
-              <span className="pg">p.{layout?.pages[(layout.start.get(u.id) ?? 1) - 1]?.label ?? 1}</span>{up}{down}
+              <span className="pg">{comic ? 'sheet ' : 'p.'}{layout?.pages[(layout.start.get(u.id) ?? 1) - 1]?.label ?? 1}</span>{up}{down}
             </div>
           );
         })}
@@ -177,9 +182,9 @@ function Outline() {
 
 // ---------- map ----------
 function StoryMap() {
-  const { script, scenes, blocks, len, layout } = useBoard();
+  const { script, scenes, blocks, len, layout, comic, w: W } = useBoard();
   const total = Math.max(1, [...len.values()].reduce((a, b) => a + b, 0));
-  if (!scenes.length) return <Empty text="The map draws itself once there are scenes." />;
+  if (!scenes.length) return <Empty text={`The map draws itself once there are ${W.many}.`} />;
   // Where each scene sits along the script, from 0 to 1.
   let run = 0;
   const spans = scenes.map((s) => { const w = (len.get(s.id) ?? 0) / total; const x = run; run += w; return { s, x, w }; });
@@ -193,7 +198,7 @@ function StoryMap() {
   const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
   return (
     <div className="map" data-testid="map">
-      <p className="hint">Each block is a scene, as wide as it is long. Beats sit where their scenes are; a hollow beat has no scene yet and sits where the template expects it.</p>
+      <p className="hint">Each block is a {W.one}, as wide as {comic ? 'its script is long' : 'it is long'}. Beats sit where their {W.many} are; a hollow beat has no {W.one} yet and sits where the template expects it.</p>
       <div className="map-scroll">
         <div className="map-inner" style={{ minWidth: Math.max(scenes.length * 30, script.beats.length * 46) }}>
           <div className="map-beats">
@@ -218,7 +223,7 @@ function StoryMap() {
           {script.plots.map((p) => (
             <div key={p.id} className="map-plot" data-plot={p.id}>
               {spans.filter(({ s }) => script.scenes[s.id]?.plots?.includes(p.id)).map(({ s, x, w }) => (
-                <button key={s.id} style={{ left: pct(x), width: pct(w), background: p.color }} title={`${p.name}: scene ${s.n}`} aria-label={`${p.name}: scene ${s.n}`} onClick={() => openSheet('scene', s.id)} />
+                <button key={s.id} style={{ left: pct(x), width: pct(w), background: p.color }} title={`${p.name}: ${W.one} ${s.n}`} aria-label={`${p.name}: ${W.one} ${s.n}`} onClick={() => openSheet('scene', s.id)} />
               ))}
               <span>{p.name}</span>
             </div>

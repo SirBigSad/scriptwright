@@ -334,3 +334,16 @@
   .pc .nv-script .tiny { opacity: 1; }
   .pc .dockside .dot, .pc .mn-choices .dot { width: 36px; height: 36px; }
 }
+/* A comic: small pictures of its pages in the list, and the page, its panel and its layouts at the right. */
+.pc .nv-row .page-thumb { width: 38px; align-self: flex-start; }
+.pc .nv-row .pl-thumb { box-shadow: 0 0 0 1px var(--line); }
+.pc .nv-row .page-thumb:empty { display: none; }
+.pc .pl-aside { margin: 0 0 14px; }
+.pc .pl-look { display: block; width: 100%; padding: 10px; border: 0; border-radius: 10px; background: var(--hover); }
+.pc .pl-look .pl-thumb { max-height: 250px; width: auto; max-width: 100%; margin: 0 auto; box-shadow: 0 0 0 1px var(--line); }
+.pc .pl-aside .pl-card { padding: 6px 0 0; max-width: none; }
+.pc .pl-aside .pl-line { min-height: 32px; padding: 7px 10px; border-radius: 8px; font-size: var(--ui); }
+.pc .pl-aside .pl-shapes { border: 0; background: none; padding: 10px 0 0; }
+.pc .pl-aside .pl-ready { flex-wrap: wrap; justify-content: flex-start; padding: 0 0 8px; gap: 4px; }
+.pc .pl-aside .pl-ready button { width: 74px; font-size: var(--ui-xs); } .pc .pl-aside .pl-ready .cp { height: 62px; }
+.pc .menu > button svg { flex: none; width: 15px; height: 15px; color: var(--accent); }

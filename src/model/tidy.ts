@@ -2,6 +2,7 @@
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
 import { tidyFormat } from './formats';
+import { tidyPlan } from './planner';
 import type { Beat, Block, BlockType, CastLine, CharCard, Front, PageSet, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark, Pitch, PlaceCard, PrintSet, Schedule, Strip } from './ast';
 
 type Loose = Record<string, unknown>;
@@ -88,6 +89,7 @@ export function tidyScript(raw: unknown): Script {
   const tpRaw: Loose = isObj(p.titlePage) ? p.titlePage : {};
   const tp: TitlePage = emptyTitlePage(title);
   for (const k of Object.keys(tp) as (keyof TitlePage)[]) if (typeof tpRaw[k] === 'string') tp[k] = tpRaw[k] as string;
+  if (str(tpRaw.issue).trim()) tp.issue = str(tpRaw.issue);
   const seen = new Set<string>();
   let blocks = (Array.isArray(p.blocks) ? p.blocks : []).map((b) => tidyBlock(b, seen)).filter((b): b is Block => !!b);
   if (!blocks.length) blocks = [makeBlock('scene', '')];
@@ -237,7 +239,7 @@ export function tidyScript(raw: unknown): Script {
   }
   if (isObj(p.pageSet)) {
     const ps: PageSet = {};
-    for (const k of ['plainHeads', 'actPages', 'sceneStyle', 'noWho', 'noEntrances'] as const) if (p.pageSet[k] === true) ps[k] = true;
+    for (const k of ['plainHeads', 'actPages', 'sceneStyle', 'noWho', 'noEntrances', 'noNumbers', 'noHeader', 'namesBeside'] as const) if (p.pageSet[k] === true) ps[k] = true;
     if (Object.keys(ps).length) s.pageSet = ps;
   }
   if (isObj(p.front)) {
@@ -251,6 +253,8 @@ export function tidyScript(raw: unknown): Script {
     const front: Front = { cast: list, place: str(f.place), time: str(f.time), notes: str(f.notes), rev: typeof f.rev === 'number' ? f.rev : 1, updatedAt: str(f.updatedAt) || t };
     if (list.length || front.place || front.time || front.notes) s.front = front;
   }
+  const plan = tidyPlan(p.comic, safeId, t);
+  if (plan) s.comic = plan;
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
   if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? safeId(x) : null));

@@ -3,6 +3,8 @@
 import { now, uid } from '../model/ast';
 import type { Beat, CharCard, Pin, PlaceCard, Plot, SceneMeta, Script } from '../model/ast';
 import type { BibleEntry, ScratchNote } from '../features/shows';
+import { emptyPlan, orNone } from '../model/planner';
+import type { ComicPlan } from '../model/planner';
 import { platform } from '../platform';
 import type { Sketch } from '../spen/ink';
 import {
@@ -258,9 +260,16 @@ export async function restoreKept(k: Kept): Promise<void> {
         }
         if (Object.keys(was).length) await swap({ places: was }, Object.keys(was).join(', '));
         await saveScript(bump(script, { places }));
+      } else if (v.comic) {
+        // One page's layout, or some parts of one panel, laid over what is there now.
+        const back = v.comic as ComicPlan, now = script.comic ?? emptyPlan(), was = emptyPlan(), next: ComicPlan = { pages: { ...now.pages }, panels: { ...now.panels } };
+        for (const [id, p] of Object.entries(back.pages)) { if (now.pages[id]) was.pages[id] = now.pages[id]; next.pages[id] = { ...p, rev: Math.max(p.rev, now.pages[id]?.rev ?? 0) + 1, updatedAt: at }; }
+        for (const [id, p] of Object.entries(back.panels)) { const o = now.panels[id]; if (o) was.panels[id] = o; next.panels[id] = { ...o, ...p, ...(p.says || o?.says ? { says: { ...o?.says, ...p.says } } : {}), rev: Math.max(p.rev, o?.rev ?? 0) + 1, updatedAt: at }; }
+        if (orNone(was)) await swap({ comic: was }, 'The page planner');
+        await saveScript(bump(script, { comic: next }));
       } else {
       const change: Record<string, unknown> = {}, was: Record<string, unknown> = {};
-      for (const f of ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'schedule', 'print', 'pitch'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
+      for (const f of ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'schedule', 'print', 'pitch', 'pageSet', 'front'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
       if (!Object.keys(change).length) { toast('There is nothing in this one that can be put back.'); return; }
       await swap(was, Object.keys(was).join(', '));
       await saveScript(bump(script, change as Partial<Script>));

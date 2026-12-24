@@ -2,9 +2,10 @@
 import type { Block } from '../model/ast';
 import { SCREENPLAY, label } from '../model/formats';
 import type { Profile } from '../model/formats';
+import { comicPages, habits } from '../model/comic';
 import { charName, heading } from '../model/rules';
 
-export interface Issue { blockId: string; i: number; kind: string; what: string }
+export interface Issue { blockId: string; i: number; kind: string; what: string; /** Not a slip: over the usual habit for a comic page (model/comic.ts). */ habit?: true }
 
 const TIMES = /\b(DAY|NIGHT|MORNING|EVENING|DAWN|DUSK|NOON|AFTERNOON|LATER|CONTINUOUS|SAME|SUNSET|SUNRISE|MIDNIGHT|MOMENTS LATER)\b/;
 
@@ -60,5 +61,11 @@ export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY): 
     if (/ {2,}/.test(text.replace(/[.?!:] {2}/g, ''))) say(i, 'spaces', 'Two spaces in a row');
     if (b.type !== 'transition' && /\*[\p{L}\d]|[\p{L}\d]\*/u.test(text.replace(/\*{3,}/g, '').replace(/\*\*(\S(.*?\S)?)\*\*/g, '$1').replace(/\*(\S(.*?\S)?)\*/g, '$1'))) say(i, 'emphasis', 'A * with no partner: emphasis that is opened and not closed');
   });
+  if (P.id === 'comic') {
+    // How much fits on a page: habits, said once each, in script order with the rest.
+    const at = new Map(blocks.map((b, i) => [b.id, i]));
+    for (const p of comicPages(blocks)) for (const h of habits(p)) out.push({ blockId: h.id, i: at.get(h.id) ?? 0, kind: `habit-${h.kind}`, what: h.what, habit: true });
+    out.sort((a, b) => a.i - b.i);
+  }
   return out;
 }

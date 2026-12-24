@@ -1,6 +1,6 @@
 // The middle of the PC workspace: the board with its choosing and keys, the pages with their zoom,
 // and the second half of a split view. The writing itself is the same Editor as everywhere.
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef } from 'react';
 import { profileOf } from '../model/formats';
 import { Board, WideBoardContext } from '../planning/Board';
 import { editor, openSheet } from '../ui/actions';
@@ -8,11 +8,13 @@ import { IconClose } from '../ui/icons';
 import { PageView } from '../ui/PageView';
 import { app, useApp } from '../ui/state';
 import { goScene } from './commands';
-import { LIMITS, SPLITS } from './layout';
+import { LIMITS, splitsFor } from './layout';
 import { beatMenu, sceneMenu } from './menus';
 import { openMenu } from './Navigator';
 import { Splitter, useHere } from './parts';
 import { setPc, useArranged, useWide } from './store';
+
+const Planner = lazy(() => import('../comic/Planner'));
 
 const choose = (cardSel: string[]) => app.setState({ cardSel });
 /** The things on the board that can be chosen, in the order they stand. */
@@ -104,13 +106,21 @@ export function PagesArea() {
   return <PageView wide={{ zoom: pageZoom, spread, follow: id, onFit }} />;
 }
 
+const PLANNER = { onMenu: openMenu, onPageMenu: (e: React.MouseEvent, id: string) => openMenu(e, sceneMenu([id])) };
+export function PlannerArea() {
+  const { dock } = useArranged(), tab = useApp((s) => s.settings.pc.dockTab);
+  const aside = !!dock && tab === 'scene', wide = useMemo(() => ({ ...PLANNER, aside }), [aside]);
+  return <Planner wide={wide} />;
+}
+
 /** The other half of a split view. It follows the caret, and pressing a card, a row or a line there takes the caret to it. */
 export function SidePane() {
   const { split } = useArranged();
-  const tab = useApp((s) => s.settings.pc.splitId);
+  const kind = useApp((s) => s.settings.pc.splitId), comic = useApp((s) => s.script?.format === 'comic'), tab = kind === 'planner' && !comic ? 'cards' : kind;
   const at = useWide((s) => s.drag?.splitAt), kept = useApp((s) => s.settings.pc.splitAt);
   const line = useApp((s) => s.blocks[Math.min(s.caret.i, s.blocks.length - 1)]?.id ?? null);
   const here = useHere().id;
+  const splits = splitsFor(useApp((s) => s.script?.format)), small = useMemo(() => ({ ...PLANNER, aside: true }), []);
   const box = useRef<HTMLDivElement>(null);
   const value = useMemo(() => ({ here }), [here]);
   useEffect(() => { if (split) box.current?.querySelector('.here, .map-scene.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [here, tab, split]);
@@ -119,7 +129,7 @@ export function SidePane() {
   const toCaret = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement, id = idOf(t)?.dataset.cardId ?? idOf(t)?.dataset.unit;
     // One press goes there; a second one opens the card, as the board itself does.
-    if (!id || tab === 'beats' || e.detail > 1 || !t.closest('.head, .text, .grow')) return;
+    if (!id || tab === 'planner' || tab === 'beats' || e.detail > 1 || !t.closest('.head, .text, .grow')) return;
     e.preventDefault(); e.stopPropagation();
     goScene(id);
   };
@@ -128,13 +138,13 @@ export function SidePane() {
       <Splitter what="splitAt" value={share} grow={1} label="Where the two halves meet" />
       <section className="half" style={{ flexGrow: (1 - share) / share }} aria-label="Second half of the split view" data-testid="split-pane" ref={box}>
         <header className="ds-head">
-          <div className="tabs" role="tablist">{SPLITS.map((s) => <button key={s.id} role="tab" aria-selected={tab === s.id} className={tab === s.id ? 'on' : ''} onClick={() => setPc({ splitId: s.id })} data-split={s.id}>{s.label}</button>)}</div>
+          <div className="tabs" role="tablist">{splits.map((s) => <button key={s.id} role="tab" aria-selected={tab === s.id} className={tab === s.id ? 'on' : ''} onClick={() => setPc({ splitId: s.id })} data-split={s.id}>{s.label}</button>)}</div>
           <button className="tiny" aria-label="Close the split view" title="Close (Alt+S)" onClick={() => { setPc({ split: false }); editor.refocus(); }}><IconClose /></button>
         </header>
         <div className="half-body" onClickCapture={toCaret} onDoubleClick={(e) => { const id = idOf(e.target)?.dataset.cardId; if (id && tab === 'cards') openSheet('scene', id); }}
-          onContextMenu={(e) => { const c = idOf(e.target), id = c?.dataset.cardId ?? c?.dataset.unit; if (id) openMenu(e, tab === 'beats' ? beatMenu(id) : sceneMenu([id])); }}>
+          onContextMenu={(e) => { if (tab === 'planner') return; const c = idOf(e.target), id = c?.dataset.cardId ?? c?.dataset.unit; if (id) openMenu(e, tab === 'beats' ? beatMenu(id) : sceneMenu([id])); }}>
           <WideBoardContext.Provider value={value}>
-            {tab === 'pages' ? <PageView wide={{ zoom: 0, spread: 'one', follow: line, near: true }} /> : <Board only={tab} />}
+            {tab === 'pages' ? <PageView wide={{ zoom: 0, spread: 'one', follow: line, near: true }} /> : tab === 'planner' ? <Suspense fallback={null}><Planner wide={small} small /></Suspense> : <Board only={tab} />}
           </WideBoardContext.Provider>
         </div>
       </section>

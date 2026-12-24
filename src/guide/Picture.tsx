@@ -1,6 +1,6 @@
 // The labelled picture of a page. It is no picture at all: the sample script is laid out by the
 // app's own page counting and drawn by the page view, so it can never show a page the app does not print.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { TEXT_LEFT, lineLeft, profileOf, scenesFor } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { PAPER, paginate, rowEl } from '../pagination/paginate';
@@ -9,6 +9,7 @@ import { pageMargins } from '../features/print';
 import { LINE, PX, PrintedPage } from '../ui/PageView';
 import type { Guide, PagePart } from './types';
 
+const Drawn = lazy(() => import('./ComicSheet').then((m) => ({ default: m.Drawn })));
 const RIGHT = 7.5, W = PAPER.letter.w * PX, H = PAPER.letter.h * PX;
 const NONE = new Map<string, string>();
 export interface Spot { part: PagePart; /** The printed rows it covers. */ from: number; to: number; /** Its left and right edge in inches. */ left: number; right: number }
@@ -24,6 +25,8 @@ export function spotsOf(g: Guide): { page: Page; spots: Spot[]; P: Profile; numb
     let from = page.rows.findIndex((r) => mine(r) && (part.what === 'who' ? r.as === 'who' : part.what === 'entrance' ? !!r.under : true));
     // A name beside its speech, or a bracket run into it, has no row of its own: it is on the next one.
     if (from < 0 && b) { const next = s.blocks[s.blocks.indexOf(b) + 1]; from = page.rows.findIndex((r) => r.blockId === next?.id); }
+    // A kind of balloon stands in its speaker's own line.
+    if (P.cueParen && part.type === 'paren' && b) { const cue = s.blocks[s.blocks.indexOf(b) - 1]; from = page.rows.findIndex((r) => r.blockId === cue?.id); }
     if (from < 0) continue;
     const r = page.rows[from];
     let to = from;
@@ -32,6 +35,7 @@ export function spotsOf(g: Guide): { page: Page; spots: Spot[]; P: Profile; numb
     let left = lineLeft(rowEl(P, r), widest, RIGHT), right = left + widest / 10;
     if (part.what === 'number') { left = r.no ? TEXT_LEFT : 0.75; right = left + 0.2; }
     else if (r.tag && part.type === 'character') { left = P.el.character.left; right = left + r.tag.length / 10; to = from; }
+    else if (P.cueParen && part.type === 'paren') { left += Math.max(0, r.text.indexOf('(')) / 10; to = from; }
     spots.push({ part, from, to, left, right });
   }
   return { page, spots, P, numbers: new Map(P.sceneNumbers && P.letters ? scenesFor(s.blocks, P).map((x) => [x.id, x.n]) : []), header: pageMargins(s, layout, '') };
@@ -79,7 +83,7 @@ export function Picture({ guide }: { guide: Guide }) {
     if (from === 'pin') list.current?.children[k]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
   return (
-    <div className="g-picture" data-testid="guide-picture">
+    <div className={`g-picture${guide.comic ? ' both' : ''}`} data-testid="guide-picture">
       <div className="g-page" ref={box} style={{ height: tall * scale }}>
         <div className="g-paper" aria-hidden="true" style={{ transform: `scale(${scale})`, width: W, height: H }}>
           {on !== null && <div className="g-band" style={{ top: PX + spots[on].from * LINE - 3, height: (spots[on].to - spots[on].from + 1) * LINE + 6, left: spots[on].left * PX - 8, width: (spots[on].right - spots[on].left) * PX + 16 }} />}
@@ -91,6 +95,7 @@ export function Picture({ guide }: { guide: Guide }) {
           <button key={k} className={`g-pin${on === k ? ' on' : ''}`} style={{ left: pins[k].x, top: pins[k].y }} onClick={() => pick(k, 'pin')} aria-label={`${k + 1}: ${s.part.name}`} data-pin={k + 1}>{k + 1}</button>
         ))}
       </div>
+      {guide.comic && <Suspense fallback={null}><Drawn guide={guide} on={on} pick={(k) => pick(k, 'pin')} /></Suspense>}
       <ol className="g-parts" ref={list}>
         {spots.map((s, k) => (
           <li key={k} className={on === k ? 'on' : ''}>

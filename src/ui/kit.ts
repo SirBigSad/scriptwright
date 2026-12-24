@@ -364,6 +364,8 @@ hooks.docxFile = async (file) => {
   const { title, titlePage } = titleFromDocx(read, file.name.replace(/\.[^.]+$/, '').trim() || 'Imported script');
   const s: Script = newScript(title, read.blocks);
   s.titlePage = read.own ? titlePage : emptyTitlePage(title);
+  // A comic script's pages and panels are counted, not typed, so it opens as the comic it was.
+  if (read.comic) s.format = 'comic';
   return s;
 };
 export async function exportDocx(): Promise<void> {

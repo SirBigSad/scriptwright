@@ -14,6 +14,8 @@
 import { uid } from '../model/ast';
 import type { Beat, Block, Pin, Plot, SceneMeta, SceneTake, Script, Bookmark } from '../model/ast';
 import type { BibleEntry, Episode, ScratchNote, Show } from '../features/shows';
+import { carryPlan, orNone } from '../model/planner';
+import type { ComicPlan, PagePlan, PanelPlan } from '../model/planner';
 import type { Sketch } from '../spen/ink';
 
 export interface Library {
@@ -143,6 +145,44 @@ function pick3<T>(base: T | undefined, a: T, b: T, hasBase: boolean, aNewer: boo
   lose?.(a, 'a'); return b;
 }
 
+/**
+ * The page planner of two copies. Each page's layout is one thing; so is each part of a panel (its
+ * drawing, its shape, the place of each balloon), so one device can draw in a panel while the other
+ * moves its balloons.
+ */
+function mergePlan(base: ComicPlan | undefined, mine: ComicPlan | undefined, theirs: ComicPlan | undefined, hasBase: boolean, at: string, keep: (loser: ComicPlan, id: string, side: 'a' | 'b') => void): ComicPlan | undefined {
+  if (!mine && !theirs) return undefined;
+  const out: ComicPlan = { pages: {}, panels: {} };
+  const each = <T extends PagePlan | PanelPlan>(z: Record<string, T> | undefined, A: Record<string, T> | undefined, B: Record<string, T> | undefined, to: Record<string, T>, both: (z: T | undefined, a: T, b: T, id: string) => T) => {
+    for (const id of new Set([...Object.keys(A ?? {}), ...Object.keys(B ?? {})])) {
+      const a = A?.[id], b = B?.[id], o = z?.[id];
+      // Cleared on one side and left as it was on the other: it stays cleared.
+      if (a && b) to[id] = same(a, b) ? a : both(o, a, b, id); else if (!(o && same(a ?? b, o))) to[id] = (a ?? b) as T;
+    }
+  };
+  each<PagePlan>(base?.pages, mine?.pages, theirs?.pages, out.pages, (z, a, b, id) => pick3(z, a, b, hasBase && !!z, newerRow(a, b), (loser, side) => keep({ pages: { [id]: loser }, panels: {} }, id, side)));
+  each<PanelPlan>(base?.panels, mine?.panels, theirs?.panels, out.panels, (z, a, b, id) => {
+    const aNew = newerRow(a, b), top = aNew ? a : b, lost: { a: Partial<PanelPlan>; b: Partial<PanelPlan> } = { a: {}, b: {} }, m: PanelPlan = { rev: Math.max(a.rev, b.rev), updatedAt: top.updatedAt };
+    // A part one side never had is not a change against the other: only two different ones clash.
+    const part = <T,>(o: T | undefined, x: T | undefined, y: T | undefined, lose: (v: T, side: 'a' | 'b') => void): T | undefined =>
+      (x !== undefined && y !== undefined ? pick3(o, x, y, hasBase && o !== undefined, aNew, lose) : o !== undefined && same(x ?? y, o) ? undefined : x ?? y);
+    for (const k of ['sketchId', 'bleed', 'inset'] as const) {
+      const v = part<unknown>(z?.[k], a[k], b[k], (loser, side) => { (lost[side] as Record<string, unknown>)[k] = loser; });
+      if (v !== undefined) (m as unknown as Record<string, unknown>)[k] = v;
+    }
+    const says: NonNullable<PanelPlan['says']> = {};
+    for (const k of new Set([...Object.keys(a.says ?? {}), ...Object.keys(b.says ?? {})])) {
+      const v = part(z?.says?.[k], a.says?.[k], b.says?.[k], (loser, side) => { lost[side].says = { ...lost[side].says, [k]: loser }; });
+      if (v) says[k] = v;
+    }
+    if (Object.keys(says).length) m.says = says;
+    for (const side of ['a', 'b'] as const) if (Object.keys(lost[side]).length) keep({ pages: {}, panels: { [id]: { ...lost[side], rev: (side === 'a' ? a : b).rev, updatedAt: (side === 'a' ? a : b).updatedAt } } }, id, side);
+    if (!same(m, a) && !same(m, b)) { m.rev += 1; m.updatedAt = at; }
+    return m;
+  });
+  return orNone(out);
+}
+
 // ---------- a script ----------
 interface Unit { id: string; blocks: Block[] }
 /** A script as its opening (whatever stands before the first heading, id "") and its scenes. */
@@ -214,6 +254,8 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
   }
   const sideUnits = (blocks: readonly Block[]) => units(blocks).map((u) => mergedLines.get(u.id) ?? u);
   const conflictTakes = new Map<string, SceneTake>();
+  /** For a kept version whose lines got new ids: which side it was, and what each line was called there. */
+  const copied: { side: 'a' | 'b'; from: string; to: string; ids: Map<string, string> }[] = [];
   const merged = mergeList<Unit>({
     base: baseUnits, a: sideUnits(mine.blocks), b: sideUnits(theirs.blocks),
     id: (u) => u.id,
@@ -223,7 +265,11 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
       if (reads(loser.blocks) === reads(winner.blocks)) return; // they read the same: nothing to keep
       const label = `Conflict backup — ${who(side)} ${hhmm(ctx.at)}`;
       const blocks = copyBlocks(loser.blocks);
-      if (loser.id) conflictTakes.set(loser.id, { id: uid(), label, blocks, createdAt: ctx.at, from: 'conflict', device: who(side) });
+      if (loser.id) {
+        const id = uid();
+        conflictTakes.set(loser.id, { id, label, blocks, createdAt: ctx.at, from: 'conflict', device: who(side) });
+        copied.push({ side, from: loser.id, to: id, ids: new Map(loser.blocks.map((b, i) => [b.id, blocks[i].id])) });
+      }
       keep({ kind: loser.id ? 'scene' : 'opening', thingId: loser.id, device: who(side), label, text: short(plainText(loser.blocks)), blocks });
     },
     aOrder: (mine.orderAt ?? mine.updatedAt) >= (theirs.orderAt ?? theirs.updatedAt),
@@ -338,6 +384,17 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
     if (v) places[name] = v;
   }
   if (Object.keys(places).length) out.places = places; else delete out.places;
+  // The page planner, one page and one panel at a time.
+  const comic = mergePlan(base?.comic, mine.comic, theirs.comic, !!base, ctx.at, (loser, id, side) => keep({ kind: 'details', thingId: `plan-${id}`, device: who(side), label: `Page planner — ${who(side)} ${hhmm(ctx.at)}`, text: loser.panels[id]?.sketchId ? 'A panel, with its drawing' : loser.panels[id] ? 'A panel' : 'The layout of a page', value: { comic: loser } }));
+  // A kept version of a comic page keeps its layout, balloons and drawings: its panels have new ids now.
+  let planned = comic;
+  for (const c of copied) {
+    const own = (c.side === 'a' ? mine : theirs).comic, was = own && carryPlan(own, c.ids, { from: c.from, to: c.to });
+    if (!was || was === own) continue;
+    const mineOnly = <T,>(z: Record<string, T>, old: Record<string, T>) => Object.fromEntries(Object.entries(z).filter(([id]) => !(id in old)));
+    planned = { pages: { ...planned?.pages, ...mineOnly(was.pages, own.pages) }, panels: { ...planned?.panels, ...mineOnly(was.panels, own.panels) } };
+  }
+  if (planned) out.comic = planned; else delete out.comic;
   if (Object.keys(lost).length) keep({ kind: 'details', thingId: 'details', device: who(loserSide), label: `Script details — ${who(loserSide)} ${hhmm(ctx.at)}`, text: short(Object.keys(lost).join(', ')), value: lost });
 
   // Whose it is now: unchanged from one side keeps that side's stamp, anything else is a new version.

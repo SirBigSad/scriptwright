@@ -40,7 +40,7 @@ export function beforeSending(s: Script, layout: PageLayout | null): Advice[] {
   if (!tp.author.trim()) out.push({ id: 'author', what: 'The title page has no name on it. A reader cannot tell who wrote this.', fix: 'title' });
   if (!tp.contact.trim()) out.push({ id: 'contact', what: 'The title page has no contact. Add an email address or an agent, so someone who likes it can say so.', fix: 'title' });
   if (P.id === 'stage' && !s.front) out.push({ id: 'front', what: 'There is no cast, place and time page. A theatre looks at it first, to see how many actors the play needs.', fix: 'front' });
-  const slips = checkFormat(s.blocks, P).length;
+  const slips = checkFormat(s.blocks, P).filter((x) => !x.habit).length;
   if (slips) out.push({ id: 'slips', what: `${slips} ${slips === 1 ? 'line' : 'lines'} a reader might trip on. They are listed below.`, fix: 'check' });
   const pages = layout?.pages.length ?? 0;
   if (P.length.over && pages > P.length.over) out.push({ id: 'long', what: `It is ${pages} pages, which is long. ${P.length.say}` });

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeHub } from './fakehub.mjs';
 import { checkDesk, checkGuides } from './guides.mjs';
+import { checkPlanner } from './planner.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -1363,9 +1364,9 @@ const run = async () => {
   const comic = await tryFormat('comic', 'Lamp Comic', '', ['\n', '\n', 'A lighthouse at dusk.', '\n', '\t', 'caption', '\n', 'The lamp had been dark for a year.', '\n', 'Maya', '\n', 'Not tonight.', '\n', '\n', '\n', 'wide'], 54);
   eq(comic.labels, ['Page', 'Describe', 'Speaker', 'Kind', 'Balloon', 'Transition', 'Panel'], 'a graphic novel names the pill its own way: Page, Panel, Balloon');
   eq(comic.written, ['scene|', 'shot|', 'action|A lighthouse at dusk.', 'character|caption', 'dialogue|The lamp had been dark for a year.', 'character|Maya', 'dialogue|Not tonight.', 'shot|wide'], 'Enter walks a comic script: page, panel, description, then balloon after balloon, and back to a new panel');
-  eq(comic.pre, ['PAGE ONE', 'PANEL 1', 'PANEL 2: '], 'PAGE and PANEL headings are counted in the writing view');
-  ok(['PAGE ONE', 'PANEL 1', 'A lighthouse at dusk.', '1.', 'CAPTION:', 'The lamp had been dark for a year.', '2.', 'MAYA:', 'Not tonight.', 'PANEL 2: WIDE'].every((t) => comic.rows.includes(t)), 'the page view prints the comic script: counted headings, names beside numbered balloons');
-  ok(comic.pdf && /scene heading/.test(comic.note) && /PANEL/.test(comic.note), 'a comic script saves as a PDF, and Export says what a Final Draft reader will see');
+  eq(comic.pre, ['PAGE ONE (TWO PANELS)', 'Panel 1.', 'Panel 2. '], 'page and panel headings are counted in the writing view, the page with its number of panels');
+  ok(['PAGE ONE (TWO PANELS)', 'Panel 1.', 'A lighthouse at dusk.', '1.', 'CAPTION', 'The lamp had been dark for a year.', '2.', 'MAYA', 'Not tonight.', 'Panel 2. wide'].every((t) => comic.rows.includes(t)), `the page view prints the comic script: counted headings, and numbered balloons under their speakers (${comic.rows.join(' | ')})`);
+  ok(comic.pdf && /scene heading/.test(comic.note) && /Panel/.test(comic.note), 'a comic script saves as a PDF, and Export says what a Final Draft reader will see');
   // The checker and the reports speak of pages and panels.
   await F.menu(); await f.click(`${scope} [data-act=check]`); await f.waitForSelector('[data-testid=check-count]');
   const comicCheck = await f.textContent('[data-testid=sheet]');
@@ -2434,6 +2435,7 @@ const run = async () => {
   }
 
   await checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
+  await checkPlanner({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
 
   // ---------- the PC workspace (only in a wide window) ----------
   if (wide) {
@@ -2683,6 +2685,8 @@ const run = async () => {
   await w.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Tin Moon');
   await w.click('[data-testid=script] > .b[data-t=scene]'); await w.keyboard.press('Enter'); await w.keyboard.press('Control+7'); await w.keyboard.type('A tin moon over a field.'); await w.keyboard.press('Enter'); await w.keyboard.press('Control+7'); await w.keyboard.type('Closer.');
   await w.waitForFunction(() => document.querySelectorAll('.nv-panel').length === 2);
+  // The list follows the typing a moment later: give it that moment.
+  await w.waitForFunction(() => /\.$/.test([...document.querySelectorAll('.nv-panel .grow')].at(-1)?.textContent ?? ''), null, { timeout: 5000 }).catch(() => {});
   eq(await w.$$eval('.nv-panel', (els) => els.map((e) => [e.querySelector('.n').textContent, e.querySelector('.grow').textContent, e.classList.contains('on')])), [['1', 'A tin moon over a field.', false], ['2', 'Closer.', true]], 'for a graphic novel the list has pages, and the panels of the page being written');
   await w.click('.nv-panel'); await w.waitForFunction(() => document.querySelector('[data-testid=script] > .b.cur')?.textContent === 'A tin moon over a field.');
   eq(await w.textContent('[data-rail=scenes] span'), 'Pages', 'and is called Pages');

@@ -57,6 +57,8 @@ const LIST = [
   { id: 'scene-down', name: 'Move this scene later', group: 'Scenes', keys: ['Alt+Shift+Down'] },
   { id: 'scene-copy', name: 'Duplicate this scene', group: 'Scenes', words: 'copy' },
   { id: 'scene-omit', name: 'Omit this scene, or bring it back', group: 'Scenes' },
+  { id: 'panel-new', name: 'New panel after this one', group: 'Scenes', words: 'add comic' },
+  { id: 'panel-draw', name: 'Draw in this panel', group: 'Scenes', words: 'sketch rough pen comic' },
   { id: 'takes', name: 'Takes of this line and scene', group: 'Scenes', words: 'versions alternatives' },
 
   { id: 'view-write', name: 'Write', group: 'See', keys: ['Alt+1'], words: 'editor script' },
@@ -66,6 +68,9 @@ const LIST = [
   { id: 'view-outline', name: 'Outline', group: 'See', keys: ['Alt+5'], words: 'board acts' },
   { id: 'view-map', name: 'Map', group: 'See', keys: ['Alt+6'], words: 'board length' },
   { id: 'view-series', name: 'Series', group: 'See', keys: ['Alt+7'], words: 'episodes bible' },
+  { id: 'view-planner', name: 'Page planner', group: 'See', keys: ['Alt+8'], words: 'comic graphic novel layout panels thumbnails storyboard draw' },
+  { id: 'planner-book', name: 'Page planner: the whole book', group: 'See', words: 'thumbnails overview pages comic' },
+  { id: 'planner-side', name: 'Page planner beside the script', group: 'See', words: 'split comic panels' },
   { id: 'split', name: 'Split view on or off', group: 'See', keys: ['Alt+S'], words: 'side by side two panes' },
   { id: 'nav', name: 'Left sidebar on or off', group: 'See', keys: ['Ctrl+\\'], words: 'navigator scenes panel hide' },
   { id: 'dock', name: 'Right sidebar on or off', group: 'See', keys: ['Ctrl+Shift+\\'], words: 'inspector scene details panel hide' },

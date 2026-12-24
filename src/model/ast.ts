@@ -1,5 +1,6 @@
 // The script as typed blocks. This is the one source of truth: the page on screen, the PDF and every
 // file format are made from it, and never the other way round.
+import type { ComicPlan } from './planner';
 
 export type BlockType =
   | 'scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot'
@@ -126,6 +127,12 @@ export interface PageSet {
   noWho?: true;
   /** Sitcom: entrances and exits are underlined only where the writer marks them. */
   noEntrances?: true;
+  /** Graphic novel: the balloons are not numbered. */
+  noNumbers?: true;
+  /** Graphic novel: no title, issue and writer at the top of every sheet. */
+  noHeader?: true;
+  /** Graphic novel: names at the left with the balloon beside them, as this app first printed a comic script. */
+  namesBeside?: true;
 }
 
 /** A line of the cast list of a stage play. */
@@ -197,6 +204,8 @@ export interface Revisions {
 
 export interface TitlePage {
   title: string; credit: string; author: string; source: string; draft: string; contact: string;
+  /** Which issue or volume of a comic this is ("Issue 2"). Left out when empty. */
+  issue?: string;
 }
 
 export type Paper = 'letter' | 'a4';
@@ -253,6 +262,8 @@ export interface Script {
   pageSet?: PageSet;
   /** The cast, place and time page of a stage play. Left out until the writer fills it in. */
   front?: Front;
+  /** The page planner of a graphic novel: how each page is shared out, and what is drawn in each panel (src/model/planner.ts). Left out until something is planned. */
+  comic?: ComicPlan;
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;

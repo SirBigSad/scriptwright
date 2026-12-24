@@ -3,7 +3,7 @@
 import './wide.css';
 
 export { Bar, Foot } from './Bars';
-export { BoardArea, PagesArea, SidePane } from './Center';
+export { BoardArea, PagesArea, PlannerArea, SidePane } from './Center';
 export { Dock } from './Dock';
 export { Side } from './Navigator';
 export { Over } from './Over';

@@ -88,7 +88,7 @@
   - Built: left sidebar (Scenes or Pages with panels, Scripts, Tools; filter, drag, width, Ctrl+\); right sidebar (everything about the scene, edited in place; the reference drawer as its second tab); Find anything (Ctrl+K); one registry of commands with their keys (F1 lists them); sheets as centred dialogs, wide ones in columns; zoom; two pages side by side; status bar; the pill as a toolbar; right-button menus; focus mode (F11); files dropped on the window; split view; choosing several cards; card size.
   - Way-in changes in `tests/ui.mjs` for the wide size only: a selector that starts with `.side` first opens the sidebar tab it is in; the status text is looked for in `.title` or `.foot`. No check was removed.
   - Not tried: a real Windows PC. Full screen, dropped files, Paste from the menu and Shift with the right button are proved in Chromium only; each has a step in Try this build.
-  - Still to come after the next entry: the graphic-novel page planner and its guide, a game script, books, the Windows shell. They go into `DOCK_TABS`, `SPLITS` and `commandList.ts`.
+  - Still to come: a game script, books, the Windows shell. They go into `DOCK_TABS`, `SPLITS` and `commandList.ts`.
 
 - **Guides, tours and the research polish** (stage 2 of the PC and graphic-novel work): screenplay, stage play, sitcom and radio.
   - Built for all four: How this format works (Help, the menu, New script, Ctrl+K), with a numbered picture of a real page; a short tour on a practice script; tips on empty lines (Look turns them off); Before you send it, and Clean copy to send (Export).
@@ -102,9 +102,20 @@
   - Changed on purpose in `tests/ui.mjs`: the stage play's (HOW) button is called How, not Aside. The unit test of the sitcom's bracket follows its new place.
   - Not tried: a real phone or PC; a printed copy of any of the four.
 
+- **The graphic novel** (stage 3 of the PC and graphic-novel work): the standard script layout, the page planner, its guide.
+  - The script page: each comic page on its own sheet, PAGE ONE (FOUR PANELS), spreads as PAGES TWO AND THREE, `Panel 1.` starting again on each page, the words under their speaker, balloon numbers starting again, PAGE ONE (CONTINUED), title, issue and writer on top. The same in the editor, the page view, PDF, Word, RTF and web page. The first look (names beside the balloons) is a choice in Look. No word of an older script changes; its number of sheets can.
+  - The page planner: ready-made layouts for 1 to 9 panels and a usual one for any count, edges to drag, split and join, gutters, art to the edge of the paper, small panels over the page, drawing in a panel, balloons from the script's own lines, facing pages and page turns, the whole book. On the PC a view of its own (Alt+8), beside the script, with keys, right-button menu and inspector. One undo for all of it.
+  - The guide: a five-page sample of its own (Low Tide), the script page beside the drawn page with the same numbers, eight chapters, a tour that goes through the planner. Cards, map, outline and lists use comic words, with small pages where they help.
+  - Sync: plans merge page by page and panel by panel. Two different drawings for one panel: the newer stands, the other is under Kept copies.
+  - Changed on purpose in the tests: the wording and case of comic headings, and names above the balloons instead of beside them (`tests/ui.mjs`, `formats.test.ts`, `desk.test.ts`).
+  - Not built, for the next stage: reading the rough book as a reader, manga and vertical direction, tracking how far each page is, a lettering script and a PDF of the thumbnails. Rough drawings are not in any export yet.
+  - The page view shows heavy and slanted words plain, as it does for every format; the PDF, Word, RTF, the web page and the planner's balloons show them.
+  - Typing in the 200-page comic was compared with the build before, one after the other with the processor slowed four times: about the same (it swings by a fifth from run to run).
+  - Not tried: a real S Pen, a real phone or PC, the Word file in Word itself. The limits (25 words a balloon and so on) are habits that many publishers share, not one house's rule.
+
 ## Next
 
-The graphic novel (planner, guide, book tools), then the game script and books. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
+The graphic novel's book tools (see what was not built, above), then the game script and books. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
 
 ## Key files
 

@@ -1,0 +1,100 @@
+import type { Guide } from './types';
+import { START, lastStep, look, make, seePages } from './shared';
+import { sampleComic } from './samples';
+
+export const COMIC_GUIDE: Guide = {
+  format: 'comic', a: 'a graphic novel',
+  lead: 'A comic script is a letter to an artist. For each page it says how many panels there are, what is in each one, and every word that is lettered on it. You write it once here, and the app counts, numbers and lays it out.',
+  parts: [
+    { type: 'scene', name: 'Page', says: 'One page of the finished comic, on a new sheet. Its number and its count of panels are worked out for you.', art: true },
+    { type: 'shot', name: 'Panel', says: 'One picture. The numbers start again on every page.', art: true },
+    { type: 'action', name: 'What we see', says: 'Plain sentences for the artist: who is there, where, and the one moment the picture holds.', art: true },
+    { type: 'character', name: 'Caption', says: 'Words in a box: a storyteller, a place, a date.', art: true },
+    { type: 'character', nth: 1, name: 'Speaker', says: 'Whose balloon it is. The tail points to them.', art: true },
+    { type: 'dialogue', nth: 1, name: 'Balloon', says: 'What they say, just as it will be lettered.', art: true },
+    { type: 'paren', name: 'Kind of balloon', says: 'Only when it is not a plain one. Off means that the speaker is out of the picture.', art: true },
+    { type: 'character', nth: 3, name: 'Sound effect', says: 'A noise, drawn as big letters in the picture itself.', art: true },
+    { type: 'character', nth: 4, what: 'number', name: 'Balloon number', says: 'Counted from 1 on each page, so the letterer can say “page 1, balloon 5”.', art: true },
+  ],
+  kinds: {
+    scene: 'A new page of the comic. Leave it empty, or add a word of your own. `Spread` makes it two facing pages.',
+    action: 'What the artist draws in this panel. One moment, as if you froze a film.',
+    character: 'Who speaks. `CAPTION` makes a box and `SFX` a sound effect: both are offered.',
+    paren: 'What kind of balloon: `(OFF)`, `(WHISPER)`, `(THOUGHT)`, `(BURST)`, `(WEAK)` or `(SMALL)`.',
+    dialogue: 'The words in the balloon, the box or the sound.',
+    transition: '`TO BE CONTINUED.` or `THE END.`',
+    shot: 'The next picture on this page. Its number comes by itself.',
+  },
+  chapters: [
+    { id: 'page', title: 'Script and comic', parts: [{ p: 'The same page twice: first as you write it, then as it may look when it is drawn. A number means the same thing on both.' }, { picture: true }] },
+    { id: 'lines', title: 'Making each line', parts: [
+      { p: 'Say what a line is, and the page numbers and places it. The buttons at the foot of the page on a phone, and above it on a PC, name the kinds.' },
+      { kinds: true },
+      { p: '[key:Enter] after a balloon goes to the next speaker. Press it on an empty line and you are back at the description, and once more brings the next panel.' },
+    ] },
+    { id: 'plan', title: 'The page planner', parts: [
+      { p: '[top:planner|Page planner] shows each page as its panels, with your words already in balloons. Every page has a sensible layout before you do anything. You never have to draw.' },
+      { list: [
+        '*See the whole book.* All the pages, side by side as they will be bound. Drag one to move it, and its drawings go with it.',
+        '*Change a layout.* Choose a ready-made one, or drag the space between two panels.',
+        '*Move a balloon.* Drag it, then drag the dot at its tail to whoever is speaking.',
+        '*Draw a rough.* With a pen, a finger or the mouse. Stick figures are plenty: it shows the artist who stands where.',
+      ] },
+      { p: 'The words are the script’s own. Change them in the script and the balloon changes too.' },
+    ] },
+    { id: 'turns', title: 'Page turns and spreads', parts: [
+      { p: 'A book opens to two pages at once: an even number on the left, an odd one on the right. Whatever is on them is seen before it is read. Only the turn of the page can hide something.' },
+      { openings: true },
+      { list: [
+        '*Put the question at the foot of a right-hand page,* and the answer at the top of the next one.',
+        '*A splash* is a page with a single panel. It stops the reader, so save it for a moment that earns it.',
+        '*A spread* is one picture across two facing pages. Start the page’s heading with `Spread`. It has to begin on a left-hand, even page.',
+      ] },
+      { p: 'Comics read on a phone or as a scroll have no page turns. There, the last panel on the screen does the same work.' },
+    ] },
+    { id: 'words', title: 'How many words', parts: [
+      { p: 'Letters take up room that the picture needs. These are habits, not rules. Good comics break every one of them, on purpose.' },
+      { limits: true },
+      { p: 'The planner says so quietly when a page is over, and so does [menu:Check the format]. Nothing is ever cut.' },
+    ] },
+    { id: 'artist', title: 'For artist and letterer', parts: [
+      { list: [
+        '*The artist* needs who is in the panel, where they are, the time of day, and what matters most. Say who speaks first: they usually stand on the left.',
+        '*Leave room.* The artist may change an angle or join two panels. Say why a thing matters, and they will find the way.',
+        '*Send pictures.* If a real place or object matters, name it, or attach a photo when you send the script.',
+        '*The letterer* works from your words alone. Spelling, capitals and *stress* are copied exactly, so read the balloons aloud and check them last.',
+      ] },
+      { p: '[in:files/export-docx|Word] in [menu:Export] is what most artists and editors ask for. [in:look/page-noNumbers|Number the balloons] in [menu:Look] can be switched off for a clean read.' },
+    ] },
+    { id: 'slips', title: 'Common slips', parts: [{ slips: [
+      { no: 'Mina walks in, sits down and opens the letter.', yes: 'Mina sits at the table, the letter open in her hand.', why: 'A panel is one moment. Three actions are three panels.' },
+      { no: 'Otto remembers the summer he was nine.', yes: 'Otto stares at a small shoe on the stair.', why: 'Nobody can draw a memory. They can draw what brings it back.' },
+      { no: 'MINA: I am opening the heavy door!', yes: 'MINA: It’s warm.', why: 'We can see the door. Let the words say what the picture cannot.' },
+      { no: 'Nine panels, each with three balloons', yes: 'Five panels, and some with none', why: 'A silent panel is where a reader breathes.' },
+    ] }] },
+    { id: 'glossary', title: 'Words you will hear', parts: [{ words: [
+      ['Gutter', 'The space between two panels. The reader’s mind fills in what happens there.'],
+      ['Splash', 'A page with one big panel.'],
+      ['Spread', 'Two facing pages used as one.'],
+      ['Bleed', 'A picture that runs off the edge of the paper, with no margin.'],
+      ['Inset', 'A small panel laid over a larger one.'],
+      ['Tail', 'The point of a balloon, towards whoever is speaking.'],
+      ['Thumbnails', 'Tiny rough drawings of whole pages, made before the real ones.'],
+      ['Pencils, inks, colours, letters', 'The four jobs after the script. One person may do them all.'],
+    ] }] },
+  ],
+  steps: [
+    { say: START },
+    make('shot', 'The empty line at the end is yours. Make it a [line:shot]. It is numbered already, so you can leave it, or give it a word like `Wide`.'),
+    make('action', 'Press [key:Enter] for the [line:action], and say what we see. One moment: `Mina finds a wet footprint on the step.`'),
+    make('character', 'Choose [line:character]. Type a name, or pick `CAPTION` for a box or `SFX` for a noise.'),
+    make('dialogue', 'Press [key:Enter] and write the [line:dialogue]. A dozen words is comfortable.'),
+    seePages('See it printed: open [top:pages|Page view]. Every page of the comic starts a sheet and says how many panels it has.'),
+    look('Now see it as a comic. Open the [top:planner|Page planner]: your new panel is on the page, with its words in it.', 'planner', { view: 'planner' }),
+    look('Choose [top:plan-draw|Draw] and scribble in the panel. A circle and a line make a person. Undo is there if you do not like it.', 'plan-draw', { drawn: true }),
+    { say: 'Try [top:plan-book|Book] and look at pages 1, 2 and 3. Mina finds the door at the end of a right-hand page, and you have to turn it to see inside.', at: { act: 'plan-book' } },
+    lastStep('a graphic novel'),
+  ],
+  sample: sampleComic,
+  comic: true,
+};

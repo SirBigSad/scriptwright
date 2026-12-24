@@ -3,6 +3,7 @@
 import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
 import type { Script } from '../model/ast';
+import { sketchIds } from '../model/planner';
 import { tidyScript } from '../model/tidy';
 import type { ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
@@ -13,7 +14,7 @@ import type { Kept, Library } from '../sync/merge';
 import { revived } from '../features/bin';
 import type { Binned } from '../features/bin';
 
-export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number }
+export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number; /** For the word it counts by: scenes or pages. */ format?: string }
 /** A named copy of a whole script, made on purpose. They stay on the device they were made on. */
 export interface Snapshot { id: string; scriptId: string; name: string; at: string; script: Script }
 interface VersionRow { key: string; id: string; rev: number; savedAt: string; script: Script }
@@ -85,7 +86,7 @@ export function metaOf(s: Script): ScriptMeta {
     if (b.type === 'scene') scenes++;
     if (b.type !== 'note' && b.text.trim()) words += b.text.trim().split(/\s+/).length;
   }
-  return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes };
+  return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes, ...(s.format ? { format: s.format } : {}) };
 }
 
 /** Saves a script. The version it replaces is kept (the newest three). All in one transaction: all or nothing. */
@@ -195,7 +196,21 @@ export async function restoreBin(id: string, at: string, newId: string): Promise
       }
       scenes[sceneId] = { ...m, pics };
     }
-    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, scenes, rev: 1, createdAt: at, updatedAt: at } };
+    // So do the panels of its page planner: drawing in one script must not show in the other.
+    let comic = s.comic;
+    if (comic) {
+      const to = new Map<string, string>(), panels = { ...comic.panels };
+      for (const id of sketchIds(comic)) {
+        const row = await d.get('sketches', id);
+        if (!row) continue;
+        const next = `${newId}-ink${to.size + 1}`;
+        await putSketch({ ...row, id: next });
+        to.set(id, next);
+      }
+      for (const [k, p] of Object.entries(panels)) if (p.sketchId && to.has(p.sketchId)) panels[k] = { ...p, sketchId: to.get(p.sketchId) };
+      comic = { ...comic, panels };
+    }
+    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, scenes, ...(comic ? { comic } : {}), rev: 1, createdAt: at, updatedAt: at } };
     await w((async () => { const tx = d.transaction('pictures', 'readwrite'); for (const c of copies) await tx.store.put(c); await tx.done; })());
     await saveScript(out.script);
   } else {

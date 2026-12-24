@@ -11,7 +11,8 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { emptyTitlePage, makeBlock, uid } from '../model/ast';
 import type { Block, BlockType, Script, TitlePage } from '../model/ast';
 import { frontParts } from '../features/front';
-import { TEXT_LEFT, autoHeads, isLyric, profileOf, entrances, speakers, whoLine } from '../model/formats';
+import { comicHeader } from '../features/print';
+import { TEXT_LEFT, autoHeads, headJoin, headRest, isLyric, markSpread, profileOf, entrances, speakers, whoLine } from '../model/formats';
 import type { El, PrintedType } from '../model/formats';
 import { LAYOUT, PAPER } from '../pagination/paginate';
 import { fromRuns, joinRuns, toRuns } from './emphasis';
@@ -29,11 +30,11 @@ const STYLE: Record<PrintedType, [string, string]> = {
   dialogue: ['SWDialogue', 'Dialogue'], transition: ['SWTransition', 'Transition'], shot: ['SWShot', 'Shot'], section: ['SWSection', 'Section'],
 };
 const BY_ID = new Map<string, BlockType>(Object.entries(STYLE).map(([t, [id]]) => [id, t as BlockType]));
-const TITLE_STYLES = ['SWTitle', 'SWCredit', 'SWAuthor', 'SWSource', 'SWDraft', 'SWContact'] as const;
+const TITLE_STYLES = ['SWTitle', 'SWCredit', 'SWAuthor', 'SWSource', 'SWDraft', 'SWContact', 'SWIssue'] as const;
 
 // ---------- out ----------
 /** `go`: an entrance or exit the app underlines by itself. It gets a style of its own, so it is not read back as the writer's mark. */
-type OutRun = Run & { go?: true };
+type OutRun = Run & { go?: true; /** A character style of the app's own: a word or number it worked out, which is not read back as the writer's. */ as?: 'SWNo' | 'SWAuto' | 'SWHow' };
 function comings(runs: Run[], names: readonly string[]): OutRun[] {
   const cuts = entrances(runs.map((r) => r.text).join(''), names);
   if (!cuts.length) return runs;
@@ -49,7 +50,7 @@ function comings(runs: Run[], names: readonly string[]): OutRun[] {
 function runsXml(runs: readonly OutRun[]): string {
   return runs.map((r) => {
     if (!r.text) return '';
-    const props = `${r.go ? '<w:rStyle w:val="SWGo"/>' : ''}${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}`;
+    const props = `${r.go || r.as ? `<w:rStyle w:val="${r.as ?? 'SWGo'}"/>` : ''}${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}`;
     const body = r.text.split(/(\n|\t)/).map((part) => (part === '\n' ? '<w:br/>' : part === '\t' ? '<w:tab/>' : part ? `<w:t xml:space="preserve">${encode(part)}</w:t>` : '')).join('');
     return `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${body}</w:r>`;
   }).join('');
@@ -59,7 +60,7 @@ const para = (style: string, inner: string, extra = '') => `<w:p><w:pPr><w:pStyl
 function styleXml(id: string, name: string, el: El, right: number): string {
   const left = el.align ? 0 : tw(el.left - TEXT_LEFT);
   const rightInd = el.align ? 0 : Math.max(0, tw(right - el.left - el.width / 10));
-  const keep = id === 'SWScene' || id === 'SWSection' || id === 'SWCharacter' || id === 'SWParen';
+  const keep = !!el.hug || id === 'SWScene' || id === 'SWSection' || id === 'SWCharacter' || id === 'SWParen';
   return `<w:style w:type="paragraph" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="SWBase"/><w:pPr>${keep ? '<w:keepNext/>' : ''}${el.newPage ? '<w:pageBreakBefore/>' : ''}`
     + `<w:spacing w:before="${el.before * 240}" w:after="${(el.after ?? 0) * 240}" w:line="${el.double ? 480 : 240}" w:lineRule="exact"/><w:ind w:left="${left}" w:right="${rightInd}"/>${el.align ? `<w:jc w:val="${el.align}"/>` : ''}</w:pPr>`
     + `<w:rPr>${el.bold ? '<w:b/>' : ''}${el.italic ? '<w:i/>' : ''}${el.caps ? '<w:caps/>' : ''}${el.underline ? '<w:u w:val="single"/>' : ''}</w:rPr></w:style>`;
@@ -70,16 +71,19 @@ export function writeDocx(script: Script): Uint8Array {
   const P = profileOf(script.format, script.pageSet);
   const paper = PAPER[script.paper];
   const right = Math.min(LAYOUT.right, paper.w - 1);
-  const heads = autoHeads(script.blocks, P);
+  const heads = autoHeads(script.blocks, P, true);
   const body: string[] = [];
+  const opensPage = P.el.scene.newPage && script.blocks.find((b) => b.type !== 'note' && b.type !== 'synopsis' && (b.type !== 'section' || P.printSection))?.type === 'scene';
 
   const tp = script.titlePage;
   const lines = (s: string) => s.split('\n').map((l) => l.trim()).filter(Boolean);
-  if (tp.title.trim() || tp.author.trim()) {
+  const titled = !!(tp.title.trim() || tp.author.trim());
+  if (titled) {
     body.push(para('SWTitle', runsXml([{ text: tp.title.trim() || script.title }])));
-    for (const [style, text] of [['SWCredit', tp.credit], ['SWAuthor', tp.author], ['SWSource', tp.source], ['SWDraft', tp.draft], ['SWContact', tp.contact]] as const)
+    for (const [style, text] of [['SWIssue', tp.issue ?? ''], ['SWCredit', tp.credit], ['SWAuthor', tp.author], ['SWSource', tp.source], ['SWDraft', tp.draft], ['SWContact', tp.contact]] as const)
       for (const l of lines(text)) body.push(para(style, runsXml([{ text: l }])));
-    body.push('<w:p><w:pPr><w:pStyle w:val="SWBreak"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>');
+    // A comic page starts a new sheet by itself: a break as well would leave an empty one.
+    if (!(P.id === 'comic' && opensPage)) body.push('<w:p><w:pPr><w:pStyle w:val="SWBreak"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>');
   }
 
   const front = frontParts(script);
@@ -100,6 +104,8 @@ export function writeDocx(script: Script): Uint8Array {
   };
   const blocks = script.blocks;
   let omitted = false;
+  /** Balloons counted on this comic page, and the kind of line just printed. */
+  let cue = 0, was: PrintedType | null = null;
   /** The name waiting for its speech, in formats that print it beside the speech. */
   let who: Run[] | null = null;
   /** (HOW) waiting to run into the speech after it. */
@@ -129,9 +135,11 @@ export function writeDocx(script: Script): Uint8Array {
       }
     }
     const centered = b.type === 'action' && CENTERED.test(b.text);
-    let runs = centered ? toRuns(b.text.replace(CENTERED, '$1')) : words(b);
     const head = heads.get(b.id);
-    if (head) runs = runs.some((r) => r.text.trim()) ? [{ text: `${head}: ` }, ...runs] : [{ text: head }];
+    let runs: OutRun[] = centered ? toRuns(b.text.replace(CENTERED, '$1')) : words(head ? { ...b, text: headRest(head, b.text) } : b);
+    const as = P.id === 'comic' ? { as: 'SWAuto' as const } : {};
+    if (head) runs = runs.some((r) => r.text.trim()) ? [{ text: head + headJoin(head), ...as }, ...runs] : [{ text: head, ...as }];
+    if (b.type === 'scene') cue = 0;
     if (!runs.some((r) => r.text.trim())) continue;
     const el = P.el[b.type as PrintedType];
     if (P.beside && b.type === 'character') { who = [...runs, { text: ':' }]; continue; }
@@ -144,6 +152,19 @@ export function writeDocx(script: Script): Uint8Array {
       who = null;
       continue;
     }
+    if (!P.beside && P.number === 'scene' && b.type === 'character') {
+      // Numbered down each comic page. The number hangs before the name, so names and words start at
+      // the same place; (HOW) goes up beside the name. Real indents: nothing here is a tab or a run of spaces.
+      const no = String(++cue), next = blocks[i + 1];
+      const line: OutRun[] = [{ text: `${no}. `, as: 'SWNo' }, ...runs];
+      if (P.cueParen && next?.type === 'paren' && next.text.trim()) {
+        const said = toRuns(next.text).map((r) => r.text).join('').trim(), how = /^\(.*\)$/s.test(said) ? said : `(${said})`;
+        if (runs.reduce((n, r) => n + r.text.length, 1) + how.length <= P.el.character.width) { line.push({ text: ` ${how}`, as: 'SWHow' }); i++; }
+      }
+      body.push(para(STYLE.character[0], runsXml(line), `<w:ind w:left="${tw(P.el.character.left - TEXT_LEFT)}" w:hanging="${tw((no.length + 2) / 10)}"/>`));
+      was = b.type;
+      continue;
+    }
     if (P.inlineParen && b.type === 'paren') { how = runs; continue; }
     if (how) {
       // The bracket is a run with a style of its own, so reading the file back knows where it ends.
@@ -152,7 +173,9 @@ export function writeDocx(script: Script): Uint8Array {
       continue;
     }
     if (isLyric(P, b)) { body.push(para('SWLyric', runsXml(runs))); continue; }
-    body.push(para(STYLE[b.type as PrintedType][0], runsXml(runs)));
+    const hugged = b.type === 'action' && !!was && !!P.el[was].hug;
+    was = b.type as PrintedType;
+    body.push(para(STYLE[b.type as PrintedType][0], runsXml(runs), hugged ? '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/>' : ''));
     const w = b.type === 'scene' ? whoLine(P, blocks, i) : '';
     if (w) body.push(para('SWWho', runsXml([{ text: w }])));
   }
@@ -167,23 +190,25 @@ export function writeDocx(script: Script): Uint8Array {
 ${(Object.keys(STYLE) as PrintedType[]).map((t) => styleXml(STYLE[t][0], STYLE[t][1], P.el[t], right)).join('\n')}
 ${plainStyle('SWCentered', 'Centered', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')}
 ${plainStyle('SWCue', 'Cue', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>')}
-${plainStyle('SWBreak', 'Page Break', '')}${P.inlineParen ? '\n' + styleXml('SWSpoken', 'Dialogue with How', P.el.dialogue, right) + '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWHow"><w:name w:val="How"/><w:rPr><w:caps/></w:rPr></w:style>' : ''}${P.who ? '\n' + plainStyle('SWWho', 'Who Is Here', '<w:keepNext/>') : ''}${P.entrances ? '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWGo"><w:name w:val="Entrance"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>' : ''}${P.lyric ? '\n' + styleXml('SWLyric', 'Lyric', P.lyric, right) : ''}${front.length ? '\n' + plainStyle('SWFrontHead', 'Cast Page Heading', '<w:keepNext/><w:spacing w:before="480" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:u w:val="single"/>') + '\n' + plainStyle('SWFront', 'Cast Page', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>') : ''}
+${plainStyle('SWBreak', 'Page Break', '')}${P.inlineParen ? '\n' + styleXml('SWSpoken', 'Dialogue with How', P.el.dialogue, right) + '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWHow"><w:name w:val="How"/><w:rPr><w:caps/></w:rPr></w:style>' : ''}${P.who ? '\n' + plainStyle('SWWho', 'Who Is Here', '<w:keepNext/>') : ''}${P.entrances ? '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWGo"><w:name w:val="Entrance"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>' : ''}${P.id === 'comic' ? ['SWNo', 'SWAuto', 'SWHow'].map((id, k) => `\n<w:style w:type="character" w:customStyle="1" w:styleId="${id}"><w:name w:val="${['Balloon Number', 'Counted Heading', 'How'][k]}"/></w:style>`).join('') : ''}${P.lyric ? '\n' + styleXml('SWLyric', 'Lyric', P.lyric, right) : ''}${front.length ? '\n' + plainStyle('SWFrontHead', 'Cast Page Heading', '<w:keepNext/><w:spacing w:before="480" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:u w:val="single"/>') + '\n' + plainStyle('SWFront', 'Cast Page', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>') : ''}
 ${plainStyle('SWTitle', 'Script Title', '<w:spacing w:before="3600" w:after="240" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:b/><w:caps/><w:u w:val="single"/>')}
-${(['SWCredit', 'SWAuthor', 'SWSource'] as const).map((id) => plainStyle(id, `Script ${id.slice(2)}`, '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')).join('\n')}
+${([...(tp.issue ? ['SWIssue'] : []), 'SWCredit', 'SWAuthor', 'SWSource']).map((id) => plainStyle(id, `Script ${id.slice(2)}`, '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')).join('\n')}
 ${plainStyle('SWDraft', 'Script Draft', '<w:spacing w:before="2880" w:after="0" w:line="240" w:lineRule="exact"/>')}
 ${plainStyle('SWContact', 'Script Contact', '')}
 </w:styles>`;
   const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="${W_NS}"><w:body>${body.join('')}<w:sectPr><w:pgSz w:w="${tw(paper.w)}" w:h="${tw(paper.h)}"/><w:pgMar w:top="${tw(1)}" w:right="${tw(paper.w - right)}" w:bottom="${tw(1)}" w:left="${tw(1.5)}" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+<w:document xmlns:w="${W_NS}"${P.header ? ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"' : ''}><w:body>${body.join('')}<w:sectPr>${P.header ? `<w:headerReference w:type="default" r:id="rId2"/>` : ''}<w:pgSz w:w="${tw(paper.w)}" w:h="${tw(paper.h)}"/><w:pgMar w:top="${tw(1)}" w:right="${tw(paper.w - right)}" w:bottom="${tw(1)}" w:left="${tw(1.5)}" w:header="720" w:footer="720" w:gutter="0"/>${P.header && titled ? '<w:titlePg/>' : ''}</w:sectPr></w:body></w:document>`;
   const types = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`;
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>${P.header ? '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>' : ''}</Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
   const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>${P.header ? '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/>' : ''}</Relationships>`;
+  // The title, the issue and the writer at the top of every sheet, with the sheet's number at the right.
+  const top = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:hdr xmlns:w="${W_NS}">${para('SWBase', runsXml([{ text: comicHeader(script) }]))}${para('SWBase', '<w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple>', '<w:jc w:val="right"/>')}</w:hdr>`;
   return zipSync({
     '[Content_Types].xml': strToU8(types), '_rels/.rels': strToU8(rels),
-    'word/document.xml': strToU8(doc), 'word/styles.xml': strToU8(styles), 'word/_rels/document.xml.rels': strToU8(docRels),
+    'word/document.xml': strToU8(doc), 'word/styles.xml': strToU8(styles), 'word/_rels/document.xml.rels': strToU8(docRels), ...(P.header ? { 'word/header1.xml': strToU8(top) } : {}),
   }, { level: 6 });
 }
 
@@ -204,6 +229,8 @@ interface ReadPara {
   runs: Run[]; text: string; style: string; styleName: string;
   /** Twips in from the left margin. */
   left: number; jc: string; pageBreak: boolean; caps: boolean;
+  /** In a comic script this app wrote: the heading it counted, and (HOW) from beside a name. Neither is in `runs`. */
+  auto?: string; how?: string;
   /** The cell of a two-column table row it stood in. */
   cell?: { group: string; side: 'L' | 'R' };
 }
@@ -247,6 +274,7 @@ function readPara(p: XmlNode, styles: Map<string, StyleInfo>): ReadPara {
   const base = { bold: !!inherited(styles, style, 'bold'), italic: !!inherited(styles, style, 'italic'), underline: !!inherited(styles, style, 'underline') };
   const runs: Run[] = [];
   let pageBreak = false;
+  const set: Pick<ReadPara, 'auto' | 'how'> = {};
   const caps = !!inherited(styles, style, 'caps');
   const walk = (n: XmlNode) => {
     for (const c of n.children) {
@@ -271,11 +299,16 @@ function readPara(p: XmlNode, styles: Map<string, StyleInfo>): ReadPara {
         else if (tn === 'br' || tn === 'cr') { if (attr(t, 'type') === 'page') pageBreak = true; else run.text += '\n'; }
         else if (tn === 'noBreakHyphen') run.text += '-';
       }
+      // A balloon's number, a counted heading and the bracket beside a name: the app made or moved them.
+      const by = attr(sub(rPr, 'rStyle'), 'val');
+      if (by === 'SWNo') continue;
+      if (by === 'SWAuto') { set.auto = (set.auto ?? '') + run.text; continue; }
+      if (by === 'SWHow' && style === STYLE.character[0]) { set.how = (set.how ?? '') + run.text; continue; }
       if (run.text) runs.push(run);
     }
   };
   walk(p);
-  return { runs, text: runs.map((r) => r.text).join(''), style, styleName: (styles.get(style)?.name ?? style).toLowerCase(), left, jc, pageBreak, caps };
+  return { runs, text: runs.map((r) => r.text).join(''), style, styleName: (styles.get(style)?.name ?? style).toLowerCase(), left, jc, pageBreak, caps, ...set };
 }
 
 /** What a style's name says the line is, in a file some other program wrote. */
@@ -312,7 +345,7 @@ export const DOCX_MAX_PARAS = 60000;
 const TOO_BIG = 'That Word file is too big to read here (over 30 MB once unpacked). Split it into smaller files in Word, or save it as a PDF and open that.';
 const TOO_LONG = 'That Word file has more than 60,000 paragraphs, which is too many to read here. Split it into smaller files in Word first.';
 
-export interface DocxRead { blocks: Block[]; titlePage: Partial<TitlePage>; /** True when the file was written by this app. */ own: boolean }
+export interface DocxRead { blocks: Block[]; titlePage: Partial<TitlePage>; /** True when the file was written by this app. */ own: boolean; /** A comic script this app wrote: its headings are counted, not typed. */ comic?: true }
 
 /** Reads a .docx file's bytes into blocks. Throws with a plain message when it is not a Word file. */
 export function readDocx(bytes: Uint8Array): DocxRead {
@@ -388,12 +421,18 @@ export function readDocx(bytes: Uint8Array): DocxRead {
       if (blocks.length) blocks.push(makeBlock('pageBreak', ''));
       continue;
     }
+    if (own && p.auto) {
+      // PAGE ONE and Panel 2 are counted again: only what the writer added is a word of the script.
+      const type = BY_ID.get(p.style) ?? 'scene', words = textOf(p, type, own);
+      blocks.push(makeBlock(type, /^PAGES /.test(p.auto) ? markSpread(words, true) : words));
+      continue;
+    }
     if (!t) continue;
     // ----- a file this app wrote: the style says exactly what the line is -----
     if (own) {
       const ti = (TITLE_STYLES as readonly string[]).indexOf(p.style);
       if (ti >= 0) {
-        const key = (['title', 'credit', 'author', 'source', 'draft', 'contact'] as const)[ti];
+        const key = (['title', 'credit', 'author', 'source', 'draft', 'contact', 'issue'] as const)[ti];
         titlePage[key] = titlePage[key] && key !== 'title' && key !== 'credit' ? `${titlePage[key]}\n${t}` : t;
         continue;
       }
@@ -417,7 +456,7 @@ export function readDocx(bytes: Uint8Array): DocxRead {
         continue;
       }
       const type = BY_ID.get(p.style);
-      if (type) { add(type, p); continue; }
+      if (type) { add(type, p); if (p.how?.trim()) blocks.push(makeBlock('paren', p.how.trim())); continue; }
     }
     // ----- any other Word file -----
     let type = byName(p.styleName);
@@ -450,7 +489,7 @@ export function readDocx(bytes: Uint8Array): DocxRead {
     add(type, p);
   }
   while (blocks.length && blocks[blocks.length - 1].type === 'pageBreak') blocks.pop();
-  return { blocks, titlePage, own };
+  return { blocks, titlePage, own, ...(own && paras.some((p) => p.auto) ? { comic: true as const } : {}) };
 }
 
 /** A whole script from a Word file. */

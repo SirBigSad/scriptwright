@@ -1,9 +1,10 @@
 // The script as a word-processor file (RTF) and as a web page (HTML): Courier, the screenplay's
 // margins, bold, italic and underline. For sending to someone who has no screenwriting app. Pure.
 import type { Script } from '../model/ast';
-import { SCREENPLAY, TEXT_LEFT, autoHeads, isLyric, profileOf, scenesFor, speakers, whoLine, withEntrances } from '../model/formats';
+import { SCREENPLAY, TEXT_LEFT, autoHeads, headJoin, headRest, isLyric, profileOf, scenesFor, speakers, whoLine, withEntrances } from '../model/formats';
 import type { El, PrintedType, Profile } from '../model/formats';
 import { frontParts } from '../features/front';
+import { comicHeader } from '../features/print';
 import { LAYOUT, PAPER } from '../pagination/paginate';
 import { toRuns } from './emphasis';
 import type { Run } from './emphasis';
@@ -22,7 +23,7 @@ const CENTERED = /^>\s*([\s\S]*?)\s*<$/;
 /** What is printed, line by line, with its emphasis. Notes, synopses and page breaks are left out. */
 function printable(script: Script, P: Profile = SCREENPLAY): Line[] {
   const numbers = new Map(P.sceneNumbers ? scenesFor(script.blocks, P).map((s) => [s.id, s.n]) : []);
-  const heads = autoHeads(script.blocks, P);
+  const heads = autoHeads(script.blocks, P, true);
   const out: Line[] = [];
   let omitted = false;
   // The name waiting for its speech, and the count of cues in this scene (a comic page).
@@ -48,15 +49,23 @@ function printable(script: Script, P: Profile = SCREENPLAY): Line[] {
     if (sung) text = text.replace(/^\s*~\s*/, '');
     if (b.type === 'character') text = text.replace(/\^\s*$/, '');
     if (b.type === 'section') text = text.replace(/^#+\s*/, '');
-    let runs = toRuns(text.trim()).map((r) => (upper || sung ? { ...r, text: r.text.toUpperCase() } : r));
     const head = heads.get(b.id);
-    if (head) runs = runs.some((r) => r.text.trim()) ? [{ text: `${head}: ` }, ...runs] : [{ text: head }];
+    if (head) text = headRest(head, text);
+    let runs = toRuns(text.trim()).map((r) => (upper || sung ? { ...r, text: r.text.toUpperCase() } : r));
+    if (head) runs = runs.some((r) => r.text.trim()) ? [{ text: head + headJoin(head) }, ...runs] : [{ text: head }];
     if (!runs.some((r) => r.text.trim())) continue;
     if (P.beside && b.type === 'character') { who = runs.map((r) => r.text).join('') + ':'; continue; }
     if (b.type === 'paren' || (el?.parens && !centered)) runs = /^\(.*\)$/.test(runs.map((r) => r.text).join('')) ? runs : [{ text: '(' }, ...runs, { text: ')' }];
+    if (P.cueParen && b.type === 'paren') {
+      // Up beside the name, as on the printed page: "MAYA (WHISPER)".
+      const cueLine = out[out.length - 1];
+      if (cueLine?.kind === 'character' && [...cueLine.runs, ...runs].reduce((n, r) => n + r.text.length, 1) <= P.el.character.width) { cueLine.runs = [...cueLine.runs, { text: ' ' }, ...runs]; continue; }
+    }
     if (P.inlineParen && b.type === 'paren') { how = runs; continue; }
     if (how) { runs = [...how, { text: ' ' }, ...runs]; how = null; }
     const line: Line = { kind: sung ? 'lyric' : centered ? 'centered' : (b.type as Kind), runs, number: b.type === 'scene' ? numbers.get(b.id) : undefined };
+    // Balloons numbered down each comic page, with the number just before the name.
+    if (!P.beside && P.number === 'scene' && b.type === 'character') line.no = String(++cue);
     if (who !== null) { line.who = who; who = null; if (P.number === 'scene') line.no = String(++cue); }
     out.push(line);
     const w = b.type === 'scene' ? whoLine(P, script.blocks, i) : '';
@@ -66,7 +75,7 @@ function printable(script: Script, P: Profile = SCREENPLAY): Line[] {
   alone();
   return out;
 }
-const titleLines = (s: Script): string[] => [s.titlePage.title || s.title, s.titlePage.credit, ...s.titlePage.author.split('\n'), ...s.titlePage.source.split('\n')].map((l) => l.trim()).filter(Boolean);
+const titleLines = (s: Script): string[] => [s.titlePage.title || s.title, s.titlePage.issue ?? '', s.titlePage.credit, ...s.titlePage.author.split('\n'), ...s.titlePage.source.split('\n')].map((l) => l.trim()).filter(Boolean);
 const footLines = (s: Script): string[] => [...s.titlePage.draft.split('\n'), ...s.titlePage.contact.split('\n')].map((l) => l.trim()).filter(Boolean);
 
 // ---------- RTF ----------
@@ -90,14 +99,14 @@ const rtfRuns = (runs: Run[], bold = false): string => runs.map((r) => {
 const tw = (inches: number) => Math.round(inches * 1440);
 
 /** The paragraph settings of one kind of line in a format other than the screenplay. */
-function rtfPara(P: Profile, kind: Kind, right: number): string {
+function rtfPara(P: Profile, kind: Kind, right: number, hugged = false): string {
   if (kind === 'centered') return `\\sb240\\li0\\ri0\\qc`;
   if (kind === 'who') return `\\sb0\\li0\\ri0\\keepn`;
   const el = kind === 'lyric' ? P.lyric! : P.el[kind];
   const li = el.align ? 0 : tw(el.left - TEXT_LEFT);
   const ri = el.align ? 0 : Math.max(0, tw(right - el.left - el.width / 10));
-  return `\\sb${el.before * 240}${el.after ? `\\sa${el.after * 240}` : ''}\\li${li}\\ri${ri}${el.align === 'center' ? '\\qc' : el.align === 'right' ? '\\qr' : ''}`
-    + `${kind === 'scene' || kind === 'section' || kind === 'character' ? '\\keepn' : ''}${el.newPage ? '\\pagebb' : ''}${el.double ? '\\sl-480\\slmult0' : ''}`;
+  return `\\sb${hugged ? 0 : el.before * 240}${el.after ? `\\sa${el.after * 240}` : ''}\\li${li}\\ri${ri}${el.align === 'center' ? '\\qc' : el.align === 'right' ? '\\qr' : ''}`
+    + `${kind === 'scene' || kind === 'section' || kind === 'character' || (kind === 'shot' && el.hug) ? '\\keepn' : ''}${el.newPage ? '\\pagebb' : ''}${el.double ? '\\sl-480\\slmult0' : ''}`;
 }
 
 export function writeRtf(script: Script): string {
@@ -120,7 +129,7 @@ export function writeRtf(script: Script): string {
     for (const l of title.slice(1)) out.push(`\\pard\\qc\\sb240 ${rtfText(l)}\\par`);
     const foot = footLines(script);
     if (foot.length) out.push(`\\pard\\sb2880 ${foot.map(rtfText).join('\\line ')}\\par`);
-    out.push('\\page');
+    if (!(P.id === 'comic' && printable(script, P)[0]?.kind === 'scene')) out.push('\\page');
   }
   const front = frontParts(script);
   if (front.length) {
@@ -130,16 +139,23 @@ export function writeRtf(script: Script): string {
     });
     out.push('\\page');
   }
+  if (P.header) out.push(`{\\header \\pard ${rtfText(comicHeader(script))}\\par\\pard\\qr {\\field{\\*\\fldinst PAGE}{\\fldrslt 1}}.\\par}`);
   if (P.id !== 'screenplay') {
     // Any other format: every kind of line set out by the format's profile, as on the printed page.
     const name = tw(P.el.character.left - TEXT_LEFT), speech = tw(P.el.dialogue.left - TEXT_LEFT);
+    let was: Kind | null = null;
     for (const l of printable(script, P)) {
       const el = l.kind === 'centered' ? P.el.action : l.kind === 'who' ? { ...P.el.scene, bold: false, underline: false } : l.kind === 'lyric' ? P.lyric! : P.el[l.kind];
       const on = `${el.bold ? '\\b' : ''}${el.italic ? '\\i' : ''}${el.underline ? '\\ul' : ''}`;
       const words = on ? `{${on} ${rtfRuns(l.runs)}}` : rtfRuns(l.runs);
       if (l.who !== undefined) out.push(`\\pard\\sb240\\li${speech}\\fi-${speech}\\ri0\\tx${name}\\tx${speech} ${l.no ? rtfText(l.no) + '.' : ''}\\tab ${rtfText(l.who)}\\tab ${words}\\par`);
       else if (l.alone) out.push(`\\pard\\sb240\\li${name}\\ri0\\keepn ${words}\\par`);
-      else out.push(`\\pard${rtfPara(P, l.kind, right)} ${words}\\par`);
+      else if (l.no) {
+        // The number hangs before the name, so names and words start at the same place: an indent, never a tab.
+        const hang = tw((l.no.length + 2) / 10);
+        out.push(`\\pard${rtfPara(P, l.kind, right)}\\fi-${hang} ${rtfText(l.no)}. ${words}\\par`);
+      } else out.push(`\\pard${rtfPara(P, l.kind, right, l.kind === 'action' && !!was && was !== 'centered' && was !== 'who' && was !== 'lyric' && !!P.el[was].hug)} ${words}\\par`);
+      was = l.kind;
     }
     out.push('}');
     return out.join('\n');
@@ -171,6 +187,8 @@ function formatCss(P: Profile): string {
   });
   // Clear lines below a stage direction, as well as above it.
   for (const k of kinds) { const a = P.el[k as PrintedType].after; if (a) rules.push(`.${k} + .dialogue, .${k} + .paren { margin-top: ${a * 12}pt; }`); }
+  for (const k of kinds) if (P.el[k as PrintedType].hug) rules.push(`.${k} + .action { margin-top: 0; }`);
+  if (P.number === 'scene' && !P.beside) rules.push('.character .n { display: inline-block; margin-left: calc(-1ch * (var(--digits, 1) + 2)); width: calc(1ch * (var(--digits, 1) + 2)); }');
   if (P.who) rules.push('.who-in { margin: 0; page-break-before: avoid; }');
   if (P.lyric) rules.push(`.lyric { margin: 0 0 0 calc(var(--in) * ${+(P.lyric.left - TEXT_LEFT).toFixed(2)}); max-width: ${P.lyric.width / 10}in; }`);
   const name = +(P.el.character.left - TEXT_LEFT).toFixed(2), speech = +(P.el.dialogue.left - TEXT_LEFT).toFixed(2);
@@ -188,7 +206,7 @@ export function writeHtml(script: Script): string {
     ? printable(script).map((l) => `<p class="${l.kind}">${l.number ? `<span class="no">${esc(l.number)}</span>` : ''}${htmlRuns(l.runs)}</p>`).join('\n')
     : printable(script, P).map((l) => (l.who !== undefined
       ? `<p class="cue">${l.no ? `<span class="n">${esc(l.no)}.</span>` : ''}<span class="who">${esc(l.who)}</span> ${l.kind === 'paren' ? `<i>${htmlRuns(l.runs)}</i>` : htmlRuns(l.runs)}</p>`
-      : `<p class="${l.kind === 'who' ? 'who-in' : l.kind}">${htmlRuns(l.runs)}</p>`)).join('\n');
+      : `<p class="${l.kind === 'who' ? 'who-in' : l.kind}">${l.no ? `<span class="n"${l.no.length > 1 ? ` style="--digits: ${l.no.length}"` : ''}>${esc(l.no)}. </span>` : ''}${htmlRuns(l.runs)}</p>`)).join('\n');
   const head = script.titlePage.title || script.titlePage.author
     ? `<header><h1>${esc((title[0] ?? '').toUpperCase())}</h1>${title.slice(1).map((l) => `<p>${esc(l)}</p>`).join('')}${foot.length ? `<address>${foot.map(esc).join('<br>')}</address>` : ''}</header>\n`
     : '';

@@ -58,5 +58,10 @@ export const NEWS: { id: string; title: string; items: string[]; /** Steps for t
     { id: 'old-formats', text: 'Open a stage play or a sitcom you wrote before this build. Every line should be there. The number of pages can be different; Look says why.' },
     { id: 'clean-copy', text: 'Export, Clean copy to send: open the PDF. It should have no locked numbers, no revision stars and no notes.' },
     { id: 'status-large', text: 'Look: text size 150%. The line under the title at the top should still end in “saved”, not be cut off.' },
+    { id: 'comic-layout', text: 'Open a graphic novel you wrote before this build. Every word should be there. Open the page view: each comic page starts a sheet and says how many panels it has. Save it as a PDF and as Word and look at both.' },
+    { id: 'planner', text: 'In a graphic novel, open the page planner (the panels button at the top). Drag an edge between two panels, move a balloon, point its tail. Then undo all three.' },
+    { id: 'planner-pen', text: 'In the page planner choose Draw and sketch with the S Pen, your hand resting on the glass. Only the pen should draw. Turn it round, or hold its button, to rub out.', only: ['android'] },
+    { id: 'planner-book', text: 'In the page planner choose Book and drag a page with a drawing to another place. The drawing should go with it. Close the app, open it again: all should be as you left it.' },
+    { id: 'planner-side', text: 'Make the window wide, press Alt+S and choose Planner. Go through the script with the arrow keys: the comic page beside it should follow, and typing should not feel slower.', only: ['windows'] },
   ],
 };

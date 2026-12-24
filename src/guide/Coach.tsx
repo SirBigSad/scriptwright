@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isLyric, profileOf } from '../model/formats';
 import type { Block } from '../model/ast';
+import type { ComicPlan } from '../model/planner';
 import { openSheet } from '../ui/actions';
 import { IconCheck, IconClose } from '../ui/icons';
 import { app, useApp } from '../ui/state';
@@ -37,25 +38,28 @@ function Ring({ at }: { at: NonNullable<Step['at']> }) {
   return createPortal(<div className="coach-ring" aria-hidden="true" style={{ left: r.left - 3, top: r.top - 3, width: r.width + 6, height: r.height + 6 }} />, document.querySelector('.app') ?? document.body);
 }
 
+/** Every drawing in the planner, by what is drawn: adding a line to an old one counts too. */
+const drawings = (plan: ComicPlan | undefined): string[] => Object.entries(plan?.panels ?? {}).filter(([, p]) => p.sketchId).map(([id, p]) => `${id} ${p.rev}`);
 /** Whether the writer has done what the step asks. `was` is how things stood when it began. */
 function useDone(step: Step | undefined, n: number | null): boolean {
   const blocks = useApp((s) => s.blocks), caret = useApp((s) => s.caret.i), view = useApp((s) => s.settings.view), sheet = useApp((s) => s.sheet);
-  const format = useApp((s) => s.script?.format);
+  const format = useApp((s) => s.script?.format), plan = useApp((s) => s.script?.comic);
   const [ok, setOk] = useState(false);
   const was = useRef<{ n: number | null; made: Set<string> }>({ n: null, made: new Set() });
   const d: Done | undefined = step?.done;
   useEffect(() => {
     const fits = (b: Block) => (d && 'made' in d ? b.type === d.made && b.text.replace(/[()]/g, '').trim().length > 1 : d && 'sung' in d ? isLyric(profileOf(format), b) && b.text.trim().length > 2 : false);
-    if (was.current.n !== n) { was.current = { n, made: new Set(blocks.filter(fits).map((b) => b.id)) }; setOk(false); return; }
+    if (was.current.n !== n) { was.current = { n, made: new Set(d && 'drawn' in d ? drawings(plan) : blocks.filter(fits).map((b) => b.id)) }; setOk(false); return; }
     if (!d) return;
     if ('view' in d) { if (view === d.view) setOk(true); return; }
     if ('sheet' in d) { if (sheet === d.sheet) setOk(true); return; }
+    if ('drawn' in d) { if (drawings(plan).some((x) => !was.current.made.has(x))) setOk(true); return; }
     const fresh = blocks.findIndex((b) => fits(b) && !was.current.made.has(b.id));
     if (fresh < 0) return;
     // Not on the first letter: once the caret has left the line, or the writer has paused.
     const t = window.setTimeout(() => setOk(true), fresh === caret ? 1600 : 100);
     return () => window.clearTimeout(t);
-  }, [blocks, caret, view, sheet, d, n, format]);
+  }, [blocks, caret, view, sheet, d, n, format, plan]);
   return ok;
 }
 

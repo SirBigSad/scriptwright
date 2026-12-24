@@ -29,7 +29,8 @@ const TIPS: Record<FormatId, Tips> = {
     dialogue: 'What they say: name the unseen', transition: 'FADE OUT.', shot: { first: 'SOUND: one clear noise, how, where', then: 'SOUND: or MUSIC: then what we hear' },
   },
   comic: {
-    section: 'Chapter One', action: 'What the artist draws: one moment', character: 'NAME, CAPTION or SFX', paren: '(thought), (whisper), (off)', dialogue: 'The lettering: keep it short', transition: 'TO BE CONTINUED.',
+    section: 'Chapter One', scene: 'Counted for you, or type Spread', shot: 'Counted for you: go on below',
+    action: 'What the artist draws: one moment', character: 'NAME, CAPTION or SFX', paren: '(thought), (whisper), (off)', dialogue: 'The lettering: keep it short', transition: 'TO BE CONTINUED.',
   },
 };
 

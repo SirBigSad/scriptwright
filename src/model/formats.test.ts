@@ -207,26 +207,26 @@ describe('page counting, format by format', () => {
     const l = paginate(comic(), { format: 'comic' });
     expect(l.pages.length).toBe(2);
     expect(show(l.pages[0])).toEqual([
-      'scene|PAGE ONE', '', 'shot|PANEL 1', '', 'action|A lighthouse at dusk.', '', '1. CAPTION: dialogue|The lamp had been dark for a year.', '',
-      'shot|PANEL 2: WIDE', '', '2. MAYA: paren|(thought)', 'dialogue|Not tonight.', '', '3. SFX: dialogue|KRAK',
+      'scene|PAGE ONE (TWO PANELS)', '', '', 'shot|Panel 1.', 'action|A lighthouse at dusk.', '', '1. character|CAPTION', 'dialogue|The lamp had been dark for a year.', '', '',
+      'shot|Panel 2. wide', '', '2. character|MAYA (THOUGHT)', 'dialogue|Not tonight.', '', '3. character|SFX', 'dialogue|KRAK',
     ]);
-    expect(show(l.pages[1])).toEqual(['scene|PAGE TWO: SPLASH', '', 'shot|PANEL 1', '', 'action|The lamp, lit.', '', '1. MAYA: dialogue|There.']);
+    expect(show(l.pages[1])).toEqual(['scene|PAGE TWO (ONE PANEL): SPLASH', '', '', 'shot|Panel 1.', 'action|The lamp, lit.', '', '1. character|MAYA', 'dialogue|There.']);
   });
   it('moving a panel or a page counts everything again, and nothing in the blocks changes', () => {
     const blocks = comic();
     const before = JSON.stringify(blocks);
     const moved = [...blocks.slice(11), ...blocks.slice(0, 11)];
     const l = paginate(moved, { format: 'comic' });
-    expect(show(l.pages[0])[0]).toBe('scene|PAGE ONE: SPLASH');
-    expect(show(l.pages[1])[0]).toBe('scene|PAGE TWO');
+    expect(show(l.pages[0])[0]).toBe('scene|PAGE ONE (ONE PANEL): SPLASH');
+    expect(show(l.pages[1])[0]).toBe('scene|PAGE TWO (TWO PANELS)');
     expect(JSON.stringify(blocks)).toBe(before);
     const heads = autoHeads([B('scene', 'Pages two and three'), B('scene', ''), B('shot', 'Panel 9'), B('shot', '')], COMIC);
-    expect([...heads.values()]).toEqual(['PAGE TWO', 'PANEL 2']);
+    expect([...heads.values()]).toEqual(['PAGE THREE', 'Panel 2']);
   });
   it('locked pages keep the count of comic pages going across the lock', () => {
     const blocks = comic();
     const l = paginate(blocks, { format: 'comic', lock: [blocks[0].id, blocks[11].id] });
-    expect(show(l.pages[1])[0]).toBe('scene|PAGE TWO: SPLASH');
+    expect(show(l.pages[1])[0]).toBe('scene|PAGE TWO (ONE PANEL): SPLASH');
   });
   it('the same blocks can be read in every format and every printed word is there', () => {
     const blocks = sample();
@@ -293,7 +293,7 @@ describe('what follows the format', () => {
   it('a Final Draft file of a comic is a valid file with the counted headings written out', () => {
     const s: Script = { ...newScript('Lamp', comicBlocks()), format: 'comic' };
     const out = writtenOut(s.blocks, COMIC);
-    expect(out.filter((b) => b.type === 'scene' || b.type === 'shot').map((b) => b.text)).toEqual(['PAGE ONE', 'PANEL 1', 'PANEL 2', 'PAGE TWO', 'PANEL 1']);
+    expect(out.filter((b) => b.type === 'scene' || b.type === 'shot').map((b) => b.text)).toEqual(['PAGE ONE', 'Panel 1', 'Panel 2', 'PAGE TWO', 'Panel 1']);
     expect(s.blocks[0].text).toBe(''); // the script itself is not touched
     const back = parseFdx(writeFdx({ ...s, blocks: out }), 'Lamp');
     expect(back.blocks.map((b) => `${b.type}|${b.text}`)).toEqual(out.map((b) => `${b.type}|${b.text}`));
@@ -307,10 +307,12 @@ describe('what follows the format', () => {
     expect(rtf.startsWith('{\\rtf1')).toBe(true);
     expect(rtf.endsWith('}')).toBe(true);
     expect(rtf).toContain('PAGE ONE');
-    expect(rtf).toContain('1.\\tab CAPTION:\\tab Dark for a year.');
+    expect(rtf).toContain('1. CAPTION\\par');
+    expect(rtf).toMatch(/\\li1440\\ri\d+ Dark for a year\.\\par/);
+    expect(rtf).not.toContain('\\tab');
     expect(rtf).toContain('\\pagebb');
-    expect(html).toContain('<p class="scene">PAGE TWO</p>');
-    expect(html).toContain('<span class="n">2.</span><span class="who">MAYA:</span> Not tonight.');
+    expect(html).toContain('<p class="scene">PAGE TWO (ONE PANEL)</p>');
+    expect(html).toContain('<p class="character"><span class="n">2. </span>MAYA</p>\n<p class="dialogue">Not tonight.</p>');
     const stage: Script = { ...newScript('Play', [B('section', 'Act One'), B('scene', ''), B('action', 'A kitchen.'), B('character', 'Maya'), B('dialogue', 'Late.')]), format: 'stage' };
     expect(writeRtf(stage)).toContain('(A kitchen.)');
     expect(writeHtml(stage)).toContain('<p class="scene">SCENE 1</p>');

@@ -149,7 +149,8 @@ function Check() {
   const blocks = useApp((s) => s.blocks);
   const layout = useApp((s) => s.layout);
   const format = useApp((s) => s.script?.format);
-  const found = useMemo(() => checkFormat(blocks, profileOf(format)), [blocks, format]);
+  const all = useMemo(() => checkFormat(blocks, profileOf(format)), [blocks, format]);
+  const found = all.filter((f) => !f.habit), full = all.filter((f) => f.habit);
   const script = useApp((s) => s.script);
   const send = useMemo(() => (script ? beforeSending({ ...script, blocks }, layout) : []), [script, blocks, layout]);
   return (
@@ -173,6 +174,16 @@ function Check() {
         ))}
         {found.length > 150 && <p className="hint">The first 150 are shown.</p>}
       </div>
+      {format === 'comic' && (
+        <>
+          <div className="lbl">How full the pages are</div>
+          <p className="hint" data-testid="check-habits">{full.length ? 'These are habits, not rules. Break them on purpose when the page asks for it.' : 'Every balloon, panel and page is within what usually fits: about 25 words a balloon, 35 a panel, 210 a page.'}</p>
+          <div data-testid="check-full">
+            {full.slice(0, 80).map((f, k) => <button key={k} className="entry" onClick={() => go(f.blockId)}><b>{f.what}</b><small className="mono">{blocks[f.i]?.text.slice(0, 60) || ''}</small></button>)}
+            {full.length > 80 && <p className="hint">The first 80 are shown.</p>}
+          </div>
+        </>
+      )}
     </Sheet>
   );
 }
