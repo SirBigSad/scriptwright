@@ -21,7 +21,7 @@ import type { Guide } from './types';
 
 const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const menu = src('ui/Panel.tsx'), pcMenu = src('wide/Navigator.tsx') + src('model/bookwords.ts'), sheets = src('ui/Sheets.tsx') + src('book/Sheets.tsx') + src('book/Out.tsx') + src('planning/PlanSheets.tsx');
-const tools = ['ui/App.tsx', 'wide/Bars.tsx', 'comic/Planner.tsx', 'comic/Reader.tsx', 'game/Map.tsx', 'game/Play.tsx', 'book/Pages.tsx', 'editor/Pill.tsx'].map(src);
+const tools = ['ui/App.tsx', 'wide/Bars.tsx', 'comic/Planner.tsx', 'comic/Reader.tsx', 'game/Map.tsx', 'game/Play.tsx', 'book/PagesView.tsx', 'editor/Pill.tsx'].map(src);
 const PAGE_KEYS = ['Enter', 'Tab', 'Shift+Tab'];
 const KINDS: PrintedType[] = ['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'];
 const guides = Object.values(GUIDES) as Guide[];

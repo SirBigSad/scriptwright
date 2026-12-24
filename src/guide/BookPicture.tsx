@@ -6,7 +6,7 @@ import type { Letterface } from '../book/laid';
 import { loadDivider } from '../book/hyphens';
 import { printPages, typedPages } from '../book/pages';
 import type { Sheet } from '../book/pages';
-import { PagePicture } from '../book/Pages';
+import { PagePicture } from '../book/PagesView';
 import { bookSpot, firstPage } from './bookspots';
 import type { BookSpot } from './bookspots';
 import type { Guide } from './types';

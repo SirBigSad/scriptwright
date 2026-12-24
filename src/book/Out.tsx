@@ -14,7 +14,7 @@ import { keepArt } from '../comic/art';
 import { exportBook } from './exports';
 import type { BookFile } from './exports';
 import { faceFor } from './laid';
-import { PagePicture, usePages } from './Pages';
+import { PagePicture, usePages } from './PagesView';
 import { slug } from './pages';
 import { titleWords } from './text';
 import { useNovel } from './store';

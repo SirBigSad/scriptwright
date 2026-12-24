@@ -10,7 +10,7 @@ import { frontPages } from '../features/front';
 import { pageMargins } from '../features/print';
 import { scenesFor } from '../model/formats';
 import { FrontSheet, LINE, PX, PrintedPage } from '../ui/PageView';
-import { PagePicture } from '../book/Pages';
+import { PagePicture } from '../book/PagesView';
 import { faceFor, layOut } from '../book/laid';
 import type { Way } from '../book/store';
 import { editor, saveNow, toast } from '../ui/actions';
