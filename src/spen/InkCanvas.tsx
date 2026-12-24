@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { INK_COLORS, INK_SIZES, eraseAt, isEraser, mayDraw, outline, pressureOf } from './ink';
 import type { Stroke } from './ink';
-
-// A pen seen once stays seen while the app is open, on every canvas.
-let penSeen = false;
+import { penSeen, sawPointer } from './pen';
 
 export function inkColor(el: Element | null): string {
   return (el && getComputedStyle(el).getPropertyValue('--ink').trim()) || '#1E1B18';
@@ -25,7 +23,7 @@ export function InkCanvas({ w, h, strokes, onChange, label }: Props) {
   const [color, setColor] = useState<string>('ink');
   const [size, setSize] = useState<number>(INK_SIZES[1].value);
   const [rubber, setRubber] = useState(false);
-  const [pen, setPen] = useState(penSeen);
+  const [pen, setPen] = useState(penSeen());
   const undone = useRef<Stroke[][]>([]);
   const live = useRef<{ id: number; stroke: Stroke | null; erasing: boolean; base: Stroke[] } | null>(null);
   const latest = useRef(strokes);
@@ -66,8 +64,8 @@ export function InkCanvas({ w, h, strokes, onChange, label }: Props) {
   const change = (next: Stroke[]) => { latest.current = next; onChange(next); };
 
   const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (e.pointerType === 'pen' && !penSeen) { penSeen = true; setPen(true); }
-    if (!mayDraw(e.pointerType, penSeen) || live.current || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (sawPointer(e.pointerType)) setPen(true);
+    if (!mayDraw(e.pointerType, penSeen()) || live.current || (e.pointerType === 'mouse' && e.button !== 0)) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     const erasing = rubber || isEraser(e.nativeEvent);

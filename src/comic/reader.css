@@ -1,0 +1,69 @@
+/* The rough book, read. The room round the book is dark in every paper, so the pages are what is lit. */
+.rd { --room: #2B2723; --lamp: #F4EFE6; --soft-lamp: #C9C1B4; position: fixed; inset: 0; z-index: 60; overflow: hidden; background: radial-gradient(120% 90% at 50% 42%, color-mix(in srgb, var(--room) 84%, #fff), var(--room)); color: var(--lamp); outline: none; user-select: none; -webkit-user-select: none; }
+.theme-sepia .rd { --room: #33291D; }
+.theme-black .rd { --room: #000; background: #000; }
+.theme-contrast .rd { --room: #000; --lamp: #FFF; --soft-lamp: #FFF; background: #000; }
+.rd .cp { --cp-paper: #FFFEFB; --cp-in: #FFFEFB; --cp-ink: #1E1B18; --cp-soft: #857C70; }
+.theme-sepia .rd .cp { --cp-paper: #FBF5E6; --cp-in: #FBF5E6; --cp-ink: #2C2218; --cp-soft: #877659; }
+.theme-black .rd .cp { --cp-paper: #141312; --cp-in: #1B1A18; --cp-ink: #E4DFD7; --cp-soft: #8D867C; }
+.theme-contrast .rd .cp { --cp-paper: #FFF; --cp-in: #FFF; --cp-ink: #000; --cp-soft: #333; }
+.rd-stage { position: absolute; inset: 0; touch-action: none; cursor: default; overflow: hidden; }
+.rd-cam { position: absolute; left: 0; top: 0; width: 2000px; height: 1547px; transform-origin: 0 0; }
+.rd-cam.moving { will-change: transform; }
+.rd-book { position: absolute; inset: 0; perspective: 5200px; perspective-origin: 50% 40%; }
+.rd-paper { position: absolute; top: 0; width: 1000px; height: 1547px; overflow: hidden; background: #FFFEFB; box-shadow: 0 0 60px rgb(0 0 0 / .32); }
+.theme-black .rd-paper { background: #141312; box-shadow: 0 0 0 2px #3A3733; }
+.rd-paper.left { left: 0; } .rd-paper.right { left: 1000px; }
+.rd-paper > div { position: absolute; inset: 0; }
+.rd-paper.spread > div { width: 2000px; } .rd-paper.right.spread > div { left: -1000px; }
+/* The fold: each page darkens a little towards it. */
+.rd-paper::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+.rd-paper.left::after { background: linear-gradient(to left, rgb(0 0 0 / .2), rgb(0 0 0 / .05) 3%, transparent 9%); }
+.rd-paper.right::after { background: linear-gradient(to right, rgb(0 0 0 / .2), rgb(0 0 0 / .05) 3%, transparent 9%); }
+.rd-paper.spread::after { opacity: .5; }
+.rd-leaf { --shade: 0; position: absolute; top: 0; width: 1000px; height: 1547px; transform-style: preserve-3d; will-change: transform; }
+.rd-leaf.right { left: 1000px; transform-origin: 0 50%; } .rd-leaf.left { left: 0; transform-origin: 100% 50%; }
+.rd-leaf > div { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.rd-leaf > .back { transform: rotateY(180deg); }
+.rd-leaf .rd-paper { left: 0; }
+.rd-leaf > div::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgb(0 0 0 / .06), rgb(0 0 0 / .4)); opacity: var(--shade); }
+.rd-leaf.left > .front::after, .rd-leaf.right > .back::after { background: linear-gradient(to left, rgb(0 0 0 / .06), rgb(0 0 0 / .4)); }
+.rd-dim { position: absolute; box-shadow: 0 0 0 6000px color-mix(in srgb, var(--room) 88%, transparent); pointer-events: none; }
+.rd-strip { width: 1000px; } .rd-strip .cp { height: auto; }
+.rd-none { position: absolute; inset: 0; display: grid; place-items: center; font-size: 44px; color: #857C70; }
+.rd-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
+
+.rd-flow { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; padding: calc(58px + var(--safe-t, 0px)) 0 150px; }
+.rd-stretch { position: relative; width: min(100%, 720px); margin: 0 auto; background: #FFFEFB; }
+.theme-sepia .rd-stretch { background: #FBF5E6; } .theme-black .rd-stretch { background: #141312; }
+
+.rd-top, .rd-foot { position: absolute; left: 0; right: 0; display: flex; transition: opacity .18s, transform .18s; }
+.rd.bare .rd-top, .rd.bare .rd-foot { opacity: 0; pointer-events: none; } .rd.bare .rd-top { transform: translateY(-12px); } .rd.bare .rd-foot { transform: translateY(12px); }
+.rd-top { top: 0; align-items: center; gap: 6px; padding: calc(6px + var(--safe-t, 0px)) calc(12px + var(--safe-r)) 8px calc(8px + var(--safe-l)); background: linear-gradient(var(--room) 60%, transparent); }
+.rd-top > div { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; }
+.rd-top b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--ts, 1)); font-weight: 600; }
+.rd-top span { margin-left: auto; flex: none; font-size: calc(13px * var(--ts, 1)); color: var(--soft-lamp); font-variant-numeric: tabular-nums; }
+.rd-foot { bottom: 0; flex-direction: column; align-items: center; gap: 4px; padding: 12px calc(12px + var(--safe-r)) calc(10px + var(--safe-b)) calc(12px + var(--safe-l)); background: linear-gradient(transparent, var(--room) 30%); }
+.rd-line { display: flex; align-items: center; gap: 6px; width: min(100%, 640px); }
+.rd-line input { flex: 1; min-width: 0; height: 44px; margin: 0; background: none; accent-color: var(--lamp); cursor: pointer; }
+.rd-ways { display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.rd-btn { flex: none; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; }
+.rd-btn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.rd-seg { display: flex; border-radius: 12px; background: color-mix(in srgb, var(--lamp) 12%, transparent); }
+.rd-seg button, .rd-flag { min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: none; color: var(--soft-lamp); font-size: calc(13px * var(--ts, 1)); font-weight: 600; white-space: nowrap; }
+.rd-seg button[aria-pressed=true], .rd-flag[aria-pressed=true] { background: color-mix(in srgb, var(--lamp) 22%, transparent); color: var(--lamp); }
+.theme-contrast .rd-seg button[aria-pressed=true], .theme-contrast .rd-flag[aria-pressed=true] { background: #FFF; color: #000; }
+.rd-flag { border: 1px solid color-mix(in srgb, var(--lamp) 26%, transparent); }
+.rd :focus-visible { outline: 2px solid var(--lamp); outline-offset: 1px; }
+.rd .rd-flow:focus-visible, .rd:focus-visible { outline: none; }
+@media (hover: hover) { .rd-btn:hover, .rd-flag:hover, .rd-seg button:hover { background-color: color-mix(in srgb, var(--lamp) 14%, transparent); } }
+.rd-hint { margin: 2px 0 0; font-size: calc(12px * var(--ts, 1)); color: var(--soft-lamp); text-align: center; }
+/* On a PC everything at the foot is in one line. */
+@media (min-width: 900px) {
+  .rd-foot { flex-direction: row; justify-content: center; flex-wrap: wrap; gap: 4px 18px; } .rd-line { width: 420px; } .rd-hint { flex-basis: 100%; margin: 0; }
+  .rd-seg button, .rd-flag { min-height: 36px; }
+}
+@media (max-width: 380px) { .rd-seg button, .rd-flag { padding: 0 10px; } }
+@media (max-height: 480px) { .rd-hint { display: none; } }
+@media (prefers-reduced-motion: reduce) { .rd-top, .rd-foot { transition: none; } }
+.rd ~ .toast { bottom: calc(150px + var(--safe-b, 0px)); left: 50%; transform: translateX(-50%); }

@@ -1,0 +1,120 @@
+import type { Guide } from './types';
+import { START, lastStep, look, make } from './shared';
+import { sampleGame } from './samples';
+
+export const GAME_GUIDE: Guide = {
+  format: 'game', a: 'a game script',
+  lead: 'In a game the reader decides. You write a scene as you would any scene, then offer choices, and say where each one leads. The app numbers everything, draws the story as a map, and lets you play it as you go. There is no code to learn.',
+  parts: [
+    { type: 'scene', name: 'Scene', says: 'A place in the story with a name of its own. The number is worked out. Choices lead to scenes.', art: true },
+    { type: 'action', name: 'What happens', says: 'What the player sees and hears.', art: true },
+    { type: 'character', name: 'Speaker', says: 'Who says the line.' },
+    { type: 'paren', name: 'How it is said', says: 'Direction for the voice actor. It stands beside the name.' },
+    { type: 'dialogue', name: 'Line', says: 'What they say. Every line has an id that never changes, for its voice file and its translation.' },
+    { type: 'shot', name: 'Choice', says: 'Something the player can do. What is written under it, a little further in, happens only if they pick it.', art: true },
+    { type: 'transition', name: 'Where paths meet', says: 'After a choice, the story comes back together here and goes on for everyone.' },
+    { type: 'shot', nth: 2, what: 'leads', name: 'Where it leads', says: 'The scene this choice goes to. On the map it is a line from one card to another.', art: true },
+    { type: 'shot', nth: 2, what: 'sets', name: 'What is remembered', says: 'Something the game keeps in mind from now on: she has the key.' },
+    { type: 'shot', nth: 4, what: 'if', name: 'Condition', says: 'This choice is there only if something is so. On the map its line is broken.', art: true },
+  ],
+  kinds: {
+    scene: 'A new scene. Give it a short name you will recognise on the map. A name that begins with `Barks` makes a list of short lines instead.',
+    action: 'What the player sees and hears, in the present.',
+    character: 'Who speaks. Names you have used are offered again.',
+    paren: 'How the line is said, for the voice actor: `(tired)`, `(over the radio)`.',
+    dialogue: 'The words that are spoken. One thought to a line: each one is recorded by itself.',
+    transition: 'Where the story goes when there is nothing to choose: to a scene, to an ending, or back together after a choice.',
+    shot: 'What the player can do, in a few words: `Answer him`. Two or more in a row are offered together.',
+  },
+  chapters: [
+    { id: 'page', title: 'A real page and its map', parts: [{ p: 'A game script as it prints, and the same scenes on the branch map. A number means the same thing on both.' }, { picture: true }] },
+    { id: 'lines', title: 'Making each line', parts: [
+      { p: 'Say what a line is, and the page numbers and places it. The buttons at the foot of the page on a phone, and above it on a PC, name the kinds.' },
+      { kinds: true },
+      { p: '[key:Enter] after a choice goes to what happens next, or to the next choice if this one leads to a scene already. After a line it goes to the next speaker, and on an empty one back to what happens.' },
+    ] },
+    { id: 'choices', title: 'Choices', parts: [
+      { p: 'With the caret on a choice, a row of small buttons says how things stand with it. [top:story-to|Leads to…] picks its scene, and [top:story-new|New scene for it] makes one. What you pick is written under the choice, on the page and in print.' },
+      { list: [
+        '*Let something happen first.* Write under the choice. Those lines stand a little further in: they belong to it.',
+        '*Bring the paths together.* Make a [line:transition] line and choose *The paths meet again*. What follows is for everyone.',
+        '*A choice within a choice.* [top:story-in|Move in] puts one inside the one above it, up to three deep.',
+        '*Only once.* [top:story-once|Only once] takes a choice away after it was picked.',
+        '*An ending.* A [line:transition] line, then *The story ends*. Give it a name: `The light holds`.',
+      ] },
+      { p: 'A link holds on to the scene itself, not to its name or number. Rename it, move it, put ten scenes before it: every link still arrives.' },
+    ] },
+    { id: 'remember', title: 'What the game remembers', parts: [
+      { p: 'A game can keep things in mind: a key, a number of coins, how far somebody trusts you. You give each a plain name, and choose what it is: a yes or no, a number, or words.' },
+      { list: [
+        '*To change one,* put the caret on a choice and press [top:story-set|Remember…]. “Then Has the key becomes yes.”',
+        '*To wait for one,* press [top:story-if|Only if…]. “Only if Has the key is yes.” It works for a choice, a speech, what happens, and where the story goes.',
+        '*To see them all,* open [menu:What the game remembers]. Each one says where it is changed and who asks for it.',
+      ] },
+      { p: 'Begin with one or two. A story that remembers one thing, and shows that it does, feels more alive than one that remembers twenty.' },
+    ] },
+    { id: 'map', title: 'The branch map', parts: [
+      { p: '[top:story|Branch map] shows every scene as a card, with its choices on it and a line from each to where it leads. It draws itself from the script, from left to right.' },
+      { list: [
+        '*Link a choice.* Drag the dot at its right edge to a scene. Let go over an empty place, and a new scene is made there.',
+        '*Move a card.* Drag it where you like. On a phone, hold it first.',
+        '*Change a choice.* Press its words on the card.',
+        '*A broken line* has a condition. A card with a broken edge is a scene nobody can get to yet.',
+        '*A list* is there too, if you would rather read than look.',
+      ] },
+      { p: 'On a PC the map can stand beside the script and follow where you write.' },
+    ] },
+    { id: 'play', title: 'Play it, and check it', parts: [
+      { p: '[top:map-play|Play] reads the story to you as a player meets it. Pick a choice, go one back, start again. You can start from any scene. It plays the script as it is this minute.' },
+      { list: [
+        '*Remembers* shows what the game keeps in mind. Before your first choice you can change it there, to try another way.',
+        '*The count of endings* opens *Seen so far*. It counts the scenes, lines and choices you have met, and offers one you have not.',
+        '*Press any line,* and one more press takes you to its place in the script.',
+      ] },
+      { p: '[menu:Check the story] lists what is certainly wrong: a choice that leads nowhere, a scene nobody can reach, a circle with no way out, a thing that is asked for and never set. Each one takes you to its place.' },
+    ] },
+    { id: 'send', title: 'For actors and for the game', parts: [
+      { p: '*Every line has an id.* It is made when the line is, and stays the same however you edit or move it. The voice file and the translation are named after it. [in:look/page-lineIds|Show the line ids] in [menu:Look] puts them in the margin.' },
+      { list: [
+        '[in:files/export-voice|Recording script] gives each actor their own part: the line, how it is said, the line before it, and boxes to tick the takes.',
+        '[in:files/export-lines|Every line, for Excel] has a row for each line, with an empty column for a translation.',
+        '[in:files/export-ink|Ink] and [in:files/export-yarn|Yarn Spinner] are two ways games hold a story. Hand the file to whoever builds the game: scenes, choices, conditions and endings are all in it.',
+      ] },
+      { p: '*Barks* are the short things people say while you play: `Not that way.` Name a scene `Barks: In the lamp room`. In it, say when: `When: the player stands still`, then the speaker and the line.' },
+      { p: 'All of it is in [menu:Export], with the usual PDF and Word. [menu:Reports] has the lines for each actor, and the shortest and longest way through.' },
+    ] },
+    { id: 'slips', title: 'Common slips', parts: [{ slips: [
+      { no: 'Go left. Go right.', yes: 'Follow the music. Follow the smell of smoke.', why: 'A choice is only a choice if the player can guess what they are choosing.' },
+      { no: 'Yes. Sure. Of course.', yes: 'Yes. Only if you come with me.', why: 'Three ways to say one thing feel like none.' },
+      { no: 'Every choice opens a new story', yes: 'Two ways, and then they meet again', why: 'A story that splits at every choice is soon too long to write. Let paths meet, and let the game remember which way it was.' },
+      { no: 'He speaks for six lines before you can do anything', yes: 'Two lines, a choice, two lines', why: 'A player wants to play. Break a long speech with a small choice.' },
+      { no: 'The bad ending comes from nowhere', yes: 'The rope was frayed when you took it', why: 'An ending should be the player’s own doing, looking back.' },
+    ] }] },
+    { id: 'glossary', title: 'Words you will hear', parts: [{ words: [
+      ['Branch', 'A path that only some players see.'],
+      ['Node', 'What a game’s builders may call a scene or a passage.'],
+      ['Variable, flag', 'What the game remembers. A flag is a yes or no.'],
+      ['Condition', 'What has to be so before a line or a choice is there.'],
+      ['Hub', 'A scene the player comes back to, with several ways out.'],
+      ['Bark', 'A short line spoken while the player does something else.'],
+      ['VO', 'Voice-over: everything the actors record.'],
+      ['Line id, or string id', 'The name of one line for good, on its sound file and in every language.'],
+      ['Localisation', 'Translating a game, and making it feel at home.'],
+      ['Dead end', 'A place where the story stops and nobody meant it to.'],
+    ] }] },
+  ],
+  steps: [
+    { say: START },
+    make('shot', 'You are at the end of scene 2, on an empty line. Make it a [line:shot], and type something the player can do there: `Call down to the boat`.'),
+    look('Now say where it leads. Press [top:story-to|Leads to…] just by the line buttons, and choose a scene.', 'story-to', { linked: true }),
+    make('action', 'Something can happen on the way. Press [key:Enter], then [line:action], and write it: `The wind takes her voice.` It stands under the choice, because it belongs to it.'),
+    make('character', 'Press [key:Enter], then [line:character], and type who speaks: `INES`.'),
+    make('dialogue', 'Press [key:Enter] and write the [line:dialogue]. It has an id of its own already.'),
+    look('Look at the whole story. Open the [top:story|Branch map]: your choice is on the card of scene 2, with a line to where it leads.', 'story', { view: 'story' }),
+    look('Now be the player. Press [top:map-play|Play], and pick your way to the oil store to find your own choice there. Nothing you do here changes the script.', 'map-play', { view: 'play' }),
+    { say: 'Play for as long as you like. *Back one* takes back a choice, and pressing a line shows the way to it in the script.' },
+    lastStep('a game script'),
+  ],
+  sample: sampleGame,
+  game: true,
+};

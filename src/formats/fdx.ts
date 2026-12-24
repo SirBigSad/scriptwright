@@ -6,7 +6,7 @@
 //  - attributes of a paragraph that Scriptwright has no field for are kept in block.fdx.attrs;
 //  - every other part of the file (settings, SmartType lists, revisions table…) is kept whole in
 //    script.fdx and written back in the same order.
-import { emptyTitlePage, makeBlock, newScript, uid } from '../model/ast';
+import { creditOf, emptyTitlePage, makeBlock, newScript, uid } from '../model/ast';
 import type { RevisionSet } from '../model/ast';
 import type { Block, BlockType, Script, SceneMeta, TitlePage } from '../model/ast';
 import { fromRuns, toRuns } from './emphasis';
@@ -285,7 +285,7 @@ function titleXml(tp: TitlePage): string {
   let c = '';
   for (let k = 0; k < 12; k++) c += P('', 'Center');
   c += P(tp.title.toUpperCase(), 'Center') + P('', 'Center');
-  if (tp.credit) c += P(tp.credit, 'Center') + P('', 'Center');
+  if (creditOf(tp)) c += P(tp.credit, 'Center') + P('', 'Center');
   if (tp.author) for (const l of tp.author.split('\n')) c += P(l, 'Center');
   if (tp.source) c += P('', 'Center') + P(tp.source, 'Center');
   for (let k = 0; k < 10; k++) c += P('', 'Left');

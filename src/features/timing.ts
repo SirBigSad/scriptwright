@@ -28,7 +28,7 @@ export interface Runtime { total: number; scenes: SceneTime[]; acts: ActTime[]; 
 /** The estimated running time: the whole script, each scene, each act. */
 export function runtime(blocks: readonly Block[], P: Profile = SCREENPLAY): Runtime {
   const rows = scenesFor(blocks, P);
-  // A comic is read, not played: only the words in its balloons take time (read aloud).
+  // A comic is read, and a game waits for its player: only what is said takes time (read aloud).
   const spokenOnly = !!P.auto.shot;
   const out: SceneTime[] = [];
   let talkAll = 0, total = 0;

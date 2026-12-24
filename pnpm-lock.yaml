@@ -59,6 +59,9 @@ importers:
       fflate:
         specifier: ^0.8.4
         version: 0.8.4
+      hyphen:
+        specifier: 1.14.1
+        version: 1.14.1
       idb:
         specifier: ^8.0.4
         version: 8.0.4
@@ -84,6 +87,9 @@ importers:
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.17.0(jiti@2.7.0))
+      '@mnbroatch/bondage':
+        specifier: 4.2.4
+        version: 4.2.4
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0))
@@ -114,6 +120,9 @@ importers:
       globals:
         specifier: ^17.15.0
         version: 17.15.0
+      inkjs:
+        specifier: 2.4.1
+        version: 2.4.1
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
@@ -384,6 +393,9 @@ packages:
 
   '@keyv/serialize@1.1.1':
     resolution: {integrity: sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA==}
+
+  '@mnbroatch/bondage@4.2.4':
+    resolution: {integrity: sha512-cPN7T/MqkXoI2Uc79UDw4vzpy8ukMAO7cJwYGb2IUAORhSHvC5XUdE8JnJLvroA1qrMQaYIxkRulV1IhwXOoJQ==}
 
   '@napi-rs/canvas-android-arm64@1.2.1':
     resolution: {integrity: sha512-CtM+0Xieqc8jMyIm6sPLbnvDut4/BmSAP+HQnbbwPcw3ZG+bY1NhwndtpOzAPcNbIPyWuiShSF99/Ja7vYeXbw==}
@@ -1170,6 +1182,9 @@ packages:
     resolution: {integrity: sha512-7itCHBx6OrPuJRWo+0DpqQUg5D065a+njwbfZnjg6+Hkhvrsgbo5B9ZLRVn6EaAIzy94pqPp9YuOPPtfQsBg0Q==}
     engines: {node: '>=22.18.0'}
 
+  hyphen@1.14.1:
+    resolution: {integrity: sha512-kvL8xYl5QMTh+LwohVN72ciOxC0OEV79IPdJSTwEXok9y9QHebXGdFgrED4sWfiax/ODx++CAMk3hMy4XPJPOw==}
+
   idb@8.0.4:
     resolution: {integrity: sha512-jd0ITCrN+Zah4J7R/Z2jnR3W7A4BXDAjmo62MwWuSjxCiueUAf7X5rbodEdidWzeknwXHmLpdZkoiiCppNi30Q==}
 
@@ -1191,6 +1206,10 @@ packages:
   ini@4.1.3:
     resolution: {integrity: sha512-X7rqawQBvfdjS10YU1y1YVreA3SsLrW9dX2CewP2EbBJM4ypVNLDkO5y04gejPwKIY9lR+7r9gn3rFPt/kmWFg==}
     engines: {node: ^14.17.0 || ^16.13.0 || >=18.0.0}
+
+  inkjs@2.4.1:
+    resolution: {integrity: sha512-UMM073hB7QoUtYBMuc2smf+zOIA8fPyNAZzedJfCVfm0v5qIX+EJBs1KgBBMEdO7CKExqESi9skDJVw3njqofA==}
+    hasBin: true
 
   is-docker@2.2.1:
     resolution: {integrity: sha512-F+i2BKsFrH66iaUFc0woD8sLy8getkwTwtOBjvs56Cx4CgJDeKQeqfz8wAYiSb8JOprWhHH5p77PbmYCvvUuXQ==}
@@ -2114,6 +2133,8 @@ snapshots:
 
   '@keyv/serialize@1.1.1': {}
 
+  '@mnbroatch/bondage@4.2.4': {}
+
   '@napi-rs/canvas-android-arm64@1.2.1':
     optional: true
 
@@ -2786,6 +2807,8 @@ snapshots:
 
   hookified@3.3.0: {}
 
+  hyphen@1.14.1: {}
+
   idb@8.0.4: {}
 
   ignore@5.3.2: {}
@@ -2797,6 +2820,8 @@ snapshots:
   inherits@2.0.4: {}
 
   ini@4.1.3: {}
+
+  inkjs@2.4.1: {}
 
   is-docker@2.2.1: {}
 

@@ -84,9 +84,95 @@
   - Native change: `TodayPlugin.java` gains `secure`, `MainActivity.java` reads the remembered setting before `super.onCreate`. Type-checked here with `javac` against `android-all` and the stand-ins; not built into an APK here.
   - Not tested: any of it on a real phone or PC. `FLAG_SECURE`, the cover in the recent-apps picture, a real Keystore or Credential Manager failure, and the automatic-backup lines (a browser has no backup folder, so that sheet cannot be opened in the browser test; its rules are unit-tested and Help is checked).
 
+- **The PC workspace** (stage 1 of the PC and graphic-novel work). In a window 900 px or wider the app is a workspace; under that nothing changed.
+  - Built: left sidebar (Scenes or Pages with panels, Scripts, Tools; filter, drag, width, Ctrl+\); right sidebar (everything about the scene, edited in place; the reference drawer as its second tab); Find anything (Ctrl+K); one registry of commands with their keys (F1 lists them); sheets as centred dialogs, wide ones in columns; zoom; two pages side by side; status bar; the pill as a toolbar; right-button menus; focus mode (F11); files dropped on the window; split view; choosing several cards; card size.
+  - Way-in changes in `tests/ui.mjs` for the wide size only: a selector that starts with `.side` first opens the sidebar tab it is in; the status text is looked for in `.title` or `.foot`. No check was removed.
+  - Not tried: a real Windows PC. Full screen, dropped files, Paste from the menu and Shift with the right button are proved in Chromium only; each has a step in Try this build.
+  - Still to come: the Windows shell. They go into `DOCK_TABS`, `SPLITS` and `commandList.ts`.
+
+- **Guides, tours and the research polish** (stage 2 of the PC and graphic-novel work): screenplay, stage play, sitcom and radio.
+  - Built for all four: How this format works (Help, the menu, New script, Ctrl+K), with a numbered picture of a real page; a short tour on a practice script; tips on empty lines (Look turns them off); Before you send it, and Clean copy to send (Export).
+  - Screenplay: pages as before to the letter (fingerprint and 400 made-up scripts compared with the old code). New: a switch for plain headings.
+  - Stage play: directions keep a clear line below, no slant; Cast, place and time page; act-scene-page numbers (I-2-16) by choice; sung lines.
+  - Sitcom: scenes lettered, who is in the scene counted live, (HOW) runs into the speech, entrances and exits underlined; both automatic parts can be turned off.
+  - Radio: cues numbered down each page as before, or plain scenes by choice; where the voice stands is offered in brackets; a sound said too vaguely is listed in Check, never while writing.
+  - An older stage play or sitcom can come out at a different number of pages; Look says so. No word is changed.
+  - Fixed on the PC: the buttons over the page keep to one row; messages stand in the foot bar; the list, foot and split cards name the same scene. Fixed everywhere: the lines that show where a page ends stood a little too low and ran through the first line of the next page.
+  - Chosen where the research was not sure: plain page numbers in a play (act-scene-page is common but older); numbered cues for radio (both ways are in use); bold headings stay on in a screenplay; one inch margins and the sitcom's exact indents differ from show to show and no house style could be confirmed. The research pages were read as search quotes, not opened.
+  - Changed on purpose in `tests/ui.mjs`: the stage play's (HOW) button is called How, not Aside. The unit test of the sitcom's bracket follows its new place.
+  - Not tried: a real phone or PC; a printed copy of any of the four.
+
+- **The graphic novel** (stage 3 of the PC and graphic-novel work): the standard script layout, the page planner, its guide.
+  - The script page: each comic page on its own sheet, PAGE ONE (FOUR PANELS), spreads as PAGES TWO AND THREE, `Panel 1.` starting again on each page, the words under their speaker, balloon numbers starting again, PAGE ONE (CONTINUED), title, issue and writer on top. The same in the editor, the page view, PDF, Word, RTF and web page. The first look (names beside the balloons) is a choice in Look. No word of an older script changes; its number of sheets can.
+  - The page planner: ready-made layouts for 1 to 9 panels and a usual one for any count, edges to drag, split and join, gutters, art to the edge of the paper, small panels over the page, drawing in a panel, balloons from the script's own lines, facing pages and page turns, the whole book. On the PC a view of its own (Alt+8), beside the script, with keys, right-button menu and inspector. One undo for all of it.
+  - The guide: a five-page sample of its own (Low Tide), the script page beside the drawn page with the same numbers, eight chapters, a tour that goes through the planner. Cards, map, outline and lists use comic words, with small pages where they help.
+  - Sync: plans merge page by page and panel by panel. Two different drawings for one panel: the newer stands, the other is under Kept copies.
+  - Changed on purpose in the tests: the wording and case of comic headings, and names above the balloons instead of beside them (`tests/ui.mjs`, `formats.test.ts`, `desk.test.ts`).
+  - Typing in the 200-page comic was compared with the build before, one after the other with the processor slowed four times: about the same (it swings by a fifth from run to run).
+  - Not tried: a real S Pen, a real phone or PC, the Word file in Word itself. The limits (25 words a balloon and so on) are habits that many publishers share, not one house's rule.
+- **The rough book** (stage 4): reading, finishing and handing over a graphic novel.
+  - Reading: the reader fills the window (it does not use the browser's own full screen). Facing pages where the window is wider than tall, else one page or a spread; a leaf that turns and follows the finger; panel by panel; swipe, tap sides, keys. Closing it leaves the planner at the page that was read.
+  - Direction, per script: left to right, right to left, or one long scroll. Pages the writer never touched follow by themselves. Pages with a layout, a drawing or a placed balloon are asked about: left as they are (each then says so, with a button to follow the book) or turned over (panels change sides, drawings are not flipped). Either way one undo. In a scroll a page is one stretch, a spread is an ordinary stretch, and there are no turns.
+  - Seven steps from script to done, for one page or many, with a line over the book that counts and filters. Pictures of drawn pages: shrunk to 1600 px on the long side with a small one for lists, behind the balloons, Rough or Picture. On the device and in backups; sync carries only that there is one, and the other device says so.
+  - Crowded pages and wordy balloons: marked in the book, listed under the page and in Check the format, each line leads to its place; one switch turns it off.
+  - Files: lettering script (Word, RTF), rough book (facing, single, all in small), artist's pack. Vector, with progress and Stop. 200 pages of the artist's pack took about two seconds in desktop Chromium, never holding the app for more than a tenth of a second.
+  - Also: short automatic tails; balloons keep clear of a small panel set over theirs; the book opens at its top; the page view shows bold, slanted and underlined words in every format, with the same page count.
+  - Left out: single-panel pictures (a picture is for a whole page), pictures through sync, Chinese, Japanese and Korean letters in the PDFs (a question mark is printed, and the app says so), bleed and crop marks for a printer.
+  - Not tried: a real phone, S Pen or PC; the files in Word itself (looked at in LibreOffice); a PDF of a long book full of pictures on a phone, which will be large.
+
+- **The game script** (stage 5): a format for a story the player walks through.
+  - The page: numbered scenes, what happens, speaker, how it is said, line, choices. Under a choice stands in plain words where it leads, when it is offered and what the game then remembers. What belongs to a choice stands in, three deep at most; paths can meet again; endings have names; short reactive lines (barks) stand in scenes of their own with what sets them off. Nothing is typed as code: everything is picked from the chips over the line buttons or from a sheet.
+  - Links hold on to the scene itself, through renaming, moving and sync. A deleted scene leaves the link visibly broken, with its name. Every spoken line and choice has an id that never changes; Look shows or hides them.
+  - The branch map: laid out by itself, scenes can be moved, a dot dragged to a scene links, to an empty place makes one. A list on small phones. On the PC a view (Alt+9), beside the script, with keys, right-button menu and inspector.
+  - Playing it (Alt+P on the PC): from the start or any scene, back one, what is remembered, what was seen, and to the script at any line. "Seen" lasts until the app is closed.
+  - Check the story: only what is certain, each with a way to its place.
+  - Files: recording script per actor (PDF, Word), every line (Excel, CSV), Ink, Yarn Spinner. The Ink file is compiled and played by `inkjs` in the tests and agrees with the app over many made-up stories. The Yarn file is played by a third-party runner, not by Yarn Spinner itself.
+  - Also: the button that ends marking pages in a comic says Stop marking (it said Done, like the step Done); the book's count is short enough to fit ("5 pages, 1 spread").
+  - Less work while typing, in every format: marks beside the lines were worked out twice after every pause, and a hidden copy of the scene list was drawn anew for every letter on the phone.
+  - Typing, old build and new one after the other with the processor slowed four times: the long screenplay and comic about the same. A game of 300 scenes (226 pages) takes 93 to 118 ms a letter there, around the limit of 100 in `tests/long.mjs`, which it does not always pass; at full speed 13 to 23 ms.
+  - Left out: words the game remembers printed inside a line ("Hello, NAME"), numbers with decimals, a character limit per line, pictures and sound, opening Ink or Yarn files. In a Final Draft or Fountain file links, only-once and depth come back; conditions and what is remembered stay in it only as words to read. Lines pasted into another script leave their links behind.
+  - A device on build 26 or older shows a game script as a screenplay until it is updated; nothing is lost (see The last stage).
+  - Not tried: a real phone or PC, Yarn Spinner, Unity, Excel and Word themselves (looked at in LibreOffice).
+
+- **Books** (stage 6): a format of its own for a novel or any other book of prose.
+  - Writing: Literata on a page of comfortable width, first lines set in except after a heading or a break, slanted and bold words shown as such with their marks dimmed, quotes and dashes curled as typed (Look turns it off, one Undo takes it back). Parts, chapters numbered live, pages before and after the story, breaks, quotes and letters, verse.
+  - Chapters: list with word counts, drag to move, split at the caret, join with the one before, a target for each; board, outline, cards, takes, snapshots, notes, characters and places in a book's words. Book target with a day and what that means per day. Check the manuscript names only what is certain, never style.
+  - Pages view: Printed book (facing pages) and Manuscript, from the same layout as the files.
+  - Files: manuscript for Word and PDF, printed inside pages as PDF in real sizes with embedded fonts, e-book (EPUB 3) with a cover, RTF, web page, Markdown, plain text, Final Draft, Fountain. Bringing in a Word or text file shows its chapters first.
+  - epubcheck 5.1.0 finds no errors or warnings in the sample and in a novel of 150,000 words. It is run by hand and is not in the repo.
+  - Also: lists count a game's story scenes the way its map does (reactive lines apart); going back to a snapshot brings back what a game remembers and a book's choices too; on a phone the hidden copy of the menu is no longer drawn at all.
+  - Way-in changes in the browser tests: on a phone the list of scripts is read with the menu open (`scripts()` in `tests/ui.mjs`), because the hidden copy is gone. Nothing else was loosened.
+  - Typing with the processor slowed four times: old build and new one turn by turn, 90 letters each: screenplay 55 and 54 ms, comic 79 and 85, game 108 and 107 (middle values, within the noise of the machine). The novel of 150,000 words: about 22 ms at full speed, 117 to 144 slowed, so over the limit of 100 there, as the long game often is. Most of it is the browser laying out one page of thousands of lines, so no safe way under the limit was found; what is left is to cut the page into pieces or to let the rest of the screen wait for the letter, and both change how the editor works.
+  - From a review of the files: words above the first heading are in the game files, the lettering script and the artist's pack; Word files are read with nested tables, content controls, text boxes and footnotes (as notes); long conditions and scene names are whole in the recording script. Known and left: in a comic, dialogue with no speaker above it is not in the lettering script.
+  - Left out: footnotes, pictures and tables inside a book, an index, colour, a cover for the printed book, drop capitals, a Kindle file (its shop takes the EPUB). Names like Prologue and "Chapter" are known in English only. A letter the book's font cannot draw prints as "?" and is counted.
+  - Hyphenation: the package `hyphen` (ISC); its patterns come from the TeX collection. The terms of all six languages are checked and carried (see The last stage).
+  - The same for a book.
+  - Not tried: a real phone or PC, a printed copy, Word itself (looked at in LibreOffice), a real e-reader, a shop's own check.
+
+- **What’s new for this round** (the PC workspace, guides, graphic novels, game script, book, Windows and the fixes from three reviews) is id `studio1` in `src/ui/news.ts`.
+- **The last stage** (stage 7): Windows itself, safety between versions, licences, polish.
+  - Windows: .fdx, .fountain and .scriptwright files open here; Word, PDF, text, Markdown and JSON only offer it under "Open with". One window; a second start hands its file over. A file waits for the lock. The window has the script's name, its old size and place, and is never off screen. Closing saves first, for at most 4 seconds. F11 through the shell. Print through the system's box (Ctrl+P). Narrow permissions and a tight content security policy.
+  - Tried on Linux with the real shell: opening, handing over, title, F11, closing (also with a frozen page), size and place. The Windows program and installer were also built here for a check, but never run. Not proved: the registry entries, double-press and "Open with", the window coming to the front, WebView2's print box, several monitors, Credential Manager.
+  - Tauri's installer makes the app the current user's default for .fdx and .fountain unless Windows holds a choice the writer made. Uninstalling gives it back.
+  - Safety: build 26 drops the parts it does not know and sends the rest back with the same stamp, so a sync used to read that as "removed". `Script.marks` tells the difference. Tested against build 26's own code in both orders. A new backup opens in build 26 with every word, books and games as screenplays, without the new parts.
+  - Typing: `content-visibility` and `contain` on the lines were measured at a quarter of the processor's speed, old and new in turn. No gain that held (sometimes slower), so the page is as it was: the long game and the 150,000-word novel stay over 100 ms there.
+  - Licences: the terms of the hyphenation patterns allow shipping (en-gb, fr, de MIT; es MIT; pt BSD; en-us its own permissive notice). Credits and licences lists all parts for the app, Windows and Android. Libraries that AndroidX brings along by itself are not listed one by one.
+  - First start on a PC: a band over the example script asks what to write, with every format and Open a file.
+  - Left out: recent files and a taskbar jump list.
+- **Ten faults that could lose writing** (after an independent review; What's new unchanged).
+  - Fixed: opening the script that is already open; joining chapters, and headings typed away or turned into another kind (takes, links, pictures and items on the card now move along); going back to a snapshot (drawings come back too); pictures, covers and files read while a sync runs; drawings that could not be written (tried again, not called saved); drawings read in during a start; drawing on a panel whose drawing was not in memory; Undo after switching takes; a script that holds both a comic plan and game links; choices taken off on two devices; a kept comic page put back with its layout and drawings.
+  - Limits: the three last saves and snapshots from older builds hold no drawings, and the app says so. A snapshot's drawings take room on the device for as long as a snapshot names them, each state once.
+  - Tests: `src/features/cards.test.ts`, `src/store/snapshots.test.ts`, `src/sync/removed.test.ts`, and `tests/safe.mjs` in a browser (19 cases, also run by `tests/ui.mjs`; 18 of them fail on the code before). Not tested by itself: typing while a backup is being opened, which is now held still like a sync.
+- **Twenty-one faults found by using the app by hand** (What's new unchanged).
+  - Writing: italic, bold and underline end when pressed again and leave no marks behind; deleting or moving a scene and joining a chapter keep the caret, the lists and the page together, and the keyboard on the page.
+  - Tours: every one can be followed to the letter; a step goes on only for a new line of the kind asked for, and says so when the line just written was changed instead.
+  - Comics: words on the Panel line count as what the panel shows; on a PC a new panel's description is written beside the page; words with no speaker are in the lettering script as “Speaker not named”; a spread counts as two pages everywhere.
+  - Files: no “Written by” without a name; no number on an empty radio line; chapters of a game script are notes in Ink and Yarn and stand before the scene in the lists.
+  - Tests: `src/features/use.test.ts` and `tests/use.mjs` (in a browser, also run by `tests/ui.mjs`).
+
 ## Next
 
-Nothing is planned. The owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
+The real build on GitHub, then the steps in Try this build on the PC and the phone. Earlier the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
 
 ## Key files
 
@@ -109,12 +195,12 @@ Nothing is planned. The owner asked what Final Draft has that this does not; the
 - The page view on screen still shows emphasis marks as plain text; only the PDF draws bold, italic and underline.
 - The PDF reads emphasis back onto wrapped lines letter by letter (`Emphasis` in `pdf.ts`); if it ever loses its place, the letters print plain, never wrong.
 - Find shows the first 60 places and goes to the line, not to the exact word.
-- Update both devices before writing character cards or plotlines: a device still on build 12 writes scripts without them, and the newer device may read that as "removed there".
+- Plotlines and character cards are older than `Script.marks` and not covered by it: a device still on build 12 writes scripts without them, and the newer device may read that as "removed there". From build 26 on this cannot happen.
 - In the PDF, a character name with emphasis that is long enough to wrap is styled on its first line only.
 - The browser test on GitHub failed once in three runs (a page reload after a PDF export did not come back within 30 seconds; cause not found, never seen on this machine). The workflow runs it a second time before stopping the build and leaves a warning on the run.
 - Sync by itself has only run against the stand-in GitHub. The backup reminder cannot make a file by itself on Android (the share sheet needs a person); automatic backups (Settings) write into a folder instead and need no share sheet.
 - Deleting a script leaves its episode slot in a series marked "This script was deleted" until taken out.
-- Tauri's content security policy is off (`null`) until it can be tried on Windows; the Windows icon is an upscaled 432 px image.
+- The Windows icon is an upscaled 432 px image.
 - On Android, saving a file goes through the share sheet; "Open with" cannot see the file's name, so the type is read from its contents.
 - Known and left, from the review: an untouched Final Draft dual dialogue that holds a paragraph which is not speech comes back un-paired (its words are kept); editing a scene heading drops Final Draft scene properties other than the summary; an underlined or italic run that itself contains `_` or `*` goes out with the marks as plain characters.
 - Sync has only ever talked to a stand-in GitHub (`tests/fakehub.mjs`), never the real one: the requests follow GitHub's documented git data API, but a real token, a real repo and a real phone have not been tried. The first real sync is the test.

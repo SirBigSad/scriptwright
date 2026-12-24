@@ -12,9 +12,11 @@ import { sceneOf } from '../model/rules';
 import { platform } from '../platform';
 import { simplify } from '../spen/ink';
 import type { Sketch, Stroke } from '../spen/ink';
-import { getSketches, listScratch, listScripts, listShows, loadScript, putScratch, putShow, putSketch, saveScript } from '../store/db';
+import { getSketches, listScratch, listScripts, listShows, loadScript, putScratch, putShow, saveScript } from '../store/db';
 import { newScript } from '../model/ast';
-import { closeSheet, editor, goToBlock, hooks, openScript, saveNow, setSceneMeta, setView, toast, updateScript } from './actions';
+import { closeSheet, editor, goToBlock, hooks, keepSketch, openScript, saveNow, setSceneMeta, setView, toast, updateScript } from './actions';
+import { bookCues, dictateProse } from '../model/aloud';
+import { autoHeads, profileOf } from '../model/formats';
 import { app } from './state';
 import type { RefTab, SeriesTab } from './state';
 
@@ -25,18 +27,16 @@ export async function loadSketches(ids: readonly (string | undefined)[]): Promis
   const want = ids.filter((x): x is string => !!x && !have[x]);
   if (!want.length) return;
   const got = await getSketches(want);
-  if (got.size) app.setState({ sketches: { ...app.getState().sketches, ...Object.fromEntries(got) } });
+  // One that was drawn on in the meantime is newer than what was read.
+  if (got.size) app.setState({ sketches: { ...Object.fromEntries(got), ...app.getState().sketches } });
 }
-/** Saves a drawing. An id that is not known yet makes a new sketch. Answers the sketch, or null when there is nothing drawn. */
-export async function saveSketch(id: string | undefined, w: number, h: number, strokes: Stroke[]): Promise<Sketch | null> {
+/** Keeps a drawing: on the screen at once, on the device a moment later. An id that is not known yet makes a new sketch. Answers the sketch, or null when there is nothing drawn. */
+export function saveSketch(id: string | undefined, w: number, h: number, strokes: Stroke[]): Sketch | null {
   const old = id ? app.getState().sketches[id] : undefined;
   if (!strokes.length && !old) return null;
   const tidy = strokes.map((s) => ({ ...s, pts: simplify(s.pts) }));
   const sk: Sketch = { id: old?.id ?? id ?? uid(), w, h, strokes: tidy, rev: (old?.rev ?? 0) + 1, updatedAt: now(), ...(strokes.length ? {} : { deleted: true }) };
-  await putSketch(sk);
-  const all = { ...app.getState().sketches };
-  if (sk.deleted) delete all[sk.id]; else all[sk.id] = sk;
-  app.setState({ sketches: all });
+  void keepSketch(sk);
   return sk.deleted ? null : sk;
 }
 
@@ -63,7 +63,7 @@ export function sketchIdOf(t: InkTarget): string | undefined {
 export async function saveInk(t: InkTarget, strokes: Stroke[]): Promise<void> {
   const st = app.getState();
   const size = INK_SIZE[t.kind];
-  const sk = await saveSketch(sketchIdOf(t), size.w, size.h, strokes);
+  const sk = saveSketch(sketchIdOf(t), size.w, size.h, strokes);
   if (t.kind === 'pin' && st.script) {
     const rest = st.script.pins.filter((p) => p.blockId !== t.blockId);
     const old = st.script.pins.find((p) => p.blockId === t.blockId);
@@ -122,16 +122,16 @@ export async function editScratch(id: string, text: string): Promise<void> {
 export async function deleteScratch(id: string): Promise<void> {
   const n = app.getState().scratch.find((x) => x.id === id);
   if (!n) return;
-  if (n.sketchId) await saveSketch(n.sketchId, 1, 1, []);
+  if (n.sketchId) saveSketch(n.sketchId, 1, 1, []);
   await writeScratch({ id: n.id, text: '', createdAt: n.createdAt, rev: n.rev, updatedAt: n.updatedAt, deleted: true });
 }
 /** Puts a scratchpad note into the script as a note at the caret. The scratchpad keeps its copy. */
 export function scratchToScript(id: string): void {
   const n = app.getState().scratch.find((x) => x.id === id);
-  if (!n || !n.text.trim()) { toast('This note has no words to put in the script.'); return; }
+  if (!n || !n.text.trim()) { toast('This note has no words to put in.'); return; }
   editor.insert([makeBlock('note', n.text.trim())]);
   closeSheet();
-  toast('Added to the script as a note.');
+  toast('Added on the page as a note.');
 }
 
 // ---------- the table read ----------
@@ -170,7 +170,7 @@ export async function startRead(scope: 'scene' | 'here' | 'all', opts: ReadOptio
   const k = sceneOf(st.scenes, st.caret.i);
   const from = scope === 'all' ? 0 : scope === 'here' ? Math.min(st.caret.i, blocks.length - 1) : k >= 0 ? st.scenes[k].i : 0;
   const to = scope === 'scene' && k >= 0 ? st.scenes[k].end : blocks.length;
-  const list = cues(blocks, from, to, opts);
+  const P = profileOf(st.script.format), list = P.prose ? bookCues(blocks, autoHeads(blocks, P), from, to) : cues(blocks, from, to, opts);
   if (!list.length) { toast('There is nothing to read here.'); return; }
   const p = platform();
   const available = (await p.voices().catch(() => [])).map((v) => v.id);
@@ -202,13 +202,14 @@ export async function startRead(scope: 'scene' | 'here' | 'all', opts: ReadOptio
 export function spokenLines(said: string): Spoken[] {
   const st = app.getState();
   const cur = st.blocks[Math.min(st.caret.i, st.blocks.length - 1)];
+  if (st.script?.format === 'book') return dictateProse(said);
   return dictate(said, cur?.text.trim() ? cur.type : cur?.type === 'dialogue' || cur?.type === 'character' ? cur.type : 'action');
 }
 export function insertSpoken(lines: Spoken[]): void {
   if (!lines.length) return;
   editor.insert(lines.map((l) => makeBlock(l.type, l.text)));
   closeSheet();
-  toast(`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} added to the script.`);
+  toast(`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} added to the ${app.getState().script?.format === 'book' ? 'book' : 'script'}.`);
   platform().buzz('confirm');
 }
 
@@ -248,7 +249,7 @@ export const clearTimed = (sceneId: string): void => setSceneMeta(sceneId, { tim
 // ---------- series ----------
 export const setSeriesTab = (seriesTab: SeriesTab) => app.setState({ seriesTab });
 export const setRefTab = (refTab: RefTab) => app.setState({ refTab });
-export const toggleRef = (): void => { app.setState({ refOpen: !app.getState().refOpen, drawer: false }); };
+export const toggleRef = (): void => { if (hooks.wideRef) { hooks.wideRef(); return; } app.setState({ refOpen: !app.getState().refOpen, drawer: false }); };
 export const pickShow = (showId: string | null) => app.setState({ showId });
 
 async function writeShow(s: Show): Promise<void> {
@@ -291,9 +292,9 @@ export async function episodeTexts(show: Show): Promise<EpisodeText[]> {
   const st = app.getState();
   const out: EpisodeText[] = [];
   for (const e of show.episodes) {
-    if (st.script?.id === e.scriptId) { out.push({ scriptId: e.scriptId, code: e.code, title: st.script.title, blocks: editor.getBlocks() }); continue; }
+    if (st.script?.id === e.scriptId) { out.push({ scriptId: e.scriptId, code: e.code, title: st.script.title, blocks: editor.getBlocks(), lettered: !!editor.profile.letters }); continue; }
     const s = await loadScript(e.scriptId);
-    if (s) out.push({ scriptId: e.scriptId, code: e.code, title: s.title, blocks: s.blocks });
+    if (s) out.push({ scriptId: e.scriptId, code: e.code, title: s.title, blocks: s.blocks, lettered: !!profileOf(s.format).letters });
   }
   return out;
 }
@@ -318,8 +319,7 @@ export function showOfScript(): Show | undefined {
 hooks.stopRead = stopRead;
 hooks.bootTools = async () => {
   const [all, scratch] = await Promise.all([listShows(), listScratch()]);
-  const st = app.getState();
-  // Drawings already on screen are read again too: a sync may have changed them.
-  const drawn = await getSketches(Object.keys(st.sketches));
-  app.setState({ shows: all, scratch, showId: all.some((s) => s.id === st.showId) ? st.showId : all[0]?.id ?? null, sketches: Object.fromEntries(drawn) });
+  const { showId } = app.getState();
+  // The drawings in memory are looked after by refreshFromStore.
+  app.setState({ shows: all, scratch, showId: all.some((s) => s.id === showId) ? showId : all[0]?.id ?? null });
 };

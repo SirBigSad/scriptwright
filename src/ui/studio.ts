@@ -12,6 +12,7 @@ import type { Block, Bookmark, Script } from '../model/ast';
 import { isZip, platform } from '../platform';
 import type { PickedFile } from '../platform';
 import { apply, closeSheet, editor, goToBlock, hooks, loadPdfFonts, safeName, saveNow, scriptFromFile, setSceneMeta, toast, updateScript } from './actions';
+import { profileOf } from '../model/formats';
 import { app } from './state';
 
 // ---------- reading a PDF ----------
@@ -57,7 +58,7 @@ export function dropSceneItem(sceneId: string, itemId: string): void {
 export async function saveBreakdown(kind: 'text' | 'pdf'): Promise<void> {
   const s = app.getState().script;
   if (!s) return;
-  const text = breakdownText(`${s.title}: breakdown`, breakdown(editor.getBlocks(), s.scenes));
+  const text = breakdownText(`${s.title}: breakdown`, breakdown(editor.getBlocks(), s.scenes, !!profileOf(s.format).letters));
   try {
     if (kind === 'text') { if ((await platform().saveFile(`${safeName(s.title)} breakdown.txt`, 'text/plain', text)) === 'saved') toast('Breakdown saved.'); return; }
     const { linesPdf } = await import('../formats/planpdf');
@@ -78,7 +79,7 @@ export function addBookmark(name: string): void {
   if (!st.script || !b) return;
   const mark: Bookmark = { id: uid(), blockId: b.id, name: name.trim() || b.text.trim().slice(0, 40) || 'Bookmark', rev: 1, updatedAt: now() };
   updateScript({ bookmarks: [...st.script.bookmarks, mark] });
-  toast('Bookmark kept on the line you are on.');
+  toast(st.script.format === 'book' ? 'Bookmark kept on this paragraph.' : 'Bookmark kept on the line you are on.');
 }
 export function dropBookmark(id: string): void {
   const s = app.getState().script;
@@ -86,8 +87,8 @@ export function dropBookmark(id: string): void {
 }
 export function goToPlace(query: string): boolean {
   const st = app.getState();
-  const hit = goTo(editor.getBlocks(), st.layout, query);
-  if (!hit) { toast('There is no scene or page with that number.'); return false; }
+  const hit = goTo(editor.getBlocks(), st.layout, query, !!st.layout?.profile.letters);
+  if (!hit) { toast(st.script?.format === 'book' ? 'There is no chapter with that number or title.' : 'There is no scene or page with that number.'); return false; }
   closeSheet();
   goToBlock(hit.blockId);
   toast(hit.what);

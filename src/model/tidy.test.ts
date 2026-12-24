@@ -1,6 +1,7 @@
 // Ids from a file or from sync are never trusted as markup: anything that is not a plain id is
 // swapped for a safe one, the same way every time, and everything that names the block follows.
 import { describe, expect, it } from 'vitest';
+import { makeBlock, newScript } from './ast';
 import { safeId, tidyScript } from './tidy';
 
 const BAD = 'x"><img src=x onerror="window.__xss=1">';
@@ -49,5 +50,21 @@ describe('ids are safe to write into the page', () => {
     expect(s.blocks[2].dualGroup).toMatch(/^id-/);
     // A second tidy (the next time it is opened, or on the other device) changes nothing.
     expect(tidyScript(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+});
+
+describe('the page choices and the cast page', () => {
+  const raw = (more: object) => tidyScript({ ...JSON.parse(JSON.stringify(newScript('X', [makeBlock('action', 'a')]))), ...more });
+  it('a script from before them opens without them', () => {
+    expect('pageSet' in raw({})).toBe(false);
+    expect('front' in raw({})).toBe(false);
+  });
+  it('odd values are put right or left out, and what was written is kept', () => {
+    expect('pageSet' in raw({ pageSet: { noWho: 'yes', other: true } })).toBe(false);
+    expect(raw({ pageSet: { noWho: true, other: true } }).pageSet).toEqual({ noWho: true });
+    expect('front' in raw({ front: 7 })).toBe(false);
+    const f = raw({ front: { cast: [{ name: 'JO', who: '40s', off: true }, { who: 'nobody' }, null], place: 'A shop.', time: 3 } }).front!;
+    expect(f.cast).toEqual([{ name: 'JO', who: '40s', off: true }]);
+    expect([f.place, f.time, f.notes]).toEqual(['A shop.', '', '']);
   });
 });

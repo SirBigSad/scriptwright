@@ -108,9 +108,10 @@ export interface SceneRow {
 /**
  * Every scene. Numbers: with no locked number anywhere they simply count. Once any heading carries a
  * locked number, numbered scenes keep theirs and a new scene takes the number before it and a letter
- * (after 12 come 12A, 12B); new scenes before the first numbered one are A1, B1.
+ * (after 12 come 12A, 12B); new scenes before the first numbered one are A1, B1. `lettered` counts
+ * A, B, C instead (a sitcom); a number that was locked stays as it is.
  */
-export function scenes(blocks: readonly Block[]): SceneRow[] {
+export function scenes(blocks: readonly Block[], lettered = false): SceneRow[] {
   const out: SceneRow[] = [];
   let cur: SceneRow | null = null;
   let n = 0, base = '', extra = 0, plain = false;
@@ -123,7 +124,7 @@ export function scenes(blocks: readonly Block[]): SceneRow[] {
       if (cur) cur.end = i;
       n++;
       let no: string;
-      if (!locked) no = String(n);
+      if (!locked) no = lettered ? letters(n) : String(n);
       else if (b.sceneNumber) { no = b.sceneNumber; base = b.sceneNumber; extra = 0; plain = false; }
       else {
         // After 12A comes 12B, as on a set. Where 12B is already a scene, this one and the new scenes

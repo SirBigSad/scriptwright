@@ -1,5 +1,5 @@
 // Fountain: the plain-text screenplay format (fountain.io), in and out.
-import { makeBlock, uid } from '../model/ast';
+import { creditOf, makeBlock, uid } from '../model/ast';
 import type { Block, Script, TitlePage } from '../model/ast';
 import { SCENE_RE, speechAt } from '../model/rules';
 
@@ -115,10 +115,10 @@ export function parseFountain(text: string): FountainDoc {
   return { titlePage: tp, blocks };
 }
 
-export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'>): string {
+export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'> & Partial<Pick<Script, 'format'>>): string {
   const out: string[] = [];
   const tp = script.titlePage;
-  const rows: [string, string][] = [['Title', tp.title], ['Credit', tp.credit], ['Author', tp.author], ['Source', tp.source], ['Draft date', tp.draft], ['Contact', tp.contact]];
+  const rows: [string, string][] = [['Title', tp.title], ['Credit', creditOf(tp)], ['Author', tp.author], ['Source', tp.source], ['Draft date', tp.draft], ['Contact', tp.contact]];
   let any = false;
   for (const [k, raw] of rows) {
     const v = (raw || '').trim();
@@ -130,6 +130,8 @@ export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'>): str
   }
   if (any) out.push('');
   let prev: Block | null = null;
+  // The words of a book keep their small letters: they are not headings in capitals.
+  const book = script.format === 'book';
   for (const b of script.blocks) {
     const x = b.text.replace(/\s+$/, '');
     const inSpeech = b.type === 'paren' || b.type === 'dialogue';
@@ -137,11 +139,11 @@ export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'>): str
     if (prev && !(inSpeech && afterSpeech) && out.length && out[out.length - 1] !== '') out.push('');
     switch (b.type) {
       case 'scene': {
-        const u = x.toUpperCase();
+        const u = book ? x : x.toUpperCase();
         out.push((SCENE_RE.test(u + ' ') ? u : '.' + u) + (b.sceneNumber ? ` #${b.sceneNumber}#` : ''));
         break;
       }
-      case 'shot': out.push('!' + x.toUpperCase()); break;
+      case 'shot': out.push('!' + (book || script.format === 'game' ? x : x.toUpperCase())); break;
       case 'action': {
         const centered = /^>\s*(.*?)\s*<$/.exec(x);
         if (centered) { out.push(`> ${centered[1]} <`); break; }
@@ -153,7 +155,7 @@ export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'>): str
         break;
       }
       case 'character': {
-        const n = x.toUpperCase();
+        const n = book ? x : x.toUpperCase();
         const noExt = x.replace(/\([^)]*\)/g, '');
         const needAt = !/[A-Z]/.test(n.replace(/\([^)]*\)/g, '')) || noExt !== noExt.toUpperCase();
         out.push((needAt ? '@' + x : n) + (b.dualSide === 'R' ? ' ^' : ''));
@@ -169,7 +171,7 @@ export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'>): str
       case 'dialogue': out.push(x.split('\n').map((l) => (l.trim() ? l : '  ')).join('\n')); break;
       case 'transition': {
         const tu = x.toUpperCase().trim();
-        out.push(/TO:$/.test(tu) ? tu : '> ' + tu);
+        out.push(/TO:$/.test(tu) ? tu : '> ' + (book ? x.trim() : tu));
         break;
       }
       case 'note': out.push(`[[${x}]]`); break;

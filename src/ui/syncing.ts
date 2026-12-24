@@ -1,8 +1,14 @@
 // The actions of Phase 4: sync with a private GitHub repo, the backup file, bringing in what the
 // first Scriptwright left on this device, and the kept copies. Builds on actions.ts.
+import { carryGame, emptyGame, orNoGame } from '../model/game';
+import type { GameData } from '../model/game';
 import { now, uid } from '../model/ast';
+import { changeBook } from '../model/book';
+import type { BookData } from '../model/book';
 import type { Beat, CharCard, Pin, PlaceCard, Plot, SceneMeta, Script } from '../model/ast';
 import type { BibleEntry, ScratchNote } from '../features/shows';
+import { carryPlan, emptyPlan, orNone } from '../model/planner';
+import type { ComicPlan } from '../model/planner';
 import { platform } from '../platform';
 import type { Sketch } from '../spen/ink';
 import {
@@ -15,7 +21,7 @@ import { Hub, HubError, parseRepo } from '../sync/github';
 import { fromLegacyFiles } from '../sync/legacy';
 import { mergeLibrary } from '../sync/merge';
 import type { Kept, Library } from '../sync/merge';
-import { closeSheet, hooks, openScript, openSheet, refreshFromStore, saveNow, setSettings, toast } from './actions';
+import { closeSheet, flushAll, hooks, openScript, openSheet, refreshFromStore, saveNow, setSettings, toast } from './actions';
 import { app } from './state';
 
 const TOKEN = 'github-token';
@@ -58,21 +64,37 @@ export async function forgetSync(): Promise<void> {
   app.setState({ hasToken: false, syncNote: 'Sync is off on this device. Your scripts are still here, and still in the repo.' });
 }
 
+/**
+ * Nothing may be written while two libraries are being merged: what is on screen is saved first,
+ * then the screen is covered, keys and pastes are stopped, and saving waits until `let go` is called
+ * (after what is stored now has been shown). Null when what is open could not be saved.
+ */
+async function hold(file: boolean): Promise<(() => void) | null> {
+  (document.activeElement as HTMLElement | null)?.blur?.();
+  do await flushAll(); while (app.getState().saveState === 'dirty' && !app.getState().syncing);
+  if (app.getState().saveState !== 'saved' || app.getState().syncing) return null;
+  app.setState({ syncing: true, mergingFile: file });
+  const stop = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
+  const STOPPED = ['keydown', 'beforeinput', 'paste', 'cut', 'drop'];
+  for (const t of STOPPED) window.addEventListener(t, stop, true);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    for (const t of STOPPED) window.removeEventListener(t, stop, true);
+    app.setState({ syncing: false, mergingFile: false });
+  };
+}
+
 export async function syncNow(quiet = false): Promise<void> {
   const st = app.getState();
   if (st.syncing) return;
   const name = parseRepo(st.settings.syncRepo);
   const token = await platform().secret(TOKEN);
   if (!name || !token) { app.setState({ syncNote: 'Set the repo and the token first.' }); return; }
-  // Nothing may be written while the libraries are being merged: what is on screen is saved first,
-  // then the screen is covered, keys and pastes are stopped, and saving waits until it is done.
-  (document.activeElement as HTMLElement | null)?.blur?.();
-  await saveNow();
-  if (app.getState().saveState !== 'saved') { app.setState({ syncNote: PROBLEMS.unsaved }); return; }
-  app.setState({ syncing: true, syncNote: null });
-  const stop = (e: Event) => { e.preventDefault(); e.stopPropagation(); };
-  const STOPPED = ['keydown', 'beforeinput', 'paste', 'cut', 'drop'];
-  for (const t of STOPPED) window.addEventListener(t, stop, true);
+  const letGo = await hold(false);
+  if (!letGo) { if (!app.getState().syncing) app.setState({ syncNote: PROBLEMS.unsaved }); return; }
+  app.setState({ syncNote: null });
   let note: string;
   try {
     const r = await syncOnce({
@@ -94,8 +116,9 @@ export async function syncNow(quiet = false): Promise<void> {
   }
   // Whatever happened, show what is stored now (a merge may already have been kept here).
   await refreshFromStore(true).catch((e) => console.error(e));
-  for (const t of STOPPED) window.removeEventListener(t, stop, true);
-  app.setState({ syncing: false, syncNote: note, keptCount: (await listKept()).length });
+  const keptCount = await listKept().then((l) => l.length, () => app.getState().keptCount);
+  letGo();
+  app.setState({ syncNote: note, keptCount });
   if (quiet) toast(note.split('. ')[0] + '.');
 }
 
@@ -106,20 +129,24 @@ export async function saveBackup(password: string): Promise<void> {
   try {
     await saveNow();
     const text = await makeBackup(await readLibrary(), app.getState().settings.deviceName, now(), password || undefined, await listPictures());
-    const r = await platform().saveFile(`Scriptwright ${stamp()}.scriptwright-backup.json`, 'application/json', text);
+    // On Windows a backup has an ending of its own, so that a double-click opens it here.
+    const r = await platform().saveFile(`Scriptwright ${stamp()}${platform().kind === 'windows' ? '.scriptwright' : '.scriptwright-backup.json'}`, 'application/json', text);
     if (r !== 'cancelled') { setSettings({ lastBackup: now() }); toast(password ? 'Backup saved, locked with your password.' : 'Backup saved.'); }
   } catch (e) { console.error(e); toast('The backup could not be made.'); }
 }
 
 /** Merges a library from outside into this device's, by the same rules as a sync. */
-async function mergeIn(theirs: Library, from: string): Promise<{ added: number; kept: number }> {
-  await saveNow();
-  const before = await readLibrary();
-  const { library, kept } = mergeLibrary(null, before, theirs, { at: now(), mine: app.getState().settings.deviceName, theirs: from });
-  await applyLibrary(library, kept, before);
-  await refreshFromStore();
-  app.setState({ keptCount: (await listKept()).length });
-  return { added: library.scripts.length - before.scripts.length, kept: kept.length };
+async function mergeIn(theirs: Library, from: string): Promise<{ added: number; kept: number } | null> {
+  const letGo = await hold(true);
+  if (!letGo) return null;
+  try {
+    const before = await readLibrary();
+    const { library, kept } = mergeLibrary(null, before, theirs, { at: now(), mine: app.getState().settings.deviceName, theirs: from });
+    await applyLibrary(library, kept, before);
+    await refreshFromStore();
+    app.setState({ keptCount: (await listKept()).length });
+    return { added: library.scripts.length - before.scripts.length, kept: kept.length };
+  } finally { letGo(); }
 }
 
 /** Opens a backup file's text. Answers 'wrong' for a wrong password, so the sheet can ask again. */
@@ -134,6 +161,7 @@ export async function openBackup(text: string, password?: string): Promise<'done
     return 'bad';
   }
   const n = await mergeIn(r.library, r.device);
+  if (!n) { toast('What is open could not be saved just now, so the backup was not opened. Try again in a moment.'); return 'bad'; }
   // Research pictures: the ones this device does not have yet are added; none is ever replaced.
   if (r.pictures.length) {
     const have = await getPictures(r.pictures.map((p) => p.id));
@@ -161,7 +189,11 @@ export async function importLegacy(byHand: boolean): Promise<number> {
   let found: Library;
   try { found = fromLegacyFiles(await platform().legacyFiles()); }
   catch (e) { console.error(e); if (byHand) toast('The old scripts could not be read.'); return 0; }
-  await saveNow();
+  const any = found.scripts.length + found.shows.length + found.scratch.length > 0, letGo = any ? await hold(true) : null;
+  if (any && !letGo) { if (byHand) toast('What is open could not be saved just now, so nothing was brought in. Try again in a moment.'); return 0; }
+  try { return await bringIn(found, byHand, letGo ?? (() => {})); } finally { letGo?.(); }
+}
+async function bringIn(found: Library, byHand: boolean, letGo: () => void): Promise<number> {
   const before = await readLibrary();
   const have = <T extends { id: string }>(rows: readonly T[]) => new Set(rows.map((r) => r.id));
   const hs = have(before.scripts), hw = have(before.shows), hn = have(before.scratch);
@@ -176,6 +208,7 @@ export async function importLegacy(byHand: boolean): Promise<number> {
     await applyLibrary(merged, [], before);
     await refreshFromStore();
   }
+  letGo();
   if (!app.getState().settings.legacyDone) setSettings({ legacyDone: true });
   if (scripts.length) {
     const newest = [...scripts].sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))[0];
@@ -213,7 +246,14 @@ export async function restoreKept(k: Kept): Promise<void> {
   } else if (k.kind === 'scene' || k.kind === 'opening') {
     if (!script || !k.blocks?.length) { toast('The script this belonged to is no longer here.'); return; }
     const copies = k.blocks.map((b) => { const c = { ...b, id: uid(), rev: 1, updatedAt: at }; delete c.dualGroup; delete c.dualSide; delete c.sceneNumber; return c; });
-    await saveScript(bump(script, { blocks: [...script.blocks, ...copies] }));
+    // In a game script the links and conditions of these lines come along.
+    const game = carryGame(script.game, script.blocks, new Map(k.blocks.map((b, i) => [b.id, copies[i].id])));
+    // And so do the layout, the drawings and the balloons of a comic page. Its layout is filed under the
+    // same version in the scene's takes, or else it is the one that names these panels.
+    const mine = new Set(k.blocks.slice(1).map((b) => b.id)), page = Object.values(script.scenes).flatMap((m) => m.takes ?? []).find((t) => t.blocks.some((b, i) => i > 0 && mine.has(b.id)))?.id
+      ?? Object.keys(script.comic?.pages ?? {}).find((id) => script.comic!.pages[id].ids.some((x) => mine.has(x)));
+    const comic = carryPlan(script.comic, new Map(k.blocks.map((b, i) => [b.id, copies[i].id])), page && copies[0].type === 'scene' ? { from: page, to: copies[0].id } : undefined);
+    await saveScript(bump(script, { blocks: [...script.blocks, ...copies], ...(game ? { game } : {}), ...(comic ? { comic } : {}) }));
     said = `Added at the end of “${script.title}”.`;
   } else if (k.kind === 'beat' || k.kind === 'card' || k.kind === 'pin' || k.kind === 'details') {
     if (!script) { toast('The script this belonged to is no longer here.'); return; }
@@ -258,9 +298,27 @@ export async function restoreKept(k: Kept): Promise<void> {
         }
         if (Object.keys(was).length) await swap({ places: was }, Object.keys(was).join(', '));
         await saveScript(bump(script, { places }));
+      } else if (v.book) {
+        const back = v.book as BookData, was = Object.fromEntries((Object.keys(back) as (keyof BookData)[]).filter((x) => script.book?.[x] !== undefined).map((x) => [x, script.book![x]])) as BookData;
+        if (Object.keys(was).length) await swap({ book: was }, 'Choices for the book');
+        await saveScript(bump(script, { book: changeBook(script.book, back) }));
+      } else if (v.game) {
+        // Something remembered, or some parts of one line, laid over what is there now.
+        const back = v.game as GameData, now = script.game ?? emptyGame(), was: GameData = { vars: [], lines: {} }, next: GameData = { ...now, vars: now.vars.slice(), lines: { ...now.lines } };
+        for (const x of back.vars) { const i = next.vars.findIndex((y) => y.id === x.id), old = next.vars[i], put = { ...x, rev: Math.max(x.rev, old?.rev ?? 0) + 1, updatedAt: at }; if (old) { was.vars.push(old); next.vars[i] = put; } else next.vars.push(put); }
+        for (const [id, l] of Object.entries(back.lines)) { const o = now.lines[id]; if (o) was.lines[id] = o; const put = { ...o, ...l, rev: Math.max(l.rev, o?.rev ?? 0) + 1, updatedAt: at }; if (l.if && !l.any) delete put.any; next.lines[id] = put; }
+        if (orNoGame(was)) await swap({ game: was }, 'Story links');
+        await saveScript(bump(script, { game: next }));
+      } else if (v.comic) {
+        // One page's layout, or some parts of one panel, laid over what is there now.
+        const back = v.comic as ComicPlan, now = script.comic ?? emptyPlan(), was = emptyPlan(), next: ComicPlan = { ...now, pages: { ...now.pages }, panels: { ...now.panels } };
+        for (const [id, p] of Object.entries(back.pages)) { if (now.pages[id]) was.pages[id] = now.pages[id]; next.pages[id] = { ...now.pages[id], ...p, ...(p.cells ? {} : { ids: now.pages[id]?.ids ?? [] }), rev: Math.max(p.rev, now.pages[id]?.rev ?? 0) + 1, updatedAt: at }; }
+        for (const [id, p] of Object.entries(back.panels)) { const o = now.panels[id]; if (o) was.panels[id] = o; next.panels[id] = { ...o, ...p, ...(p.says || o?.says ? { says: { ...o?.says, ...p.says } } : {}), rev: Math.max(p.rev, o?.rev ?? 0) + 1, updatedAt: at }; }
+        if (orNone(was)) await swap({ comic: was }, 'The page planner');
+        await saveScript(bump(script, { comic: next }));
       } else {
       const change: Record<string, unknown> = {}, was: Record<string, unknown> = {};
-      for (const f of ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'schedule', 'print', 'pitch'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
+      for (const f of ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'schedule', 'print', 'pitch', 'pageSet', 'front'] as const) if (f in v && v[f] !== null) { change[f] = v[f]; was[f] = script[f] ?? null; }
       if (!Object.keys(change).length) { toast('There is nothing in this one that can be put back.'); return; }
       await swap(was, Object.keys(was).join(', '));
       await saveScript(bump(script, change as Partial<Script>));

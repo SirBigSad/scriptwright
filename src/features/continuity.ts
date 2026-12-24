@@ -42,8 +42,8 @@ export function nearlySame(a: string, b: string): boolean {
 
 const TAG = /#([\p{L}\p{N}][\p{L}\p{N}_-]*)/gu;
 
-export function radar(blocks: readonly Block[]): Radar {
-  const rows = scenes(blocks);
+export function radar(blocks: readonly Block[], lettered = false): Radar {
+  const rows = scenes(blocks, lettered);
   const sceneAt = (i: number): SceneRow | undefined => { let r: SceneRow | undefined; for (const s of rows) { if (s.i <= i) r = s; else break; } return r; };
   const where = (i: number): Where => { const s = sceneAt(i); return { sceneId: s?.id ?? '', n: s?.n ?? '', blockId: blocks[i].id }; };
   const warnings: Warning[] = [];

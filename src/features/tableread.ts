@@ -11,7 +11,7 @@ export const DEFAULT_READ: ReadOptions = { headings: true, action: true };
 
 /** Words a voice should not trip over: brackets go, "INT." is said in full. */
 function sayable(text: string): string {
-  return plain(text).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  return plain(text).replace(/^\s*~/, '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function sayHeading(text: string): string {
   return text.trim()

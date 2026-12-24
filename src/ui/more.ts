@@ -10,24 +10,30 @@ import { beatCards, outlineLines, report, reportText, sceneCards } from '../feat
 import { addWords, backupDue, dayOf, wordCount } from '../features/stats';
 import type { Days } from '../features/stats';
 import { todayData } from '../features/today';
+import { drawingsOf } from '../features/cards';
+import type { Drawing } from '../model/planner';
+import { sketchIds } from '../model/planner';
+import type { Sketch } from '../spen/ink';
 import { now, setRevision, uid } from '../model/ast';
 import type { CharCard, Plot, Script } from '../model/ast';
 import { platform } from '../platform';
-import { deleteSnapshot, getSetting, listSnapshots, listVersions, putSetting, putSnapshot } from '../store/db';
+import { deleteSnapshot, getSetting, getSketchRows, getSketches, listSnapshots, listVersions, putSetting, putSnapshot, snapshotInk, sweepArt } from '../store/db';
 import type { Snapshot } from '../store/db';
-import { apply, closeSheet, editor, hooks, loadPdfFonts, openSheet, safeName, saveNow, setSceneMeta, setSettings, toast, updateScript } from './actions';
+import { amendGame, apply, asStored, closeSheet, editor, hooks, keepSketch, loadPdfFonts, openSheet, safeName, saveNow, setPlan, setSceneMeta, setSettings, toast, updateScript, whenFree } from './actions';
 import { NEWS } from './news';
 import { app } from './state';
 
 // ---------- snapshots ----------
 const clock = () => new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-/** Keeps the whole script as it is now, under a name. */
+/** Keeps the whole script as it is now, with its drawings, under a name. */
 export async function takeSnapshot(name: string, quiet = false): Promise<void> {
   await saveNow();
   const s = app.getState().script;
   if (!s) return;
-  await putSnapshot({ id: uid(), scriptId: s.id, name: name.trim() || `Snapshot, ${clock()}`, at: now(), script: { ...s, blocks: editor.getBlocks().slice() } });
+  const script = asStored({ ...s, blocks: editor.getBlocks().slice() }), ids = drawingsOf(script), held = app.getState().sketches, at = now();
+  const rows = await getSketches(ids.filter((id) => !held[id]));
+  await putSnapshot({ id: uid(), scriptId: s.id, name: name.trim() || `Snapshot, ${clock()}`, at, script }, ids.flatMap((id) => held[id] ?? rows.get(id) ?? []));
   if (!quiet) { toast('Snapshot kept.'); platform().buzz('confirm'); }
 }
 /** The snapshots of the open script, and the saves the app kept by itself. */
@@ -38,17 +44,40 @@ export async function loadSnapshots(): Promise<{ snaps: Snapshot[]; saves: { rev
 export const dropSnapshot = (id: string) => deleteSnapshot(id);
 
 let uncounted = false;
-/** Makes an older copy the script again. The script as it is now is kept as a snapshot first, and undo works. */
-export async function goBackTo(copy: Script, label: string): Promise<void> {
+/**
+ * Makes an older copy the script again. The script as it is now is kept as a snapshot first, and
+ * undo works. `kept`: when the copy was made and, for a snapshot, its drawings. The saves the app
+ * keeps by itself, and snapshots from older builds, have none: then what was drawn since stays, and
+ * the message says so.
+ */
+export async function goBackTo(copy: Script, label: string, kept: Pick<Snapshot, 'at' | 'ink'> = { at: copy.updatedAt }): Promise<void> {
+  if (app.getState().script?.id !== copy.id) return;
   await takeSnapshot(`Before going back to “${label}”`, true);
-  const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch } = copy;
+  const ids = drawingsOf(copy), then = await snapshotInk(kept.ink ?? {}), stored = await getSketchRows(ids);
+  await whenFree();
+  if (app.getState().script?.id !== copy.id) return;
+  const held = app.getState().sketches, is = (id: string): Sketch | undefined => held[id] ?? stored.get(id);
+  const differs = (id: string) => { const a = is(id), b = then.get(id); return !!b && (!a || !!a.deleted || a.rev !== b.rev || a.updatedAt !== b.updatedAt); };
+  const whole = kept.ink ? Object.keys(kept.ink).every((id) => then.has(id)) : ids.every((id) => { const a = is(id); return !!a && !a.deleted && a.updatedAt <= kept.at; });
+  const panels = new Set(sketchIds(copy.comic)), ink: Record<string, Drawing> = {}, back: Record<string, Sketch> = {};
+  for (const id of ids.filter(differs)) {
+    const b = then.get(id)!, rev = Math.max(is(id)?.rev ?? 0, b.rev);
+    if (!panels.has(id)) { void keepSketch({ ...b, rev: rev + 1, updatedAt: now() }); continue; }
+    ink[id] = { w: b.w, h: b.h, strokes: b.strokes.slice() };
+    // Undo has to know how it was a moment ago.
+    if (!held[id]) { const a = stored.get(id); back[id] = a && !a.deleted ? a : { ...b, rev }; }
+  }
+  if (Object.keys(back).length) app.setState({ sketches: { ...app.getState().sketches, ...back } });
+  const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch, pageSet, front, comic, game, book } = copy;
   // Going back is not a day's writing (or un-writing).
   uncounted = true;
   setRevision(revisions.active);
-  updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch });
-  apply(copy.blocks.slice());
+  updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch, pageSet, front, book });
+  setPlan(comic, { blocks: copy.blocks.slice(), ink });
+  // Where the choices of a game script lead goes back with its lines.
+  if (game || app.getState().script?.game) { amendGame(game); updateScript({}); }
   closeSheet();
-  toast('The script is as it was then. How it was a moment ago is kept as a snapshot.');
+  toast(`${whole ? 'Everything is as it was then.' : 'All but the drawings is as it was then; the drawings are as they are now.'} How it was a moment ago is kept as a snapshot.`);
   platform().buzz('confirm');
 }
 
@@ -82,7 +111,7 @@ export function renameCharacter(from: string, to: string): number {
   if (cast !== s.cast || voices !== s.voices) updateScript({ cast, voices });
   if (r.count) apply(r.blocks);
   const moved = cast !== s.cast;
-  toast(r.count ? `${a} is now ${b} in ${r.count} ${r.count === 1 ? 'place' : 'places'}. Undo puts the lines back.` : moved ? `${a}’s card is now ${b}’s. The name is not in the script.` : `${a} is not in the script.`);
+  toast(r.count ? `${a} is now ${b} in ${r.count} ${r.count === 1 ? 'place' : 'places'}. Undo puts the lines back.` : moved ? `${a}’s card is now ${b}’s. The name is not in the text.` : `${a} is not in the text.`);
   return r.count || (moved ? 1 : 0);
 }
 
@@ -114,8 +143,8 @@ export async function exportPlan(kind: 'cards' | 'beats' | 'outline'): Promise<v
     let bytes: Uint8Array;
     if (kind === 'outline') bytes = await linesPdf(`${script.title}: outline`, outlineLines(blocks, layout, script, profileOf(script.format)), fonts, script.paper);
     else {
-      const cards = kind === 'cards' ? sceneCards(blocks, layout, script, profileOf(script.format)) : beatCards(blocks, script);
-      if (!cards.length) { toast(kind === 'cards' ? 'There are no scenes to print yet.' : 'There are no beats to print yet.'); return; }
+      const cards = kind === 'cards' ? sceneCards(blocks, layout, script, profileOf(script.format)) : beatCards(blocks, script, !!profileOf(script.format).letters);
+      if (!cards.length) { toast(kind === 'cards' ? `There are no ${profileOf(app.getState().script?.format).unit[1]} to print yet.` : 'There are no beats to print yet.'); return; }
       bytes = await cardsPdf(`${script.title}: ${kind === 'cards' ? 'scene cards' : 'beats'}`, cards, fonts, script.paper);
     }
     const r = await platform().saveBytes(`${safeName(script.title)} ${kind}.pdf`, 'application/pdf', bytes);
@@ -258,6 +287,7 @@ hooks.bootMore = async (firstRun) => {
   if (firstRun) setSettings({ newsSeen: NEWS.id });
   // Not over a sheet that is already open (a backup waiting for its password): it waits for the next start.
   else if (st.settings.newsSeen !== NEWS.id && !app.getState().sheet) { setSettings({ newsSeen: NEWS.id }); openSheet('news'); }
+  void sweepArt().catch(() => {});
   const days = backupDue(app.getState().settings, Date.now());
   if (days !== null) {
     setSettings({ backupAsked: now() });

@@ -2,6 +2,10 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { makeBlock, newScript } from '../model/ast';
+import { cardsOf } from '../game/layout';
+import { sampleBook } from '../guide/booksample';
+import { sampleGame } from '../guide/samples';
+import { bookWords } from '../model/book';
 import { newShow } from '../features/shows';
 import { closeDb, deleteScript, getSetting, getSketch, getSketches, listScratch, listScripts, listShows, listVersions, loadScript, putScratch, putSetting, putShow, putSketch, saveScript } from './db';
 
@@ -14,6 +18,30 @@ describe('storage', () => {
     expect(await loadScript(s.id)).toEqual(s);
     expect(await listScripts()).toMatchObject([{ id: s.id, title: 'Kettle', scenes: 1, words: 7 }]);
     expect(await loadScript('nope')).toBeNull();
+  });
+  it('a list row says the same number of scenes as the map: barks are not places in the story', async () => {
+    const s = { ...sampleGame(), id: 'g' }, told = cardsOf(s.blocks, s.game);
+    await saveScript(s);
+    const [row] = await listScripts();
+    expect(row.scenes).toBe(told.cards.length);
+    expect(s.blocks.filter((b) => b.type === 'scene').length).toBe(told.cards.length + told.barks.length);
+    expect(told.barks.length).toBeGreaterThan(0);
+  });
+  it('a book’s row counts the chapters of the story and the words of the text', async () => {
+    const s = { ...sampleBook(), id: 'b' };
+    await saveScript(s);
+    expect((await listScripts())[0]).toMatchObject({ format: 'book', scenes: 3, words: bookWords(s.blocks) });
+  });
+  it('answers a script with the marks it was stored with: a part begun is dated, and kept dated when it is taken off', async () => {
+    const s = { ...sampleGame(), id: 'g' }, plain = { ...s, game: undefined };
+    delete plain.game;
+    await saveScript(plain);
+    const got = await saveScript({ ...s, rev: 2 });
+    expect(got.marks?.game).toMatch(/^\d{4}-/);
+    expect(await loadScript('g')).toEqual(got);
+    const off = { ...got, rev: 3 };
+    delete off.game;
+    expect((await saveScript(off)).marks?.game).toBe(`-${got.marks!.game}`);
   });
   it('keeps the three versions before the newest', async () => {
     let s = newScript('Drafts');

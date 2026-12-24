@@ -1,26 +1,36 @@
 // Dragging cards into a new order, by finger, pen or mouse. A card is picked up by its grip
 // ([data-grip] inside [data-card-id]); while it moves, the card under the pointer shows where it
-// would land; letting go calls onMove(id, beforeId), with null for "at the end".
+// would land; letting go calls onMove(id, beforeId), with null for "at the end". With `whole` (the
+// PC workspace), a mouse picks a card up anywhere, once it has moved a few pixels: a plain press
+// still presses what is under it.
 import { useCallback, useRef, useState } from 'react';
 
 export interface DragState { id: string; over: string | null; after: boolean }
 
-export function useDragSort(order: readonly string[], onMove: (id: string, beforeId: string | null) => void) {
+export function useDragSort(order: readonly string[], onMove: (id: string, beforeId: string | null) => void, whole = false) {
   const [drag, setDrag] = useState<DragState | null>(null);
   const live = useRef<DragState | null>(null);
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     const grip = (e.target as HTMLElement).closest('[data-grip]');
-    const card = grip?.closest<HTMLElement>('[data-card-id]');
-    if (!grip || !card || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    e.preventDefault();
+    const loose = !grip && whole && e.pointerType === 'mouse' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !(e.target as HTMLElement).closest('input, textarea, select');
+    const card = (loose ? (e.target as HTMLElement) : grip)?.closest<HTMLElement>('[data-card-id]');
+    if (!card || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const host = e.currentTarget as HTMLElement;
-    host.setPointerCapture(e.pointerId);
-    const id = card.dataset.cardId!;
-    live.current = { id, over: null, after: false };
-    setDrag(live.current);
+    const id = card.dataset.cardId!, x0 = e.clientX, y0 = e.clientY;
+    const start = () => {
+      host.setPointerCapture(e.pointerId);
+      live.current = { id, over: null, after: false };
+      setDrag(live.current);
+    };
+    if (!loose) { e.preventDefault(); start(); }
 
     const move = (ev: PointerEvent) => {
+      if (!live.current) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 6) return;
+        window.getSelection()?.removeAllRanges();
+        start();
+      }
       const el = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-card-id]');
       if (!el || !host.contains(el)) return;
       const r = el.getBoundingClientRect();
@@ -49,7 +59,7 @@ export function useDragSort(order: readonly string[], onMove: (id: string, befor
     host.addEventListener('pointermove', move);
     host.addEventListener('pointerup', end);
     host.addEventListener('pointercancel', end);
-  }, [order, onMove]);
+  }, [order, onMove, whole]);
 
   const cls = (id: string) => (drag?.id === id ? ' dragging' : drag?.over === id && drag.id !== id ? (drag.after ? ' drop-after' : ' drop-before') : '');
   return { onPointerDown, cls, dragging: !!drag };

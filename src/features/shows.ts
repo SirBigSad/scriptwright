@@ -57,7 +57,7 @@ export function saveEntry(s: Show, entry: Pick<BibleEntry, 'kind' | 'name' | 'te
 export const removeEntry = (s: Show, id: string): Show => touchShow(s, { bible: s.bible.filter((b) => b.id !== id) });
 
 /** An episode's script, as much as the ledger and the search need. */
-export interface EpisodeText { scriptId: string; code: string; title: string; blocks: readonly Block[] }
+export interface EpisodeText { scriptId: string; code: string; title: string; blocks: readonly Block[]; /** Its scenes are A, B, C (a sitcom). */ lettered?: boolean }
 
 export interface LedgerRow { name: string; in: { scriptId: string; code: string; count: number }[]; total: number }
 export interface Ledger { characters: LedgerRow[]; locations: LedgerRow[] }
@@ -91,7 +91,7 @@ export function searchEpisodes(episodes: readonly EpisodeText[], query: string, 
   const out: Hit[] = [];
   if (q.length < 2) return out;
   for (const ep of episodes) {
-    const rows = scenes(ep.blocks);
+    const rows = scenes(ep.blocks, ep.lettered);
     let k = -1;
     for (let i = 0; i < ep.blocks.length; i++) {
       while (k + 1 < rows.length && rows[k + 1].i <= i) k++;

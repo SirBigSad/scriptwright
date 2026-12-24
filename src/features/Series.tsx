@@ -1,5 +1,7 @@
 // The showrunner's screen: a series as its episodes on a status board, its bible, a ledger of who
 // and where appears in which episode, and a search across every episode.
+import { profileOf } from '../model/formats';
+import { platform } from '../platform';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../ui/state';
 import type { SeriesTab } from '../ui/state';
@@ -46,7 +48,7 @@ function Episodes({ show }: { show: Show }) {
                     <input className="code" value={e.code} aria-label="Episode number" onChange={(ev) => void setEpisode(show.id, e.scriptId, { code: ev.target.value })} />
                     <button className="head" disabled={!m} onClick={() => void openEpisode(e.scriptId)} data-act="ep-open">{m ? m.title : 'This script was deleted'}</button>
                   </div>
-                  {m && <small>{m.scenes} {m.scenes === 1 ? 'scene' : 'scenes'} · {m.words} words</small>}
+                  {m && <small>{m.scenes} {profileOf(m.format).unit[m.scenes === 1 ? 0 : 1]} · {m.words.toLocaleString()} words</small>}
                   <div className="ep-foot">
                     <select value={e.status} aria-label="How far along" onChange={(ev) => void setEpisode(show.id, e.scriptId, { status: ev.target.value as EpisodeStatus })} data-testid="ep-status">
                       {STATUSES.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -113,7 +115,7 @@ function Bible({ show }: { show: Show }) {
             <div className="lbl">{k.many}</div>
             {rows.map((b) => (editing === b.id
               ? <EntryForm key={b.id} show={show} entry={b} done={() => setEditing(null)} />
-              : <button key={b.id} className="entry" onClick={() => setEditing(b.id)}><b>{b.name}</b><span>{b.text || 'Tap to write.'}</span></button>))}
+              : <button key={b.id} className="entry" onClick={() => setEditing(b.id)}><b>{b.name}</b><span>{b.text || 'Press to write.'}</span></button>))}
           </section>
         );
       })}
@@ -203,7 +205,7 @@ export function Series() {
         <>
           <div className="lbl">Other series</div>
           <NewSeries />
-          <div className="btns"><button className="btn danger" onClick={() => { if (window.confirm(`Delete the series “${show.title}”? Its scripts are kept.`)) void deleteShow(show.id); }}>Delete this series</button></div>
+          <div className="btns"><button className="btn danger" onClick={async () => { if (await platform().ask(`Delete the series “${show.title}”? Its scripts are kept.`)) void deleteShow(show.id); }}>Delete this series</button></div>
         </>
       )}
     </div>

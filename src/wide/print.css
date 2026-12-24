@@ -1,0 +1,12 @@
+/* Pages on their way to the printer (Print.tsx): out of sight on the screen, alone on the paper. */
+.print-root { position: absolute; left: 0; top: 0; width: 0; height: 0; overflow: hidden; visibility: hidden; }
+.theme-print { --paper: #fff; --desk: #fff; --ink: #000; --ink-2: #000; --ink-3: #000; --line: #000; color: #000; color-scheme: light; }
+.print-root .pr-mid { left: 0; right: 0; text-align: center; }
+@media print {
+  html, body { height: auto !important; overflow: visible !important; background: #fff !important; }
+  body > :not(.print-root) { display: none !important; }
+  .print-root { position: static; width: auto; height: auto; overflow: visible; visibility: visible; }
+  .pr-page { position: relative; overflow: hidden; break-after: page; break-inside: avoid; }
+  .pr-page:last-child { break-after: auto; }
+  .print-root .sheet-page, .print-root .bk-page { box-shadow: none !important; outline: 0 !important; background: none !important; }
+}

@@ -1,8 +1,11 @@
 // Repairs any script read from storage, a backup or an older version, so old saves always open.
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
+import { goalOf, tidyBook } from './book';
 import { tidyFormat } from './formats';
-import type { Beat, Block, BlockType, CharCard, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark, Pitch, PlaceCard, PrintSet, Schedule, Strip } from './ast';
+import { tidyGame } from './game';
+import { tidyPlan } from './planner';
+import type { Beat, Block, BlockType, CastLine, CharCard, Front, PageSet, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark, Pitch, PlaceCard, PrintSet, Schedule, Strip } from './ast';
 
 type Loose = Record<string, unknown>;
 const isObj = (v: unknown): v is Loose => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -88,6 +91,7 @@ export function tidyScript(raw: unknown): Script {
   const tpRaw: Loose = isObj(p.titlePage) ? p.titlePage : {};
   const tp: TitlePage = emptyTitlePage(title);
   for (const k of Object.keys(tp) as (keyof TitlePage)[]) if (typeof tpRaw[k] === 'string') tp[k] = tpRaw[k] as string;
+  if (typeof tpRaw.issue === 'string') tp.issue = tpRaw.issue.trim() ? tpRaw.issue : '';
   const seen = new Set<string>();
   let blocks = (Array.isArray(p.blocks) ? p.blocks : []).map((b) => tidyBlock(b, seen)).filter((b): b is Block => !!b);
   if (!blocks.length) blocks = [makeBlock('scene', '')];
@@ -123,6 +127,8 @@ export function tidyScript(raw: unknown): Script {
         });
         if (shots.length) sm.shots = shots;
       }
+      const goal = goalOf(m.goal);
+      if (goal) sm.goal = goal; else if (m.goal === 0) sm.goal = 0;
       if (typeof m.timed === 'number' && m.timed > 0) sm.timed = Math.round(m.timed);
       if (Array.isArray(m.plots)) { const pl = m.plots.filter((x): x is string => typeof x === 'string' && !!x); if (pl.length) sm.plots = [...new Set(pl)]; }
       if (Array.isArray(m.items)) {
@@ -234,6 +240,33 @@ export function tidyScript(raw: unknown): Script {
     const q = p.pitch;
     const pitch: Pitch = { logline: str(q.logline), genre: str(q.genre), tone: str(q.tone), synopsis: str(q.synopsis), treatment: str(q.treatment), rev: typeof q.rev === 'number' ? q.rev : 1, updatedAt: str(q.updatedAt) || t };
     if (pitch.logline || pitch.genre || pitch.tone || pitch.synopsis || pitch.treatment) s.pitch = pitch;
+  }
+  if (isObj(p.pageSet)) {
+    const ps: PageSet = {};
+    for (const k of ['plainHeads', 'actPages', 'sceneStyle', 'noWho', 'noEntrances', 'noNumbers', 'noHeader', 'namesBeside', 'lineIds', 'chapterWords', 'chapterPlain', 'noChapterNo'] as const) if (p.pageSet[k] === true) ps[k] = true;
+    if (Object.keys(ps).length) s.pageSet = ps;
+  }
+  if (isObj(p.front)) {
+    const f = p.front, had = new Set<string>(), list: CastLine[] = [];
+    for (const c of (Array.isArray(f.cast) ? f.cast : []).filter(isObj)) {
+      const name = str(c.name).trim();
+      if (!name || had.has(name.toUpperCase())) continue;
+      had.add(name.toUpperCase());
+      list.push({ name, who: str(c.who), ...(c.off === true ? { off: true as const } : {}) });
+    }
+    const front: Front = { cast: list, place: str(f.place), time: str(f.time), notes: str(f.notes), rev: typeof f.rev === 'number' ? f.rev : 1, updatedAt: str(f.updatedAt) || t };
+    if (list.length || front.place || front.time || front.notes) s.front = front;
+  }
+  const plan = tidyPlan(p.comic, safeId, t);
+  if (plan) s.comic = plan;
+  const game = tidyGame(p.game, safeId, t);
+  if (game) s.game = game;
+  const book = tidyBook(p.book);
+  if (book) s.book = book;
+  if (isObj(p.marks)) {
+    const marks: NonNullable<Script['marks']> = {};
+    for (const k of ['format', 'pageSet', 'front', 'comic', 'game', 'book'] as const) if (/^-?\d{4}-[\dT:.Z-]+$/.test(str(p.marks[k]))) marks[k] = str(p.marks[k]);
+    if (Object.keys(marks).length) s.marks = marks;
   }
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);

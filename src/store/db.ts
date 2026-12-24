@@ -1,21 +1,30 @@
 // Local-first storage: everything lives in IndexedDB on the device (database scriptwright_v1).
 // A save writes the new version and keeps the last three older ones, so a bad save can be undone.
 import { openDB } from 'idb';
-import type { DBSchema, IDBPDatabase } from 'idb';
+import type { DBSchema, IDBPDatabase, IDBPTransaction } from 'idb';
 import type { Script } from '../model/ast';
+import { artIds, sketchIds } from '../model/planner';
+import { bookWords, chapters, isBreak } from '../model/book';
+import { isSpread } from '../model/formats';
+import { isBarks } from '../model/game';
 import { tidyScript } from '../model/tidy';
 import type { ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
 import type { Picture } from '../features/research';
 import type { SyncState } from '../sync/engine';
 import { stable } from '../sync/merge';
+import { markLate } from '../sync/marks';
 import type { Kept, Library } from '../sync/merge';
 import { revived } from '../features/bin';
 import type { Binned } from '../features/bin';
 
-export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number }
+export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number; /** For the word it counts by: scenes or pages. */ format?: string; /** A game's row counted without its barks, a comic's with both pages of a spread. */ v?: 2 }
 /** A named copy of a whole script, made on purpose. They stay on the device they were made on. */
-export interface Snapshot { id: string; scriptId: string; name: string; at: string; script: Script }
+export interface Snapshot {
+  id: string; scriptId: string; name: string; at: string; script: Script;
+  /** The drawings the script named then: each one's id, and the row that keeps it as it was. Left out in a snapshot from an older build. */
+  ink?: Record<string, string>;
+}
 interface VersionRow { key: string; id: string; rev: number; savedAt: string; script: Script }
 
 interface Schema extends DBSchema {
@@ -82,18 +91,25 @@ export async function closeDb(): Promise<void> { if (dbp) { (await dbp).close();
 export function metaOf(s: Script): ScriptMeta {
   let words = 0, scenes = 0;
   for (const b of s.blocks) {
-    if (b.type === 'scene') scenes++;
-    if (b.type !== 'note' && b.text.trim()) words += b.text.trim().split(/\s+/).length;
+    // A game's lists of barks are not places in the story: the map does not count them, and neither does this.
+    if (b.type === 'scene' && !(s.format === 'game' && isBarks(b.text))) scenes += s.format === 'comic' && isSpread(b.text) ? 2 : 1;
+    if (b.type !== 'note' && b.text.trim() && !(b.type === 'transition' && isBreak(b.text))) words += b.text.trim().split(/\s+/).length;
   }
-  return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes };
+  // A book is counted as everywhere else in it: the words of the text, and the chapters of the story (not a dedication).
+  if (s.format === 'book') { words = bookWords(s.blocks); scenes = chapters(s.blocks).filter((c) => c.no > 0 || c.role.role === 'prologue' || c.role.role === 'epilogue').length; }
+  return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes, ...(s.format ? { format: s.format } : {}), ...(s.format === 'game' || s.format === 'comic' ? { v: 2 as const } : {}) };
 }
 
-/** Saves a script. The version it replaces is kept (the newest three). All in one transaction: all or nothing. */
-export function saveScript(s: Script): Promise<void> { return w(saveScriptNow(s)); }
-async function saveScriptNow(s: Script): Promise<void> {
+/**
+ * Saves a script. The version it replaces is kept (the newest three). All in one transaction: all or
+ * nothing. Answers the script as stored: with its marks (src/sync/marks.ts) brought up to date.
+ */
+export function saveScript(s: Script): Promise<Script> { return w(saveScriptNow(s)); }
+/** `asIs`: a merged script, whose marks were settled by the merge. */
+async function saveScriptNow(next: Script, asIs = false): Promise<Script> {
   const d = await db();
   const tx = d.transaction(['scripts', 'meta', 'versions'], 'readwrite');
-  const old = await tx.objectStore('scripts').get(s.id);
+  const old = await tx.objectStore('scripts').get(next.id), s = asIs ? next : markLate(old, next);
   if (old && old.rev !== s.rev) {
     const vs = tx.objectStore('versions');
     await vs.put({ key: `${old.id}:${String(old.rev).padStart(9, '0')}`, id: old.id, rev: old.rev, savedAt: old.updatedAt, script: old });
@@ -104,6 +120,7 @@ async function saveScriptNow(s: Script): Promise<void> {
   await tx.objectStore('scripts').put(s);
   await tx.objectStore('meta').put(metaOf(s));
   await tx.done;
+  return s;
 }
 
 export async function loadScript(id: string): Promise<Script | null> {
@@ -114,6 +131,11 @@ export async function loadScript(id: string): Promise<Script | null> {
 /** Scripts, the one written in most recently first. */
 export async function listScripts(): Promise<ScriptMeta[]> {
   const all = await (await db()).getAll('meta');
+  // A game script's row from an earlier build counted its barks as scenes, a comic's a spread as one page: it is counted once more.
+  for (const [k, m] of all.entries()) if ((m.format === 'game' || m.format === 'comic') && m.v !== 2) {
+    const s = await loadScript(m.id);
+    if (s) { all[k] = metaOf(s); await w((async () => { await (await db()).put('meta', all[k]); })()); }
+  }
   return all.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
 }
 
@@ -125,8 +147,9 @@ export async function listVersions(id: string): Promise<{ rev: number; savedAt: 
 
 export async function deleteScript(id: string): Promise<void> {
   const d = await db();
-  const tx = d.transaction(['scripts', 'meta', 'versions', 'snapshots', 'pictures'], 'readwrite');
+  const tx = d.transaction(['scripts', 'meta', 'versions', 'snapshots', 'pictures', 'settings'], 'readwrite');
   for (const row of await tx.objectStore('snapshots').getAll()) if (row.scriptId === id) await tx.objectStore('snapshots').delete(row.id);
+  await sweepInk(tx);
   // Its research pictures go with it (keys first: the pictures themselves are big).
   const pics = tx.objectStore('pictures');
   for (const key of await pics.getAllKeys()) if ((await pics.get(key))?.scriptId === id) await pics.delete(key);
@@ -195,7 +218,34 @@ export async function restoreBin(id: string, at: string, newId: string): Promise
       }
       scenes[sceneId] = { ...m, pics };
     }
-    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, scenes, rev: 1, createdAt: at, updatedAt: at } };
+    // So do the panels of its page planner: drawing in one script must not show in the other.
+    let comic = s.comic;
+    if (comic) {
+      const to = new Map<string, string>(), panels = { ...comic.panels };
+      for (const id of sketchIds(comic)) {
+        const row = await d.get('sketches', id);
+        if (!row) continue;
+        const next = `${newId}-ink${to.size + 1}`;
+        await putSketch({ ...row, id: next });
+        to.set(id, next);
+      }
+      for (const [k, p] of Object.entries(panels)) if (p.sketchId && to.has(p.sketchId)) panels[k] = { ...p, sketchId: to.get(p.sketchId) };
+      // And the pictures of its drawn pages.
+      const pages = { ...comic.pages };
+      for (const [k, p] of Object.entries(pages)) {
+        const row = p.art && await d.get('pictures', p.art.id);
+        if (!row) continue;
+        const id = `${newId}-pic${++n}`;
+        copies.push({ ...row, id, scriptId: newId });
+        pages[k] = { ...p, art: { ...p.art!, id } };
+      }
+      comic = { ...comic, pages, panels };
+    }
+    // And the cover of a book.
+    let book = s.book;
+    const front = book?.cover && await d.get('pictures', book.cover);
+    if (front) { const id = `${newId}-pic${n + 1}`; copies.push({ ...front, id, scriptId: newId }); book = { ...book, cover: id }; }
+    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, scenes, ...(comic ? { comic } : {}), ...(book ? { book } : {}), rev: 1, createdAt: at, updatedAt: at } };
     await w((async () => { const tx = d.transaction('pictures', 'readwrite'); for (const c of copies) await tx.store.put(c); await tx.done; })());
     await saveScript(out.script);
   } else {
@@ -216,6 +266,7 @@ export function purgeBin(id: string): Promise<void> {
     // Not if a script with this id is living here again: then they are its own.
     if (!live) {
       for (const row of await tx.objectStore('snapshots').getAll()) if (row.scriptId === id) await tx.objectStore('snapshots').delete(row.id);
+      await sweepInk(tx);
       const pics = tx.objectStore('pictures');
       for (const key of await pics.getAllKeys()) if ((await pics.get(key))?.scriptId === id) await pics.delete(key);
     }
@@ -230,13 +281,49 @@ export async function listSnapshots(scriptId: string): Promise<Snapshot[]> {
   const all = await (await db()).getAll('snapshots');
   return all.filter((r) => r.scriptId === scriptId).map((r) => ({ ...r, script: tidyScript(r.script) })).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1));
 }
-/** Keeps a snapshot. A script holds 40 at most: the oldest goes when a 41st is made. */
-export async function putSnapshot(s: Snapshot): Promise<void> {
-  const d = await db();
-  await d.put('snapshots', s);
-  for (const old of (await listSnapshots(s.scriptId)).slice(MAX_SNAPSHOTS)) await d.delete('snapshots', old.id);
+// Drawings are kept apart from the script and changed in place, so a snapshot needs them as they
+// were. Each state of a drawing is held once, as a row "snapink:<drawing>:<rev>:<when>" among the
+// settings (like the bin, so the layout of the database does not change), however many snapshots
+// name it: a snapshot costs only what was drawn since the one before. A row goes with the last
+// snapshot that names it.
+const INK = 'snapink:';
+const inkRange = () => IDBKeyRange.bound(INK, `${INK}\uffff`);
+const inkKey = (s: Sketch) => `${INK}${s.id}:${s.rev}:${s.updatedAt}`;
+type InkTx = IDBPTransaction<Schema, ('snapshots' | 'settings' | 'scripts' | 'meta' | 'versions' | 'pictures')[], 'readwrite'>;
+async function sweepInk(tx: InkTx): Promise<void> {
+  const keys = await tx.objectStore('settings').getAllKeys(inkRange());
+  if (!keys.length) return;
+  const used = new Set((await tx.objectStore('snapshots').getAll()).flatMap((r) => Object.values(r.ink ?? {})));
+  for (const k of keys) if (!used.has(k)) await tx.objectStore('settings').delete(k);
 }
-export async function deleteSnapshot(id: string): Promise<void> { await (await db()).delete('snapshots', id); }
+/** Keeps a snapshot with its drawings, all or nothing. A script holds 40 at most: the oldest goes when a 41st is made. */
+export function putSnapshot(s: Snapshot, drawings?: Iterable<Sketch>): Promise<void> {
+  return w((async () => {
+    const tx = (await db()).transaction(['snapshots', 'settings'], 'readwrite'), snaps = tx.objectStore('snapshots'), rows = tx.objectStore('settings');
+    const ink: Record<string, string> = {};
+    for (const k of drawings ?? []) {
+      const key = ink[k.id] = inkKey(k);
+      if ((await rows.getKey(key)) === undefined) await rows.put({ key, value: k });
+    }
+    await snaps.put(drawings ? { ...s, ink } : s);
+    const mine = (await snaps.getAll()).filter((r) => r.scriptId === s.scriptId).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : a.id < b.id ? 1 : -1));
+    for (const old of mine.slice(MAX_SNAPSHOTS)) await snaps.delete(old.id);
+    if (mine.length > MAX_SNAPSHOTS) await sweepInk(tx as unknown as InkTx);
+    await tx.done;
+  })());
+}
+/** The drawings of a snapshot, as they were when it was made. */
+export async function snapshotInk(ink: Readonly<Record<string, string>>): Promise<Map<string, Sketch>> {
+  const d = await db(), out = new Map<string, Sketch>();
+  for (const [id, key] of Object.entries(ink)) { const row = await d.get('settings', key); if (row) out.set(id, row.value as Sketch); }
+  return out;
+}
+export async function deleteSnapshot(id: string): Promise<void> {
+  const tx = (await db()).transaction(['snapshots', 'settings'], 'readwrite');
+  await tx.objectStore('snapshots').delete(id);
+  await sweepInk(tx as unknown as InkTx);
+  await tx.done;
+}
 
 // ---------- sync ----------
 const GONE = 'deletedScripts';
@@ -270,7 +357,7 @@ export async function applyLibrary(merged: Library, kept: readonly Kept[], befor
   const old = new Map(before.scripts.map((s) => [s.id, s]));
   for (const s of merged.scripts) {
     const was = old.get(s.id);
-    if (!was || stable(was) !== stable(s)) await saveScript(s);
+    if (!was || stable(was) !== stable(s)) await w(saveScriptNow(s, true));
     old.delete(s.id);
   }
   // A script the merge removed (it was deleted on the other device) waits in this device's bin too.
@@ -323,13 +410,13 @@ const alive = <T extends { deleted?: boolean }>(rows: T[]): T[] => rows.filter((
 export async function listShows(): Promise<Show[]> {
   return alive(await (await db()).getAll('shows')).sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1));
 }
-export async function putShow(s: Show): Promise<void> { await (await db()).put('shows', s); }
+export function putShow(s: Show): Promise<void> { return w((async () => { await (await db()).put('shows', s); })()); }
 
 /** Scratchpad notes, the newest first. */
 export async function listScratch(): Promise<ScratchNote[]> {
   return alive(await (await db()).getAll('scratch')).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
 }
-export async function putScratch(n: ScratchNote): Promise<void> { await (await db()).put('scratch', n); }
+export function putScratch(n: ScratchNote): Promise<void> { return w((async () => { await (await db()).put('scratch', n); })()); }
 
 export async function getSketch(id: string): Promise<Sketch | null> {
   const s = await (await db()).get('sketches', id);
@@ -341,11 +428,18 @@ export async function getSketches(ids: readonly string[]): Promise<Map<string, S
   for (const id of new Set(ids)) { const s = await d.get('sketches', id); if (s && !s.deleted) out.set(id, s); }
   return out;
 }
-export async function putSketch(s: Sketch): Promise<void> { await (await db()).put('sketches', s); }
+/** The rows as they are stored, gravestones too. */
+export async function getSketchRows(ids: readonly string[]): Promise<Map<string, Sketch>> {
+  const d = await db(), out = new Map<string, Sketch>();
+  for (const id of new Set(ids)) { const s = await d.get('sketches', id); if (s) out.set(id, s); }
+  return out;
+}
+/** A writer's drawing goes through `keepSketch` in src/ui/actions.ts, which tries again when this fails. */
+export function putSketch(s: Sketch): Promise<void> { return w((async () => { await (await db()).put('sketches', s); })()); }
 
 // ---------- research pictures ----------
 // Kept on this device and in backup files; a script holds only their ids. Deleted outright: there is no sync to tell.
-export async function putPicture(p: Picture): Promise<void> { await (await db()).put('pictures', p); }
+export async function putPicture(p: Picture): Promise<void> { await w(db().then((d) => d.put('pictures', p))); }
 export async function getPictures(ids: readonly string[]): Promise<Map<string, Picture>> {
   const d = await db();
   const out = new Map<string, Picture>();
@@ -353,5 +447,22 @@ export async function getPictures(ids: readonly string[]): Promise<Map<string, P
   return out;
 }
 export async function deletePicture(id: string): Promise<void> { await (await db()).delete('pictures', id); }
+/** The pictures of comic pages, and the covers of books, that were taken off or replaced: kept until the app is next opened, so that Undo can bring them back. */
+const DROPPED = 'artDropped';
+export async function dropArt(ids: readonly string[]): Promise<void> {
+  if (ids.length) await putSetting(DROPPED, [...new Set([...await getSetting<string[]>(DROPPED, []), ...ids])]);
+}
+/** At the start, before there is anything to undo: throws away the ones no script names any more. */
+export async function sweepArt(): Promise<void> {
+  const ids = await getSetting<string[]>(DROPPED, []);
+  if (!ids.length) return;
+  // Named by a script, by a snapshot of one, or by one that waits in the bin.
+  const d = await db(), named = (x: unknown): string[] => { const s = x as Pick<Script, 'comic' | 'book'> & { script?: Pick<Script, 'comic' | 'book'> }; return [...artIds(s.comic), ...artIds(s.script?.comic), ...[s.book?.cover, s.script?.book?.cover].filter((c): c is string => !!c)]; };
+  const used = new Set([...await d.getAll('scripts'), ...await d.getAll('snapshots'), ...(await listBin())].flatMap(named));
+  // The last saves and the kept copies go by themselves in time: what only they name is looked at again at the next start.
+  const older = JSON.stringify([await d.getAll('versions'), await d.getAll('conflicts')]), wait = ids.filter((id) => !used.has(id) && older.includes(id));
+  for (const id of ids) if (!used.has(id) && !wait.includes(id)) await d.delete('pictures', id);
+  await putSetting(DROPPED, wait);
+}
 /** Every picture on this device, for a backup file. */
 export async function listPictures(): Promise<Picture[]> { return (await db()).getAll('pictures'); }

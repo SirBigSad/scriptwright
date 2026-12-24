@@ -2,7 +2,7 @@
 import type { Block, Script } from '../model/ast';
 import { eighths } from '../pagination/paginate';
 import type { PageLayout } from '../pagination/paginate';
-import { SCREENPLAY, scenesFor } from '../model/formats';
+import { SCREENPLAY, isSpread, scenesFor } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { charName, heading, scenes } from '../model/rules';
 import { plain } from '../formats/emphasis';
@@ -31,7 +31,7 @@ const count = (t: string) => (t.trim() ? t.trim().split(/\s+/).length : 0);
 
 export function report(blocks: readonly Block[], layout: PageLayout | null, P: Profile = SCREENPLAY): Report {
   const rows = scenesFor(blocks, P);
-  const comic = !!P.auto.shot;
+  const comic = P.id === 'comic';
   let panelsAll = 0, mostPanels = 0;
   const chars = new Map<string, CharacterRow & { in: Set<string> }>();
   const places = new Map<string, PlaceRow>();
@@ -92,8 +92,8 @@ export function report(blocks: readonly Block[], layout: PageLayout | null, P: P
     characters: [...chars.values()].map(({ in: set, ...c }) => ({ ...c, scenes: set.size })).sort((a, b) => b.words - a.words || b.speeches - a.speeches || a.name.localeCompare(b.name)),
     places: [...places.values()].sort((a, b) => b.scenes - a.scenes || a.place.localeCompare(b.place)),
     sceneList,
-    totals: { pages: layout?.pages.length ?? 0, scenes: rows.length, words, dialogue, action, ...(comic ? { panels: panelsAll, mostPanels } : {}) },
-    ...(P === SCREENPLAY ? {} : { unit: P.unit }),
+    totals: { pages: layout?.pages.length ?? 0, scenes: P.id === 'game' ? rows.filter((r) => r.n).length : comic ? rows.reduce((n, r) => n + (isSpread(blocks[r.i].text) ? 2 : 1), 0) : rows.length, words, dialogue, action, ...(comic ? { panels: panelsAll, mostPanels } : {}) },
+    ...(P.id === 'screenplay' ? {} : { unit: P.unit }),
   };
 }
 
@@ -137,8 +137,8 @@ export function sceneCards(blocks: readonly Block[], layout: PageLayout | null, 
   });
 }
 /** The beats as cards, in board order. */
-export function beatCards(blocks: readonly Block[], script: Planned): PrintCard[] {
-  const rows = scenes(blocks);
+export function beatCards(blocks: readonly Block[], script: Planned, lettered = false): PrintCard[] {
+  const rows = scenes(blocks, lettered);
   return script.beats.map((b, k) => {
     const mine = rows.filter((s) => script.scenes[s.id]?.beatId === b.id).map((s) => s.n);
     return { no: String(k + 1), head: b.title || 'Untitled beat', text: b.text, foot: mine.length ? `Scenes ${mine.join(', ')}` : 'No scene yet', color: b.color };

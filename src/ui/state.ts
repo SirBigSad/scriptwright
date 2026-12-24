@@ -2,6 +2,7 @@
 // the last blocks the editor reported, the page layout worked out from them, and the settings.
 import { create } from 'zustand';
 import type { Block, Script } from '../model/ast';
+import type { FormatId } from '../model/formats';
 import type { SceneRow } from '../model/rules';
 import type { PageLayout } from '../pagination/paginate';
 import type { ScriptMeta } from '../store/db';
@@ -13,9 +14,11 @@ import type { Shortcut } from '../features/shortcuts';
 import type { SprintRun } from '../features/sprint';
 import type { TryResults } from '../features/tryout';
 import type { Found } from '../features/update';
+import { DEFAULT_PC } from '../wide/layout';
+import type { Pc } from '../wide/layout';
 
 export type Theme = 'linen' | 'sepia' | 'black' | 'contrast';
-export type View = 'write' | 'pages' | 'board' | 'series';
+export type View = 'write' | 'pages' | 'board' | 'planner' | 'story' | 'play' | 'series';
 export type RefTab = 'bible' | 'beats' | 'takes' | 'scratch' | 'cast';
 export type SeriesTab = 'episodes' | 'bible' | 'ledger' | 'search';
 export type BoardTab = 'cards' | 'beats' | 'outline' | 'map';
@@ -25,6 +28,11 @@ export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene'
   | 'snapshots' | 'find' | 'reports' | 'goals' | 'cast' | 'char' | 'plots' | 'news' | 'diary'
   | 'compare' | 'breakdown' | 'check' | 'marks'
   | 'settings' | 'autobackups' | 'bin' | 'lock' | 'sprint' | 'shortcuts' | 'tryout'
+  | 'keys'
+  | 'guide' | 'front' | 'credits'
+  | 'reader' | 'way' | 'book'
+  | 'target' | 'matter' | 'bookout' | 'bookread'
+  | 'line' | 'things' | 'story'
   | 'desk' | 'pitch' | 'readers' | 'sides' | 'strips' | 'days' | 'places' | 'place' | 'print' | 'research';
 
 export interface Settings {
@@ -72,8 +80,21 @@ export interface Settings {
   /** The phone's daily writing reminder: on or off, and its time as minutes after midnight. Off unless turned on. */
   remind: boolean;
   remindAt: number;
+  /** The first start's welcome, over the page on a PC, until another script is made or opened. */
+  welcome: boolean;
+  /** On the empty line you are in, say what belongs there. */
+  hints: boolean;
+  /** In a book, straight quotes become curly ones and two hyphens a dash as they are typed. */
+  smart: boolean;
+  /** Say where a comic page has more words or panels than usually fit. */
+  habits: boolean;
+  /** The formats whose guide has been offered on this device, and whose tour has been taken to its end. */
+  guideSeen: string[];
+  tourDone: string[];
+  /** The PC workspace: which panels are open and how wide, the zoom, the split view. Used only in a wide window. */
+  pc: Pc;
 }
-export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null, remind: false, remindAt: 19 * 60 };
+export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null, remind: false, welcome: false, hints: true, smart: true, habits: true, guideSeen: [], tourDone: [], remindAt: 19 * 60, pc: DEFAULT_PC };
 
 export interface AppState {
   ready: boolean;
@@ -91,6 +112,8 @@ export interface AppState {
   /** What the open sheet is about: a scene id, a beat id, a take id. */
   sheetArg: string | null;
   boardTab: BoardTab;
+  /** The cards chosen on the board with Ctrl, Shift or the arrow keys (the PC workspace only). */
+  cardSel: string[];
   /** Series, the scratchpad, and the sketches loaded so far (by id). */
   shows: Show[];
   showId: string | null;
@@ -108,6 +131,8 @@ export interface AppState {
   /** Sync: whether a token is stored, what it is doing, and the last thing it had to say. */
   hasToken: boolean;
   syncing: boolean;
+  /** `syncing` stands for a backup, or the old app's scripts, being put together with what is here. */
+  mergingFile: boolean;
   syncNote: string | null;
   /** How many kept copies (versions that lost a merge) there are. */
   keptCount: number;
@@ -139,6 +164,8 @@ export interface AppState {
   /** The tester's marks, by build. */
   tryResults: TryResults;
   drawer: boolean;
+  /** The strip above the page that offers the guide of a format new to this device, or walks the writer through it. */
+  coach: { format: FormatId; step: number | null; /** The practice script it opened, and the one to go back to. */ practice?: string; back?: string } | null;
   toast: string | null;
   saveState: 'saved' | 'dirty' | 'failed';
   /** Writes to storage that have started and not yet finished. "Saved" is only said at zero. */
@@ -149,8 +176,8 @@ export interface AppState {
 
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
-  caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
-  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockBroken: false, autoSaid: null, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
+  caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', cardSel: [], shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
+  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, mergingFile: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockBroken: false, autoSaid: null, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, coach: null, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

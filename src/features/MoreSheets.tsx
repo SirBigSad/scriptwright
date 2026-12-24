@@ -1,8 +1,9 @@
 // The sheets for snapshots, find and replace, reports, goals, character cards, plotlines,
 // What's new and the crash diary.
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { CARD_FIELDS } from '../model/ast';
-import { profileOf } from '../model/formats';
+import { chapterName, chapters, peopleIn } from '../model/book';
+import { profileOf, wordsOf } from '../model/formats';
 import type { Script } from '../model/ast';
 import { CARD_COLORS, Colors, Late } from '../planning/PlanSheets';
 import type { Snapshot } from '../store/db';
@@ -21,6 +22,8 @@ import { report } from './reports';
 import { traitShares } from './notes';
 import { dayOf, lastDays, streak, wordCount } from './stats';
 
+const StoryReport = lazy(() => import('../game/Parts').then((m) => ({ default: m.StoryReport })));
+
 const when = (iso: string): string => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -33,10 +36,11 @@ function Snapshots() {
   const [data, setData] = useState<{ snaps: Snapshot[]; saves: { rev: number; savedAt: string; script: Script }[] } | null>(null);
   const load = () => void loadSnapshots().then(setData);
   useEffect(load, [rev]);
-  const size = (s: Script) => { const m = metaOf(s); return `${m.scenes} ${m.scenes === 1 ? 'scene' : 'scenes'} · ${m.words} words`; };
+  const size = (s: Script) => { const m = metaOf(s); return `${m.scenes} ${profileOf(m.format).unit[m.scenes === 1 ? 0 : 1]} · ${m.words.toLocaleString()} words`; };
+  const doc = wordsOf(profileOf(useApp((s) => s.script?.format))).doc;
   return (
     <Sheet title="Snapshots">
-      <p className="hint">A snapshot is a copy of the whole script as it is now. Keep one before a big change; you can go back to it any time. Each script holds up to 40, on this device.</p>
+      <p className="hint">A snapshot is a copy of the whole {doc} as it is now, with its drawings. Keep one before a big change; you can go back to it any time. Each {doc} holds up to 40, on this device.</p>
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void takeSnapshot(name).then(() => { setName(''); load(); }); }}>
         <input value={name} placeholder="A name, like “Before the new ending”" onChange={(e) => setName(e.target.value)} aria-label="Name of the snapshot" data-testid="snap-name" />
         <button className="btn primary" type="submit" data-act="snap-keep">Keep a snapshot</button>
@@ -48,8 +52,8 @@ function Snapshots() {
           <div key={s.id} className="entry flat">
             <b>{s.name}</b><small>{when(s.at)} · {size(s.script)}</small>
             <div className="btns">
-              <button className="btn sm" onClick={() => { if (window.confirm(`Go back to “${s.name}”? The script as it is now is kept as a snapshot first.`)) void goBackTo(s.script, s.name); }} data-act="snap-back">Go back to this</button>
-              <button className="btn sm danger" onClick={() => { if (window.confirm(`Delete the snapshot “${s.name}”?`)) void dropSnapshot(s.id).then(load); }} data-act="snap-delete">Delete</button>
+              <button className="btn sm" onClick={async () => { if (await platform().ask(`Go back to “${s.name}”? The ${doc} as it is now is kept as a snapshot first.`)) void goBackTo(s.script, s.name, s); }} data-act="snap-back">Go back to this</button>
+              <button className="btn sm danger" onClick={async () => { if (await platform().ask(`Delete the snapshot “${s.name}”?`)) void dropSnapshot(s.id).then(load); }} data-act="snap-delete">Delete</button>
             </div>
           </div>
         ))}
@@ -59,7 +63,7 @@ function Snapshots() {
       {data?.saves.map((v) => (
         <div key={v.rev} className="entry flat">
           <b>Saved {when(v.savedAt)}</b><small>{size(v.script)}</small>
-          <div className="btns"><button className="btn sm" onClick={() => { if (window.confirm('Go back to this save? The script as it is now is kept as a snapshot first.')) void goBackTo(v.script, `the save of ${when(v.savedAt)}`); }} data-act="save-back">Go back to this</button></div>
+          <div className="btns"><button className="btn sm" onClick={async () => { if (await platform().ask(`Go back to this save? The ${doc} as it is now is kept as a snapshot first.`)) void goBackTo(v.script, `the save of ${when(v.savedAt)}`, { at: v.savedAt }); }} data-act="save-back">Go back to this</button></div>
         </div>
       ))}
     </Sheet>
@@ -76,7 +80,9 @@ function Find() {
   const [wholeWord, setWhole] = useState(false);
   const o = useMemo(() => ({ matchCase, wholeWord }), [matchCase, wholeWord]);
   const found = useMemo(() => findAll(blocks, q, o), [blocks, q, o]);
-  const names = useMemo(() => report(blocks, null).characters.map((c) => c.name), [blocks]);
+  const book = useApp((s) => s.script?.format === 'book'), cards = useApp((s) => s.script?.cast);
+  const names = useMemo(() => (book ? Object.keys(cards ?? {}).sort() : report(blocks, null).characters.map((c) => c.name)), [blocks, book, cards]);
+  const inside = useMemo(() => (book ? chapters(blocks) : []), [book, blocks]), chapterOf = (i: number) => { const c = [...inside].reverse().find((x) => x.i <= i); return c ? chapterName(c) : ''; };
   const [who, setWho] = useState('');
   const [newName, setNewName] = useState('');
   const from = names.includes(who) ? who : names[0] ?? '';
@@ -96,10 +102,10 @@ function Find() {
           const a = Math.max(0, m.at - 24), z = Math.min(t.length, m.at + m.len + 30);
           return (
             <div key={m.blockId + ':' + m.at} className="entry flat find-hit">
-              <button className="mono" onClick={() => { closeSheet(); goToBlock(m.blockId); }} aria-label="Go to this line">
+              <button className="mono" onClick={() => { closeSheet(); goToBlock(m.blockId); }} aria-label={book ? 'Go to this paragraph' : 'Go to this line'}>
                 {a > 0 ? '…' : ''}{t.slice(a, m.at)}<mark>{t.slice(m.at, m.at + m.len)}</mark>{t.slice(m.at + m.len, z)}{z < t.length ? '…' : ''}
               </button>
-              <small>p.{layout?.pages[(layout.start.get(m.blockId) ?? 1) - 1]?.label ?? '–'}</small>
+              <small>{book ? chapterOf(m.i) : <>p.{layout?.pages[(layout.start.get(m.blockId) ?? 1) - 1]?.label ?? '–'}</>}</small>
               <button className="btn sm" onClick={() => replaceOne(q, to, o, m)} data-act="replace-one">Replace</button>
             </div>
           );
@@ -107,13 +113,13 @@ function Find() {
         {found.length > 60 && <p className="hint">The first 60 are shown. Replace all changes every one.</p>}
       </div>
       <div className="lbl">Rename a character</div>
-      {!names.length ? <p className="hint">Nobody speaks in this script yet.</p> : (
+      {!names.length ? <p className="hint">{book ? 'Whoever has a card under Characters can be renamed here, everywhere at once.' : 'Nobody speaks in this script yet.'}</p> : (
         <form onSubmit={(e) => { e.preventDefault(); if (renameCharacter(from, newName)) setNewName(''); }}>
           <label className="field"><span>Who</span>
             <select value={from} onChange={(e) => setWho(e.target.value)} data-testid="rename-from">{names.map((n) => <option key={n} value={n}>{n}</option>)}</select>
           </label>
           <label className="field"><span>New name</span><input value={newName} onChange={(e) => setNewName(e.target.value)} data-testid="rename-to" /></label>
-          <p className="hint">Changes the name above their lines and wherever it is written, and keeps their card and voice.</p>
+          <p className="hint">{book ? 'Changes the name wherever it is written with a capital, and on their card. A word that only looks like the name (“rose”) is left alone.' : 'Changes the name above their lines and wherever it is written, and keeps their card and voice.'}</p>
           <div className="btns"><button className="btn" type="submit" disabled={!newName.trim()} data-act="rename-go">Rename everywhere</button></div>
         </form>
       )}
@@ -125,7 +131,7 @@ function Find() {
 function Reports() {
   const blocks = useApp((s) => s.blocks);
   const layout = useApp((s) => s.layout);
-  const [tab, setTab] = useState<'who' | 'where' | 'scenes' | 'groups'>('who');
+  const [tab, setTab] = useState<'who' | 'where' | 'scenes' | 'groups' | 'story'>('who');
   const cast = useApp((s) => s.script?.cast ?? {});
   const P = profileOf(useApp((s) => s.script?.format));
   const groups = useMemo(() => traitShares(report(blocks, layout, P).characters, cast), [blocks, layout, cast, P]);
@@ -143,6 +149,7 @@ function Reports() {
         {P.intExt && <button className={tab === 'where' ? 'on' : ''} onClick={() => setTab('where')} data-tab="report-where">Places</button>}
         <button className={tab === 'scenes' ? 'on' : ''} onClick={() => setTab('scenes')} data-tab="report-scenes">{many.replace(/^./, (c) => c.toUpperCase())}</button>
         <button className={tab === 'groups' ? 'on' : ''} onClick={() => setTab('groups')} data-tab="report-groups">Groups</button>
+        {P.id === 'game' && <button className={tab === 'story' ? 'on' : ''} onClick={() => setTab('story')} data-tab="report-story">Story</button>}
       </div>
       <div className="report" data-testid="report">
         {tab === 'who' && (r.characters.length ? r.characters.map((c) => (
@@ -160,6 +167,7 @@ function Reports() {
             ? <div key={k} className="entry flat"><b>{s.head}</b><small>{s.panels} {s.panels === 1 ? 'panel' : 'panels'} · {s.balloons} {s.balloons === 1 ? 'balloon' : 'balloons'} · {s.lettered} words{s.who.length ? ` · ${s.who.join(', ')}` : ''}</small></div>
             : <div key={k} className="entry flat"><b>{P.auto.scene ? '' : `${s.n}. `}{s.head}</b><small>p.{s.page} · {s.length}{s.who.length ? ` · ${s.who.join(', ')}` : ''}</small></div>
         )) : <p className="hint">No {many} yet.</p>)}
+        {tab === 'story' && <Suspense fallback={null}><StoryReport /></Suspense>}
         {tab === 'groups' && (
           <>
             <p className="hint">Who gets the talk, by the groups you wrote on the character cards (any words you like: woman, man, 60s, local). A character in two groups counts in both.</p>
@@ -208,7 +216,7 @@ function Goals() {
       <div className="chart" aria-hidden="true">
         {last.map((d) => <i key={d.day} className={goal && d.words >= goal ? 'met' : ''} style={{ height: `${Math.max(2, Math.round((d.words / top) * 100))}%` }} title={`${d.day}: ${d.words}`} />)}
       </div>
-      <p className="hint">Words are counted as you write on this device, in any script. Cutting takes them away again. A day counts toward the streak when it reaches the goal, or has any words when there is no goal.</p>
+      <p className="hint">Words are counted as you write on this device, in everything you write. Cutting takes them away again. A day counts toward the streak when it reaches the goal, or has any words when there is no goal.</p>
       {platform().phone && <p className="hint" data-testid="goal-widget">Today’s words and the streak can sit on the phone’s home screen: hold an empty spot there, choose Widgets, then Scriptwright. A reminder to write is under Settings.</p>}
     </Sheet>
   );
@@ -218,16 +226,22 @@ function Goals() {
 function Cast() {
   const script = useApp((s) => s.script)!;
   const blocks = useApp((s) => s.blocks);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(''), book = script.format === 'book', W = wordsOf(profileOf(script.format));
   const rows = useMemo(() => {
+    if (book) {
+      // Nobody in a book is told apart by who speaks: a character is whoever has a card, and is found by name.
+      const names = Object.keys(script.cast).sort(), seen = new Map<string, number>();
+      for (const c of chapters(blocks)) for (const n of peopleIn(blocks, c.i + 1, c.end, names)) seen.set(n, (seen.get(n) ?? 0) + 1);
+      return names.map((n) => ({ name: n, line: seen.get(n) ? `named in ${seen.get(n)} ${seen.get(n) === 1 ? 'chapter' : 'chapters'}` : 'not named yet' }));
+    }
     const speaking = report(blocks, null).characters;
     const known = new Set(speaking.map((c) => c.name));
-    return [...speaking.map((c) => ({ name: c.name, line: `${c.speeches} ${c.speeches === 1 ? 'speech' : 'speeches'} · ${c.scenes} ${c.scenes === 1 ? 'scene' : 'scenes'}` })),
+    return [...speaking.map((c) => ({ name: c.name, line: `${c.speeches} ${c.speeches === 1 ? 'speech' : 'speeches'} · ${c.scenes} ${c.scenes === 1 ? W.one : W.many}` })),
       ...Object.keys(script.cast).filter((n) => !known.has(n)).sort().map((n) => ({ name: n, line: 'Does not speak yet' }))];
-  }, [blocks, script.cast]);
+  }, [blocks, script.cast, book, W.one, W.many]);
   return (
     <Sheet title="Characters">
-      <p className="hint">Everyone who speaks is listed. Tap a name to write their card: who they are, what they want, how they talk.</p>
+      <p className="hint">{book ? 'Make a card for each person in the book: who they are, what they want, how they talk. Write the name the way the text calls them, and the card shows how many chapters name them.' : 'Everyone who speaks is listed. Press a name to write their card: who they are, what they want, how they talk.'}</p>
       <div data-testid="cast-list">
         {rows.map((c) => {
           const card = script.cast[c.name];
@@ -241,7 +255,7 @@ function Cast() {
         {!rows.length && <p className="hint">Nobody yet.</p>}
       </div>
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); const n = name.trim().toUpperCase(); if (n) { setCard(n, {}); setName(''); openSheet('char', n); } }}>
-        <input value={name} placeholder="Someone who has not spoken yet" onChange={(e) => setName(e.target.value)} aria-label="Name of a new character" data-testid="cast-new" />
+        <input value={name} placeholder={book ? 'A name, as the text has it: Maya' : 'Someone who has not spoken yet'} onChange={(e) => setName(e.target.value)} aria-label="Name of a new character" data-testid="cast-new" />
         <button className="btn" type="submit" disabled={!name.trim()} data-act="cast-add">Add a card</button>
       </form>
     </Sheet>
@@ -258,7 +272,7 @@ function Char({ name }: { name: string }) {
       <Toggle label="Pinned" hint="Keeps this card in the reference drawer, under Cast." on={!!card?.pinned} set={(v) => setCard(name, { pinned: v })} />
       <div className="btns">
         <button className="btn" onClick={() => openSheet('cast')} data-act="char-back">All characters</button>
-        {card && <button className="btn danger" onClick={() => { if (window.confirm(`Delete the card of ${name}? Their lines stay in the script.`)) { dropCard(name); openSheet('cast'); } }} data-act="char-delete">Delete the card</button>}
+        {card && <button className="btn danger" onClick={async () => { if (await platform().ask(`Delete the card of ${name}? The words stay as they are.`)) { dropCard(name); openSheet('cast'); } }} data-act="char-delete">Delete the card</button>}
       </div>
       <p className="hint">To change the name everywhere, use Find and replace, Rename a character.</p>
     </Sheet>
@@ -269,18 +283,18 @@ function Char({ name }: { name: string }) {
 function Plots() {
   const script = useApp((s) => s.script)!;
   const scenes = useApp((s) => s.scenes);
-  const [name, setName] = useState('');
+  const [name, setName] = useState(''), W = wordsOf(profileOf(script.format));
   return (
     <Sheet title="Plotlines">
-      <p className="hint">A plotline is one of the stories running through the script: the A story, the B story. Put scenes on them from a scene’s card; they show on the cards and as rows on the map.</p>
+      <p className="hint">A plotline is one of the stories running through the {W.doc}: the A story, the B story. Put {W.many} on them from a {W.one}’s card; they show on the cards and as rows on the map.</p>
       <div data-testid="plot-list">
         {script.plots.map((p) => {
           const n = scenes.filter((s) => script.scenes[s.id]?.plots?.includes(p.id)).length;
           return (
             <div key={p.id} className="entry flat">
-              <Late key={p.id} label={`${n} ${n === 1 ? 'scene' : 'scenes'}`} value={p.name} commit={(v) => updatePlot(p.id, { name: v.trim() || p.name })} />
+              <Late key={p.id} label={`${n} ${n === 1 ? W.one : W.many}`} value={p.name} commit={(v) => updatePlot(p.id, { name: v.trim() || p.name })} />
               <Colors value={p.color} set={(color) => updatePlot(p.id, { color: color ?? CARD_COLORS[0].value })} />
-              <div className="btns"><button className="btn sm danger" onClick={() => { if (window.confirm(`Delete the plotline “${p.name}”? The scenes stay.`)) deletePlot(p.id); }} data-act="plot-delete">Delete</button></div>
+              <div className="btns"><button className="btn sm danger" onClick={async () => { if (await platform().ask(`Delete the plotline “${p.name}”? The ${W.many} stay.`)) deletePlot(p.id); }} data-act="plot-delete">Delete</button></div>
             </div>
           );
         })}

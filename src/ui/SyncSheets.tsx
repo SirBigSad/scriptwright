@@ -1,6 +1,7 @@
 // Sync and backup: the private GitHub repo, the backup file, the old app's scripts, and the kept
 // copies (versions that lost a merge and can be put back).
 import { useEffect, useState } from 'react';
+import { platform } from '../platform';
 import type { Kept } from '../sync/merge';
 import { closeSheet, openSheet, pickAndImport, setSettings } from './actions';
 import { Sheet, Toggle } from './Sheets';
@@ -63,7 +64,7 @@ function Sync() {
       )}
       {ready && !edit && <Toggle label="Sync by itself" hint="When the app opens, and when you come back to it after ten minutes or more. Never while you are writing." on={s.autoSync} set={(v) => setSettings({ autoSync: v })} />}
       {note && <p className="hint said" role="status" data-testid="sync-note">{note}</p>}
-      {ready && !edit && <button className="row" onClick={() => { if (window.confirm('Turn sync off on this device? The token is forgotten. Your scripts stay here and in the repo.')) void forgetSync().then(() => setEdit(true)); }} data-act="sync-off"><span className="grow"><b>Turn sync off on this device</b><small>Forgets the token. Scripts stay where they are.</small></span></button>}
+      {ready && !edit && <button className="row" onClick={async () => { if (await platform().ask('Turn sync off on this device? The token is forgotten. Your scripts stay here and in the repo.')) void forgetSync().then(() => setEdit(true)); }} data-act="sync-off"><span className="grow"><b>Turn sync off on this device</b><small>Forgets the token. Scripts stay where they are.</small></span></button>}
       <button className="row" onClick={() => openSheet('kept')} data-act="kept"><span className="grow"><b>Kept copies{keptCount ? ` (${keptCount})` : ''}</b><small>Versions a sync did not choose</small></span></button>
 
       <div className="lbl">Backup file</div>
@@ -104,7 +105,7 @@ function KeptList() {
             <small>{KIND[k.kind]}{title(k.scriptId) ? ` · ${title(k.scriptId)}` : ''} · {when(k.at)}</small>
             {k.text && <p>{k.text}</p>}
             <div className="btns">
-              <button className="btn" onClick={() => { if (window.confirm('Delete this kept copy for good?')) void dropKept(k.id); }} data-act="kept-drop">Delete</button>
+              <button className="btn" onClick={async () => { if (await platform().ask('Delete this kept copy for good?')) void dropKept(k.id); }} data-act="kept-drop">Delete</button>
               <button className="btn primary" onClick={() => void restoreKept(k)} data-act="kept-back">{BACK[k.kind] ?? 'Put back'}</button>
             </div>
           </div>

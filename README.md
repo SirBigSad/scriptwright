@@ -7,6 +7,11 @@ The same app on both, built from one code base. The plan it was built to is in `
 What it does:
 
 - Write in proper screenplay format in Courier Prime, with Enter and Tab moving between elements, and names, places and times offered as you type.
+- Other formats too: stage play, sitcom, radio, graphic novel, game script, and books with their own manuscript, printed pages and e-book.
+- On a PC: the script with its scenes at the left and the scene's card at the right, a command list (Ctrl+K), split view, a reference beside the page, zoom, printing, and only the page on F11. Double-press a script file in Windows and it opens in the running window.
+- Graphic novels: a page planner with panels, balloons and rough drawings, the book page by page, and files for the artist and the letterer.
+- Game scripts: choices and links, a branch map, playing the story, voice line lists, and files for Ink and Yarn Spinner.
+- Books: chapters with targets, curly quotes, a Word manuscript, a printed book as PDF, and an e-book.
 - A pill in the thumb zone to switch elements, dual dialogue side by side, undo and redo.
 - Real page counting: page breaks, (MORE) and (CONT'D), no heading left alone at the foot of a page. A page view shows the script as it prints.
 - Open Final Draft (.fdx), Fountain and typed PDF scripts; export Final Draft, Fountain, PDF, .rtf and .html. A Final Draft file keeps everything it came with.
@@ -40,6 +45,10 @@ Each release holds `Scriptwright.apk` for the phone and `Scriptwright-Setup.exe`
 3. In Scriptwright open the menu, **Sync and backup**, and enter the repo as `yourname/reponame` and the token. Do this once on each device, then press **Sync now**.
 
 The token is kept in the device's secure storage (Android Keystore, Windows Credential Manager). It is never written to a backup or to any repo.
+
+## Whose work is in it
+
+The app lists every font, hyphenation list and package it carries, with the full terms: Help, **Credits and licences** (the data is in `public/licences/`).
 
 ## Signing
 

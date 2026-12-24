@@ -3,9 +3,12 @@
 //
 // Courier Prime 12 pt: 10 letters to the inch, 6 lines to the inch.
 import { toRuns } from '../formats/emphasis';
-import type { Block, BlockType, Paper } from '../model/ast';
-import { SCREENPLAY, autoHeads, headLine, isPrinted, nameRoom, profileOf } from '../model/formats';
-import type { PrintedType, Profile } from '../model/formats';
+import type { Block, BlockType, PageSet, Paper } from '../model/ast';
+import { isBreak } from '../model/book';
+import { depths, lineIds, lineNotes } from '../model/game';
+import type { GameData, Note } from '../model/game';
+import { SCREENPLAY, STEP_IN, STEP_LETTERS, autoHeads, entrances, headLine, isLyric, isPrinted, nameRoom, profileOf, speakers, whoLine } from '../model/formats';
+import type { El, PrintedType, Profile } from '../model/formats';
 import { UPPER, contd as findContd, letters } from '../model/rules';
 
 /** Lines of text on a page: 9 inches on US Letter (1 inch top and bottom), a little more on A4. */
@@ -52,6 +55,16 @@ export interface Row {
   tag?: string;
   /** The number of this cue, where the format numbers them. */
   no?: string;
+  /** Not an ordinary line of its kind: who is in the scene (under a heading), or a sung line (in a speech). */
+  as?: 'who' | 'lyric' | 'note';
+  /** Game script: how many choices deep the line stands. */
+  deep?: number;
+  /** Game script: the line id printed in the left margin. */
+  mark?: string;
+  /** The first letters of this line that come from a bracket run into the speech, not from the block itself. */
+  lead?: number;
+  /** Stretches to underline: an entrance or an exit (first letter, one after the last). */
+  under?: [number, number][];
 }
 
 export interface Page {
@@ -59,6 +72,8 @@ export interface Page {
   n: number;
   /** What is printed: "12", or "12A" for a page added after the pages were locked. */
   label: string;
+  /** The number by act, scene and page ("I-2-16"), where the writer chose that. */
+  no?: string;
   rows: Row[];
 }
 
@@ -86,6 +101,39 @@ export interface PaginateOptions {
   contd?: boolean;
   /** The script's format (Script.format). Left out, it is a screenplay. */
   format?: string;
+  /** The writer's choices about the page (Script.pageSet). */
+  set?: PageSet;
+  /** What a game script holds beside its words (Script.game): where choices lead, and conditions. */
+  game?: GameData;
+}
+
+const insets = new WeakMap<Profile, Profile[]>();
+/** The same format with every line set in by some choices. One object for each depth, for the wrapped lines are remembered by it. */
+export function inset(P: Profile, deep: number): Profile {
+  if (!deep) return P;
+  let all = insets.get(P);
+  if (!all) { all = []; insets.set(P, all); }
+  return (all[deep] ??= { ...P, el: Object.fromEntries(Object.entries(P.el).map(([k, el]) => [k, { ...el, left: el.left + STEP_IN * deep, width: el.width - STEP_LETTERS * deep }])) as Profile['el'] });
+}
+const noteEl = new WeakMap<Profile, El>();
+/** How conditions and links are printed: in slanted letters, a little in from the line they are about. */
+export function noteStyle(P: Profile): El {
+  let e = noteEl.get(P);
+  if (!e) { e = { ...P.el.action, left: P.el.action.left + STEP_IN, width: P.el.action.width - STEP_LETTERS, italic: true, before: 0 }; noteEl.set(P, e); }
+  return e;
+}
+const whoEl = new WeakMap<Profile, El>();
+/** Where a printed line stands and how it looks. The page view and the PDF both ask here. */
+export function rowEl(P: Profile, r: Row): El {
+  if (r.deep) P = inset(P, r.deep);
+  if (r.as === 'note') return noteStyle(P);
+  if (r.kind === 'more') return P.beside ? P.el.dialogue : P.el.character;
+  if (r.as === 'lyric' && P.lyric) return P.lyric;
+  const el = P.el[r.kind as PrintedType];
+  if (r.as !== 'who') return el;
+  let w = whoEl.get(P);
+  if (!w) { w = { ...el, bold: false, underline: false }; whoEl.set(P, w); }
+  return w;
 }
 
 /** Breaks text into lines of at most w letters, at spaces where it can. Keeps line breaks the writer typed. */
@@ -119,10 +167,13 @@ export function printed(b: Block, cont = false, P: Profile = SCREENPLAY, auto?: 
   if (b.type === 'section') x = x.replace(/^#+\s*/, '');
   const el = isPrinted(P, b.type) ? P.el[b.type] : undefined;
   x = x.replace(/\[\[[\s\S]*?\]\]/g, '');
+  const sung = isLyric(P, b);
+  if (sung) x = x.replace(/^\s*~\s*/, '');
   // The same reading of *emphasis* as everywhere else, so a stray asterisk never eats words.
   x = toRuns(x).map((r) => r.text).join('').replace(/\s+$/, '');
+  if (P.prose) return auto !== undefined ? headLine(auto, x) : b.type === 'transition' && isBreak(x) ? '#' : x;
   if (b.type === 'character') { x = x.replace(/\^\s*$/, '').trimEnd().toUpperCase(); if (cont) x += " (CONT'D)"; }
-  else if (P === SCREENPLAY ? UPPER[b.type] : el?.caps) x = x.toUpperCase();
+  else if (sung || (P.id === 'screenplay' ? UPPER[b.type] : el?.caps)) x = x.toUpperCase();
   if (auto !== undefined) x = headLine(auto, x);
   if (b.type === 'paren' || el?.parens) {
     x = x.trim();
@@ -140,9 +191,23 @@ function bestSplit(lines: string[], min: number, max: number): number {
   return max;
 }
 
-interface Part { id: string; type: Printed; lines: string[]; cue?: string; center?: boolean }
+interface Part {
+  id: string; type: Printed; lines: string[]; cue?: string; center?: boolean;
+  /** How many of the last lines are the list of who is in the scene. */
+  who?: number;
+  /** How many lines of a game's own words (a condition, a link) stand before the block's words, and after them. */
+  over?: number;
+  tail?: number;
+  lyric?: boolean;
+  /** Letters at the start that belong to a bracket run into this speech. */
+  lead?: number;
+  /** The speech before it was cut into lines, for a bracket to run into. */
+  raw?: () => string;
+  /** Per line: what is underlined in it. */
+  under?: (([number, number][]) | undefined)[];
+}
 /** `tag`: the name goes beside the first line instead of above it. `num`: the unit is a numbered cue. */
-interface Mark { tag?: string; num?: boolean }
+interface Mark { tag?: string; num?: boolean; /** Game script: how many choices deep. */ deep?: number }
 type Unit =
   | ({ kind: Printed; parts: Part[] } & Mark)
   | ({ kind: 'talk'; parts: Part[] } & Mark)
@@ -155,6 +220,14 @@ const isHead = (k: string) => k === 'scene' || k === 'shot' || k === 'section';
 const wrapCaches = new Map<Profile, WeakMap<Block, string[]>>();
 /** A blank line between the lines, where the format spaces an element double. */
 const spaced = (lines: string[], P: Profile, t: Printed): string[] => (P.el[t].double && lines.length > 1 ? lines.flatMap((s, k) => (k ? ['', s] : [s])) : lines);
+/** What a game script says about a line is the same few sentences over and over: each is broken into lines once. */
+const said = new Map<string, string[]>();
+function noteLines(x: string, w: number): string[] {
+  const key = `${w}|${x}`;
+  let l = said.get(key);
+  if (!l) { if (said.size > 5000) said.clear(); l = wrap(x, w); said.set(key, l); }
+  return l;
+}
 function linesOf(b: Block, P: Profile, auto?: string): string[] {
   const t = b.type as Printed;
   // A counted heading depends on where the block stands, so it is not remembered with the block.
@@ -162,19 +235,65 @@ function linesOf(b: Block, P: Profile, auto?: string): string[] {
   let cache = wrapCaches.get(P);
   if (!cache) { cache = new WeakMap(); wrapCaches.set(P, cache); }
   let l = cache.get(b);
-  if (!l) { l = spaced(wrap(printed(b, false, P), P.el[t]?.width ?? 60), P, t); cache.set(b, l); }
+  if (!l) { l = isLyric(P, b) ? wrap(printed(b, false, P), P.lyric!.width) : spaced(wrap(printed(b, false, P), P.el[t]?.width ?? 60), P, t); cache.set(b, l); }
   return l;
+}
+
+/** (HOW) and the speech after it as one: the bracket gives its words to the speech and prints no line of its own. */
+function inline(parts: Part[], P: Profile): void {
+  for (let k = parts.length - 2; k > 0; k--) {
+    const a = parts[k], b = parts[k + 1];
+    if (a.type !== 'paren' || b.type !== 'dialogue' || b.lyric) continue;
+    const lead = a.lines.filter(Boolean).join(' ');
+    if (!lead) continue;
+    b.lines = spaced(wrap(`${lead} ${b.raw?.() ?? ''}`, P.el.dialogue.width), P, 'dialogue');
+    b.lead = lead.length + (b.lead ? b.lead + 1 : 0);
+    a.lines = [];
+  }
+}
+/** The underlined stretches of a line of action, line by line. */
+function underOf(lines: string[], names: readonly string[]): Part['under'] {
+  const found = entrances(lines.join(' '), names);
+  if (!found.length) return undefined;
+  let at = 0;
+  return lines.map((s) => {
+    const from = at, to = at + s.length;
+    at = to + 1;
+    const mine = found.filter(([a, z]) => a < to && z > from).map(([a, z]): [number, number] => [Math.max(a, from) - from, Math.min(z, to) - from]);
+    return mine.length ? mine : undefined;
+  });
 }
 
 const isSpeech = (t: BlockType) => t === 'paren' || t === 'dialogue';
 
-function buildUnits(blocks: readonly Block[], cont: Set<string>, P: Profile, heads: Map<string, string>, insideOmitted = false): Unit[] {
-  const units: Unit[] = [];
+/** (HOW) goes up beside the name: "MAYA (WHISPER)". Only a bracket right under the name, and only where both fit on the line. */
+function beside(parts: Part[], P: Profile): void {
+  const [cue, how] = parts;
+  if (!how || how.type !== 'paren' || cue.lines.length !== 1 || how.lines.length !== 1 || !how.lines[0]) return;
+  const line = `${cue.lines[0]} ${how.lines[0]}`;
+  if (line.length > P.el.character.width) return;
+  cue.lines = [line];
+  how.lines = [];
+}
+
+function buildUnits(blocks: readonly Block[], cont: Set<string>, P: Profile, heads: Map<string, string>, names: readonly string[], insideOmitted = false, story?: StoryPage): Unit[] {
+  const base = P, units: Unit[] = [];
   let i = 0;
   // An omitted scene keeps its number and prints the one word OMITTED; nothing in it is printed.
   let omitted = insideOmitted;
+  /** Puts a condition over a line, and what it leads to and changes under it. */
+  const note = (p: Part, last: Part) => {
+    const n = story?.notes.get(p.id);
+    if (!n) return;
+    const w = noteStyle(P).width, over = n.over ? noteLines(n.over, w) : [], under = [n.goes ? `→ ${n.goes}` : '', n.under ?? ''].filter(Boolean).flatMap((x) => noteLines(x, w));
+    if (over.length) { p.lines = [...over, ...p.lines]; p.over = over.length; }
+    if (under.length) { last.lines = [...last.lines, ...under]; last.tail = under.length; }
+  };
   while (i < blocks.length) {
-    const b = blocks[i];
+    const b = blocks[i], deep = story?.deep.get(b.id) ?? 0;
+    // A choice stands at the edge of what is inside it.
+    const inside = b.type === 'shot' && deep ? deep - 1 : deep;
+    if (story) P = inset(base, inside);
     if (b.type === 'scene') {
       omitted = !!b.omitted;
       if (omitted) { units.push({ kind: 'scene', parts: [{ id: b.id, type: 'scene', lines: ['OMITTED'] }] }); i++; continue; }
@@ -190,10 +309,14 @@ function buildUnits(blocks: readonly Block[], cont: Set<string>, P: Profile, hea
         // Notes inside a speech are not printed and do not end it.
         if (blocks[i].type !== 'note') {
           if (dual && blocks[i].dualSide !== 'L') break;
-          parts.push({ id: blocks[i].id, type: blocks[i].type as Printed, lines: linesOf(blocks[i], P) });
+          const q = blocks[i];
+          parts.push({ id: q.id, type: q.type as Printed, lines: linesOf(q, P), ...(P.inlineParen ? { raw: () => printed(q, false, P) } : {}), ...(isLyric(P, q) ? { lyric: true } : {}) });
         }
         i++;
       }
+      if (P.inlineParen) inline(parts, P);
+      if (P.cueParen) beside(parts, P);
+      if (story) note(parts[0], parts[parts.length - 1]);
       if (dual && blocks[i] && blocks[i].type === 'character' && blocks[i].dualGroup === dual && blocks[i].dualSide === 'R') {
         const rb = blocks[i];
         const right: Part[] = [{ id: rb.id, type: 'character', lines: linesOf(rb, P), cue: printed(rb, false, P) }];
@@ -213,12 +336,19 @@ function buildUnits(blocks: readonly Block[], cont: Set<string>, P: Profile, hea
         const tag = cue + ':';
         const beside = !!cue && parts.length > 1 && tag.length <= nameRoom(P);
         parts[0].lines = beside ? [] : wrap(cue ? tag : '', P.el.character.width);
-        units.push({ kind: 'talk', parts, tag: beside ? tag : undefined, num: !!P.number });
-      } else units.push({ kind: 'talk', parts });
+        units.push({ kind: 'talk', parts, tag: beside ? tag : undefined, num: !!P.number && (!!cue || parts.slice(1).some((p) => p.lines.some((l) => l.trim()))) });
+      } else units.push({ kind: 'talk', parts, num: !!P.number && !!cue, ...(inside ? { deep: inside } : {}) });
     } else {
       const part: Part = { id: b.id, type: b.type as Printed, lines: linesOf(b, P, heads.get(b.id)) };
       if (b.type === 'action' && CENTERED.test(b.text)) part.center = true;
-      units.push({ kind: b.type as Printed, parts: [part], num: !!P.number && !!P.numberShots && b.type === 'shot' });
+      if (b.type === 'action' && P.entrances) part.under = underOf(part.lines, names);
+      if (isLyric(P, b)) part.lyric = true;
+      if (b.type === 'scene' && P.who) {
+        const w = whoLine(P, blocks, i);
+        if (w) { const l = wrap(w, P.el.scene.width); part.lines = [...part.lines, ...l]; part.who = l.length; }
+      }
+      if (story) note(part, part);
+      units.push({ kind: b.type as Printed, parts: [part], num: !!P.number && !!P.numberShots && b.type === 'shot' && !!b.text.trim(), ...(inside ? { deep: inside } : {}) });
       i++;
     }
   }
@@ -232,21 +362,37 @@ function need(u: Unit): number {
   return n;
 }
 
+/** What a game script adds to its pages. */
+interface StoryPage { notes: Map<string, Note>; deep: Map<string, number>; ids?: Map<string, string> }
 interface Core { pages: { rows: Row[] }[]; start: Map<string, number>; split: Map<string, number> }
 
 /** One run of pages with no locks. */
-function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Profile, heads: Map<string, string>, insideOmitted = false): Core {
+function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Profile, heads: Map<string, string>, names: readonly string[], insideOmitted = false, opened: string | null = null, story?: StoryPage): Core {
   const pages: { rows: Row[] }[] = [{ rows: [] }];
   let pg = pages[0];
   const start = new Map<string, number>();
   const split = new Map<string, number>();
   const room = () => H - pg.rows.length;
-  const newPage = () => { pg = { rows: [] }; pages.push(pg); };
-  const gap = (t: Printed) => (pg.rows.length ? P.el[t].before : 0);
+  // The heading of the scene that is running, where the format prints it again over the page, and how
+  // many lines of this page that takes: a page with only those on it is still a fresh one.
+  let running = P.goesOn ? opened : null, base = 0;
+  const again = () => { base = 0; if (running) { pg.rows.push({ kind: 'scene', text: `${running} (CONTINUED)`, blockId: null }, { kind: 'blank', text: '', blockId: null }); base = 2; } };
+  again();
+  const filled = () => pg.rows.length > base;
+  const newPage = (fresh = false) => { pg = { rows: [] }; pages.push(pg); base = 0; if (fresh) running = null; again(); };
+  const gap = (t: Printed) => {
+    if (!filled()) return 0;
+    const under = pg.rows[pg.rows.length - 1].kind;
+    if (t === 'action' && under !== 'blank' && under !== 'more' && under !== 'dual' && P.el[under].hug) return 0;
+    const last = pg.rows[pg.rows.length - 1].kind;
+    return Math.max(P.el[t].before, last === 'blank' || last === 'more' || last === 'dual' ? 0 : P.el[last].after ?? 0);
+  };
   // A name to print beside the next line, and whether that line opens a numbered cue.
   let pending: { tag?: string; no: boolean } | null = null;
+  let deepNow = 0;
   const put = (kind: Row['kind'], text: string, blockId: string | null) => {
     const row: Row = { kind, text, blockId };
+    if (deepNow && kind !== 'blank') row.deep = deepNow;
     if (pending && kind !== 'blank' && kind !== 'more') {
       if (pending.tag !== undefined) row.tag = pending.tag;
       if (pending.no) row.no = '';
@@ -256,10 +402,28 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
   };
   const space = (n: number) => { for (let k = 0; k < n; k++) put('blank', '', null); };
   const mark = (u: Unit) => { pending = u.tag !== undefined || u.num ? { tag: u.tag, no: !!u.num } : null; };
-  const units = buildUnits(blocks, cont, P, heads, insideOmitted);
+  const units = buildUnits(blocks, cont, P, heads, names, insideOmitted, story);
+  /** What is particular about line `li` of a part, put on the row just printed. */
+  const dress = (p: Part, li: number) => {
+    const row = pg.rows[pg.rows.length - 1];
+    if (p.center) row.center = true;
+    if (p.lyric) row.as = 'lyric';
+    if (p.who && li >= p.lines.length - p.who) row.as = 'who';
+    if (p.over && li < p.over) row.as = 'note';
+    if (p.tail && li >= p.lines.length - p.tail) row.as = 'note';
+    if (story?.ids && li === (p.over ?? 0)) { const m = story.ids.get(p.id); if (m) row.mark = m; }
+    if (p.under?.[li]) row.under = p.under[li];
+    if (p.lead) {
+      let left = p.lead;
+      for (let k = 0; k < li; k++) if (p.lines[k]) left -= p.lines[k].length + 1;
+      if (left > 0 && p.lines[li]) row.lead = Math.min(left, p.lines[li].length);
+    }
+  };
 
   function placeWhole(u: Unit): void {
     if (u.kind === 'break') return;
+    const was = deepNow;
+    deepNow = u.deep ?? 0;
     space(gap(u.parts[0].type));
     if (u.kind !== 'dual') mark(u);
     if (u.kind === 'dual') {
@@ -273,8 +437,9 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
     }
     for (const p of u.parts) {
       start.set(p.id, pages.length);
-      for (const s of p.lines) { put(p.type, s, p.id); if (p.center) pg.rows[pg.rows.length - 1].center = true; }
+      p.lines.forEach((s, li) => { put(p.type, s, p.id); dress(p, li); });
     }
+    deepNow = was;
   }
 
   // Where the unit before this one began on the current page, so a transition can take it along.
@@ -283,20 +448,21 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
 
   for (let ui = 0; ui < units.length; ui++) {
     const u = units[ui];
-    if (u.kind === 'break') { if (pg.rows.length) newPage(); prevAt = -1; prevUnit = null; continue; }
+    if (u.kind === 'break') { if (filled()) newPage(!units[ui + 1] || units[ui + 1].kind === 'scene'); prevAt = -1; prevUnit = null; continue; }
     const first = u.parts[0];
     const total = need(u);
+    deepNow = u.deep ?? 0;
     // Where the format starts this heading on a new page (an act; a scene, unless it opens its act).
-    if (isHead(u.kind) && P.el[u.kind as Printed].newPage && pg.rows.some((r) => r.kind !== 'blank' && (u.kind === 'section' || r.kind !== 'section'))) { newPage(); prevAt = -1; prevUnit = null; }
+    if (isHead(u.kind) && P.el[u.kind as Printed].newPage && pg.rows.some((r) => r.kind !== 'blank' && (u.kind === 'section' || r.kind !== 'section'))) { newPage(true); prevAt = -1; prevUnit = null; }
     const g = gap(first.type);
-    const place = (x: Unit) => { prevAt = pg.rows.length; placeWhole(x); prevUnit = x; };
+    const place = (x: Unit) => { prevAt = pg.rows.length; placeWhole(x); prevUnit = x; if (P.goesOn && x.kind === 'scene') running = heads.get(`${x.parts[0].id} short`) ?? null; };
     const done = () => { prevAt = -1; prevUnit = null; };
     // Over the page. A heading left as the last thing on this page comes along: it never ends a page.
     const turn = () => {
       const last = prevUnit as Unit | null;
-      const head = last && isHead(last.kind) && prevAt > 0 ? last : null;
+      const head = last && isHead(last.kind) && prevAt > base ? last : null;
       if (head) pg.rows.length = prevAt;
-      newPage();
+      newPage(head?.kind === 'scene');
       if (head) place(head);
     };
 
@@ -305,31 +471,33 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
       const nx = units[ui + 1];
       let follow = 0;
       if (nx && nx.kind !== 'break') follow = P.el[nx.parts[0].type].before + Math.min(2, need(nx));
-      if (g + total + follow > room() && pg.rows.length) newPage();
+      if (g + total + follow > room() && filled()) newPage(u.kind === 'scene');
       place(u);
       continue;
     }
     if (g + total <= room()) { place(u); continue; }
-    if (!pg.rows.length && u.kind !== 'action' && u.kind !== 'talk') { place(u); continue; } // taller than a page and cannot be split: let it run
+    if (!filled() && u.kind !== 'action' && u.kind !== 'talk') { place(u); continue; } // taller than a page and cannot be split: let it run
 
     if (u.kind === 'action') {
       // Split as often as it takes: at least two lines stay and two go over, at a sentence end where there is one.
       let L = first.lines, began = false;
+      // Where L begins in the whole block.
+      let from = 0;
       for (let guard = 0; guard < 10_000; guard++) {
         const gg = began ? 0 : gap(first.type);
-        if (gg + L.length <= room()) { if (began) for (const s of L) put('action', s, first.id); else place(u); break; }
+        if (gg + L.length <= room()) { if (began) L.forEach((s, k) => { put('action', s, first.id); dress(first, from + k); }); else place(u); break; }
         const avail = room() - gg;
         let k = -1;
         if (L.length >= 4 && avail >= 2) { k = bestSplit(L, 2, Math.min(avail, L.length - 2)); if (k < 2 || L.length - k < 2) k = -1; }
         if (k < 0) {
-          if (pg.rows.length) { turn(); continue; }
+          if (filled()) { turn(); continue; }
           k = Math.max(1, Math.min(avail, L.length - 1)); // a fresh page and still no good place: cut where the page ends
         }
         if (!began) { space(gg); start.set(first.id, pages.length); }
-        for (const s of L.slice(0, k)) put('action', s, first.id);
+        L.slice(0, k).forEach((s, j) => { put('action', s, first.id); dress(first, from + j); });
         newPage();
         if (!began) split.set(first.id, pages.length);
-        began = true; L = L.slice(k);
+        began = true; L = L.slice(k); from += k;
       }
       if (began) done();
       continue;
@@ -346,7 +514,7 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
         const gg = began ? 0 : gap(first.type);
         if (!began && gg + total <= room()) { place(u); break; }
         if (began && rest.length <= room()) {
-          for (const f of rest) { if (!start.has(f.p.id)) start.set(f.p.id, pages.length); else if (!split.has(f.p.id) && f.li > 0) split.set(f.p.id, pages.length); put(f.p.type, f.s, f.p.id); }
+          for (const f of rest) { if (!start.has(f.p.id)) start.set(f.p.id, pages.length); else if (!split.has(f.p.id) && f.li > 0) split.set(f.p.id, pages.length); put(f.p.type, f.s, f.p.id); dress(f.p, f.li); }
           break;
         }
         const avail = room() - gg - 1; // one line for (MORE)
@@ -365,7 +533,7 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
           }
         }
         if (best < 0) {
-          if (!began && pg.rows.length) { turn(); continue; }
+          if (!began && filled()) { turn(); continue; }
           best = Math.max(1, Math.min(avail, rest.length - 1)); // a full page of it and no good place: cut where the page ends
         }
         if (!began) { space(gg); mark(u); }
@@ -373,6 +541,7 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
           if (!start.has(f.p.id)) start.set(f.p.id, pages.length);
           else if (began && !split.has(f.p.id) && f.li > 0) split.set(f.p.id, pages.length);
           put(f.p.type, f.s, f.p.id);
+          dress(f.p, f.li);
         }
         put('more', '(MORE)', null);
         newPage();
@@ -380,12 +549,14 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
         else put('character', P.beside ? cue + ':' : cue, first.id);
         began = true; rest = rest.slice(best);
       }
+      // A name beside its speech, or a bracket run into it, has no line of its own: it starts where the next one does.
+      for (let k = u.parts.length - 2; k >= 0; k--) if (!start.has(u.parts[k].id)) { const at = start.get(u.parts[k + 1].id); if (at) start.set(u.parts[k].id, at); }
       if (began) done();
       continue;
     }
 
     const before = prevUnit as Unit | null; // set inside place(), which the type checker cannot follow
-    if (u.kind === 'transition' && before && prevAt > 0 && !isHead(before.kind)) {
+    if (u.kind === 'transition' && before && prevAt > base && !isHead(before.kind)) {
       // A transition never starts a page: what came before it goes over the page with it.
       let k = prevAt - 1;
       while (k >= 0 && pg.rows[k].kind === 'blank') k--;
@@ -411,10 +582,17 @@ function layoutRun(blocks: readonly Block[], H: number, cont: Set<string>, P: Pr
  */
 export function paginate(blocks: readonly Block[], opts: PaginateOptions = {}): PageLayout {
   const H = LINES[opts.paper ?? 'letter'];
-  const P = profileOf(opts.format);
+  const P = profileOf(opts.format, opts.set);
+  const names = P.entrances ? speakers(blocks) : [];
   const cont = opts.contd === false || !P.contd ? new Set<string>() : findContd(blocks);
   // Counted headings (PAGE ONE, PANEL 2) are counted through the whole script, not per run of locked pages.
-  const heads = autoHeads(blocks, P);
+  const heads = autoHeads(blocks, P, true, opts.game);
+  const story: StoryPage | undefined = P.id === 'game' ? { notes: lineNotes(blocks, opts.game), deep: depths(blocks, opts.game), ...(P.ids ? { ids: lineIds(blocks, opts.game) } : {}) } : undefined;
+  // What a page that runs on is headed with: its number without the count of its panels.
+  if (P.goesOn) {
+    const plain = autoHeads(blocks, P);
+    for (const b of blocks) if (b.type === 'scene' && !b.omitted) heads.set(`${b.id} short`, plain.get(b.id) ?? printed(b, false, P).replace(/\s*[:(].*$/, ''));
+  }
   const out: PageLayout = { pages: [], start: new Map(), split: new Map(), used: new Map(), perPage: H, contd: cont, locked: false, profile: P };
 
   const runs: { from: number; to: number; label: number }[] = [];
@@ -433,8 +611,9 @@ export function paginate(blocks: readonly Block[], opts: PaginateOptions = {}): 
   for (const run of runs) {
     // A locked page that starts inside an omitted scene is still inside it.
     let inside = false;
-    for (let i = run.from - 1; i >= 0; i--) if (blocks[i].type === 'scene') { inside = !!blocks[i].omitted; break; }
-    const core = layoutRun(run.from === 0 && run.to === blocks.length ? blocks : blocks.slice(run.from, run.to), H, cont, P, heads, inside);
+    let opened: string | null = null;
+    for (let i = run.from - 1; i >= 0; i--) if (blocks[i].type === 'scene') { inside = !!blocks[i].omitted; if (blocks[run.from].type !== 'scene') opened = heads.get(`${blocks[i].id} short`) ?? null; break; }
+    const core = layoutRun(run.from === 0 && run.to === blocks.length ? blocks : blocks.slice(run.from, run.to), H, cont, P, heads, names, inside, opened, story);
     // A run that ends on a forced page break leaves an empty page behind; the next locked page is that break.
     if (run.to < blocks.length) while (core.pages.length > 1 && !core.pages[core.pages.length - 1].rows.length) core.pages.pop();
     const base = out.pages.length;
@@ -452,9 +631,24 @@ export function paginate(blocks: readonly Block[], opts: PaginateOptions = {}): 
     for (const p of out.pages) {
       if (P.number === 'sheet') n = 0;
       for (const r of p.rows) {
-        if (P.number === 'scene' && r.kind === 'scene') n = 0;
+        if (P.number === 'scene' && r.kind === 'scene' && r.blockId) n = 0;
         if (r.no === '') r.no = String(++n);
       }
+    }
+  }
+  // Numbers by act, scene and page: the act and the scene the page opens in, and the page counted right through.
+  if (P.actPages) {
+    let act = 0, scene = 0;
+    for (const p of out.pages) {
+      const step = (r: Row, was: Row | undefined) => {
+        if (r.blockId === was?.blockId) return;
+        if (r.kind === 'section') { act++; scene = 0; } else if (r.kind === 'scene') scene++;
+      };
+      // A page that opens with its headings is numbered by them.
+      let k = 0;
+      for (; k < p.rows.length && (p.rows[k].kind === 'blank' || p.rows[k].kind === 'section' || p.rows[k].kind === 'scene'); k++) step(p.rows[k], p.rows[k - 1]);
+      p.no = [act ? roman(act) : '', scene ? String(scene) : '', p.label].filter(Boolean).join('-');
+      for (; k < p.rows.length; k++) step(p.rows[k], p.rows[k - 1]);
     }
   }
   // Lines each block uses: its own, and the blank lines above it.
@@ -468,6 +662,13 @@ export function paginate(blocks: readonly Block[], opts: PaginateOptions = {}): 
       pending = 0;
     }
   }
+  return out;
+}
+
+/** 1 I, 4 IV, 9 IX: act numbers. */
+export function roman(n: number): string {
+  let out = '';
+  for (const [v, s] of [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']] as const) while (n >= v) { out += s; n -= v; }
   return out;
 }
 

@@ -4,8 +4,8 @@ import type { Block, Revisions } from '../model/ast';
 import { scenes } from '../model/rules';
 
 /** Locks the scene numbers: every scene keeps the number it shows now. New scenes then get 12A, 12B. */
-export function lockSceneNumbers(blocks: Block[]): Block[] {
-  const rows = new Map(scenes(blocks).map((s) => [s.id, s.n]));
+export function lockSceneNumbers(blocks: Block[], lettered = false): Block[] {
+  const rows = new Map(scenes(blocks, lettered).map((s) => [s.id, s.n]));
   return blocks.map((b) => (b.type === 'scene' && b.sceneNumber !== rows.get(b.id) ? editBlock(b, { sceneNumber: rows.get(b.id) }) : b));
 }
 export function unlockSceneNumbers(blocks: Block[]): Block[] {

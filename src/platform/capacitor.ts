@@ -149,6 +149,11 @@ export const capacitor: Platform = {
     return () => { if (!stopped) { stopped = true; void SpeechRecognition.stop().catch(() => {}); } void SpeechRecognition.removeAllListeners(); };
   },
   kind: 'android',
+  async ask(question) { return window.confirm(question); },
+  title() {},
+  fullScreen() {},
+  onClose() {},
+  canPrint: false, // an Android web view has no print box; a PDF goes through the share sheet, which offers Print
   async openFile() {
     let got;
     try { got = await FilePicker.pickFiles({ limit: 1 }); } catch { return null; } // backed out

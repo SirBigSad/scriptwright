@@ -1,9 +1,10 @@
 // The sheets for the pitch page, the reader's copy, sides, the stripboard, days and call sheets,
 // location cards, the margins of the printed page, and research on a scene.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { platform } from '../platform';
 import { PITCH_FIELDS, PLACE_FIELDS } from '../model/ast';
 import type { Strip } from '../model/ast';
-import { profileOf } from '../model/formats';
+import { profileOf, wordsOf } from '../model/formats';
 import { Late } from '../planning/PlanSheets';
 import { useDragSort } from '../planning/useDragSort';
 import { closeSheet, goToBlock, openSheet, pickAndImport } from '../ui/actions';
@@ -35,7 +36,7 @@ function useFacts(): SceneFact[] {
 // ---------- the way in ----------
 function Desk() {
   const script = useApp((s) => s.script)!;
-  const P = profileOf(script.format);
+  const P = profileOf(script.format), W = wordsOf(P);
   const facts = useFacts();
   const places = Object.keys(script.places ?? {}).length;
   const days = (script.schedule?.strips ?? []).filter((s) => s.day).length;
@@ -50,15 +51,15 @@ function Desk() {
       {row('pitch', 'desk-pitch', 'Pitch page', pitchFilled(script.pitch) ? 'Logline, synopsis, treatment: written' : 'Logline, synopsis, treatment')}
       <div className="lbl">To get notes</div>
       {row('readers', 'desk-readers', 'Reader’s copy', 'A page a reader opens anywhere; their notes come back')}
-      <div className="lbl">To cast and shoot it</div>
+      <div className="lbl">{P.id === 'comic' ? 'To make it' : P.intExt ? 'To cast and shoot it' : 'To cast and make it'}</div>
       {P.id !== 'comic' && row('sides', 'desk-sides', 'Sides', 'Only one character’s scenes, their lines marked')}
       {P.intExt && row('strips', 'desk-strips', 'Stripboard', days ? `${days} shooting ${days === 1 ? 'day' : 'days'} · ${facts.length} scenes` : 'Scenes as strips, sorted into shooting days')}
       {P.intExt && row('days', 'desk-days', 'Day-out-of-days and call sheets', 'Who works on which day, and a sheet for each day')}
       {P.intExt && row('places', 'desk-places', 'Locations', places ? `${places} ${places === 1 ? 'card' : 'cards'}` : 'A card for each place: address, contact, notes')}
-      {row('breakdown', 'desk-breakdown', 'Breakdown', 'Props, wardrobe, vehicles… by scene')}
+      {row('breakdown', 'desk-breakdown', 'Breakdown', `Props, wardrobe, vehicles… by ${W.one}`)}
       {!P.intExt && <p className="hint" data-testid="desk-format-note">The stripboard, call sheets and location cards go by headings written INT. or EXT. with a time of day, so they are not offered for a {P.name.toLowerCase()}.{P.id === 'comic' ? ' Sides are for scripts that are spoken.' : ''}</p>}
-      <div className="lbl">Scene by scene</div>
-      {row('research', 'desk-research', 'Research', research ? `${research} ${research === 1 ? 'link or picture' : 'links and pictures'} kept` : 'Links and pictures kept with a scene')}
+      <div className="lbl">{W.One} by {W.one}</div>
+      {row('research', 'desk-research', 'Research', research ? `${research} ${research === 1 ? 'link or picture' : 'links and pictures'} kept` : `Links and pictures kept with a ${W.one}`)}
       <div className="lbl">On the printed page</div>
       {row('print', 'desk-print', 'Header, footer and CONTINUED', pr ? [pr.header && 'header', pr.footer && 'footer', pr.contd && 'CONTINUED'].filter(Boolean).join(', ') + ' on' : 'All off')}
     </Sheet>
@@ -104,7 +105,7 @@ function PitchSheet() {
 function Readers() {
   return (
     <Sheet title="Reader’s copy">
-      <p className="hint">One file your reader opens in any browser, on a phone or a computer, with no internet and no app. They tap a line, write a note, and press Send my notes: that saves or shares a small notes file for them to send back to you.</p>
+      <p className="hint">One file your reader opens in any browser, on a phone or a computer, with no internet and no app. They press a line, write a note, and press Send my notes: that saves or shares a small notes file for them to send back to you.</p>
       <div className="btns"><button className="btn primary" onClick={() => void exportReadersCopy()} data-act="readers-save">Save the reader’s copy</button></div>
       <div className="lbl">When the notes come back</div>
       <p className="hint">Open the notes file here. Each note goes into the script as a note line under the line it is about, with the reader’s name in front. Notes never print. If a line has changed since, its note is found by the line’s words; if the line is gone, the note goes at the end and says so. Undo takes them all out again.</p>
@@ -175,7 +176,7 @@ function Strips() {
   const canEnd = (k: number) => !strips[k].day && !strips[k + 1]?.day;
   return (
     <Sheet title="Stripboard">
-      <p className="hint" data-testid="strip-count">{facts.length} {facts.length === 1 ? 'scene' : 'scenes'} · {groups.days.length} shooting {groups.days.length === 1 ? 'day' : 'days'} · {groups.loose.length} not in a day yet. Drag a strip by its dots, or tap it for buttons. A day ends at its dark strip.</p>
+      <p className="hint" data-testid="strip-count">{facts.length} {facts.length === 1 ? 'scene' : 'scenes'} · {groups.days.length} shooting {groups.days.length === 1 ? 'day' : 'days'} · {groups.loose.length} not in a day yet. Drag a strip by its dots, or press it for buttons. A day ends at its dark strip.</p>
       <div className="strip-key">{TONES.map((t) => <span key={t.id} className={`strip-tone ${t.id}`}>{t.name}</span>)}</div>
       <div className="lbl">Sort the scenes not in a day yet</div>
       <div className="btns">
@@ -210,10 +211,10 @@ function Strips() {
         })}
         {!strips.length && <p className="hint">There are no scenes yet.</p>}
       </div>
-      {at < 0 && groups.loose.length > 0 && <p className="hint">Tap the last scene of a day, then End the day after this.</p>}
+      {at < 0 && groups.loose.length > 0 && <p className="hint">Press the last scene of a day, then End the day after this.</p>}
       <div className="btns">
         <button className="btn primary" onClick={() => openSheet('days')} data-act="strip-days">Days and call sheets</button>
-        {schedule && <button className="btn danger" onClick={() => { if (window.confirm('Put the board back in script order and take out every shooting day? What you typed for each day goes too.')) { clearSchedule(); setSel(null); } }} data-act="strip-clear">Start again</button>}
+        {schedule && <button className="btn danger" onClick={async () => { if (await platform().ask('Put the board back in script order and take out every shooting day? What you typed for each day goes too.')) { clearSchedule(); setSel(null); } }} data-act="strip-clear">Start again</button>}
       </div>
       <p className="hint">Lengths are in eighths of a page, counted from the pages as they print. A scene you write later appears at the end; a scene you delete or omit leaves the board. The board travels with Sync and is in backups.</p>
     </Sheet>
@@ -230,7 +231,7 @@ function Days() {
   if (!groups.days.length) {
     return (
       <Sheet title="Days and call sheets">
-        <p className="hint" data-testid="days-none">There are no shooting days yet. On the stripboard, tap the last scene of a day and press End the day after this.</p>
+        <p className="hint" data-testid="days-none">There are no shooting days yet. On the stripboard, press the last scene of a day and press End the day after this.</p>
         <div className="btns"><button className="btn primary" onClick={() => openSheet('strips')} data-act="days-strips">Open the stripboard</button></div>
       </Sheet>
     );
@@ -286,7 +287,7 @@ function Places() {
   const { rows, orphans } = useMemo(() => placeRows(facts, script.places), [facts, script.places]);
   return (
     <Sheet title="Locations">
-      <p className="hint">Every place named in a scene heading. Tap one to write its card: the address, who to ask, how to get in.</p>
+      <p className="hint">Every place named in a scene heading. Press one to write its card: the address, who to ask, how to get in.</p>
       <div data-testid="place-list">
         {rows.map((r) => (
           <button key={r.place} className="entry" onClick={() => openSheet('place', r.place)}>
@@ -350,7 +351,7 @@ function Place({ name }: { name: string }) {
       <div className="btns">
         <button className="btn" onClick={() => openSheet('places')} data-act="place-back">All locations</button>
         {row && <button className="btn" onClick={() => { (document.activeElement as HTMLElement | null)?.blur?.(); void savePlaces('pdf', name); }} data-act="place-pdf">This place as a PDF</button>}
-        {card && <button className="btn danger" onClick={() => { if (window.confirm(`Delete the card of ${name}? The headings stay as they are.`)) { dropPlace(name); openSheet('places'); } }} data-act="place-delete">Delete the card</button>}
+        {card && <button className="btn danger" onClick={async () => { if (await platform().ask(`Delete the card of ${name}? The headings stay as they are.`)) { dropPlace(name); openSheet('places'); } }} data-act="place-delete">Delete the card</button>}
       </div>
     </Sheet>
   );
@@ -378,7 +379,7 @@ function Print() {
   const v = { title: script.titlePage.title || script.title, date: new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }), page: '2', draft: script.titlePage.draft.split('\n')[0].trim(), revision: revisionName({ revisions: script.revisions, blocks }) };
   return (
     <Sheet title="Header, footer and CONTINUED">
-      <p className="hint">These print in the margins of the script pages, so the page count stays exactly as it is. They show in the page view and in the PDF. All are off until you turn them on.</p>
+      <p className="hint">These print in the margins of the script pages, so the page count stays exactly as it is. They show in the page view and in the PDF. {P.header ? 'A comic script has its title, issue and writer at the top of every sheet; a header you write here takes their place.' : 'All are off until you turn them on.'}</p>
       {P.intExt
         ? <Toggle label="CONTINUED" hint="(CONTINUED) at the foot of a page and CONTINUED: at the top of the next, when a scene runs over." on={!!pr.contd} set={(on) => setPrint({ contd: on })} />
         : <p className="hint" data-testid="print-format-note">CONTINUED marks are for scripts written in scenes with INT. and EXT.; a {P.name.toLowerCase()} does not use them.</p>}
@@ -393,16 +394,16 @@ function Print() {
 // ---------- research ----------
 function ResearchList() {
   const script = useApp((s) => s.script)!;
-  const scenes = useApp((s) => s.scenes);
+  const scenes = useApp((s) => s.scenes), W = wordsOf(profileOf(script.format));
   return (
     <Sheet title="Research">
-      <p className="hint">Links and pictures kept with a scene. They are never printed in the script. Pick a scene, or open Research from a scene’s card.</p>
+      <p className="hint">Links and pictures kept with a {W.one}. They are never printed in the {W.doc}. Pick a {W.one}, or open Research from a {W.one}’s card.</p>
       <div data-testid="research-scenes">
         {scenes.map((s) => {
           const m = script.scenes[s.id], l = m?.links?.length ?? 0, p = m?.pics?.length ?? 0;
-          return <button key={s.id} className="entry" onClick={() => openSheet('research', s.id)}><b>{s.n}. {s.head || 'Untitled scene'}</b><small>{l || p ? [l && `${l} ${l === 1 ? 'link' : 'links'}`, p && `${p} ${p === 1 ? 'picture' : 'pictures'}`].filter(Boolean).join(' · ') : 'Nothing kept yet'}</small></button>;
+          return <button key={s.id} className="entry" onClick={() => openSheet('research', s.id)}><b>{s.n}. {s.head || `Untitled ${W.one}`}</b><small>{l || p ? [l && `${l} ${l === 1 ? 'link' : 'links'}`, p && `${p} ${p === 1 ? 'picture' : 'pictures'}`].filter(Boolean).join(' · ') : 'Nothing kept yet'}</small></button>;
         })}
-        {!scenes.length && <p className="hint">There are no scenes yet.</p>}
+        {!scenes.length && <p className="hint">There are no {W.many} yet.</p>}
       </div>
     </Sheet>
   );
@@ -422,7 +423,8 @@ function Research({ id }: { id: string }) {
   const file = useRef<HTMLInputElement>(null);
   const key = pics.map((p) => p.id).join(',');
   useEffect(() => { let on = true; void loadPictures(key ? key.split(',') : []).then((g) => { if (on) setGot(g); }); return () => { on = false; }; }, [key]);
-  if (!row) return <Sheet title="Research"><p className="hint">This scene is no longer in the script.</p></Sheet>;
+  const W = wordsOf(profileOf(script.format));
+  if (!row) return <Sheet title="Research"><p className="hint">This {W.one} is no longer in the {W.doc}.</p></Sheet>;
   const away = got ? pics.filter((p) => !got.has(p.id)) : [];
   const pick = async (list: FileList | null) => {
     const f = list?.[0];
@@ -433,8 +435,8 @@ function Research({ id }: { id: string }) {
     if (file.current) file.current.value = '';
   };
   return (
-    <Sheet title={`Research for scene ${row.n}`}>
-      <p className="hint">{row.head || 'Untitled scene'}. Nothing here is ever printed in the script.</p>
+    <Sheet title={`Research for ${W.one} ${row.n}`}>
+      <p className="hint">{row.head || `Untitled ${W.one}`}. Nothing here is ever printed in the {W.doc}.</p>
       <div className="lbl">Links</div>
       <div data-testid="link-list">
         {links.map((l) => (
@@ -443,7 +445,7 @@ function Research({ id }: { id: string }) {
             <button className="btn sm" onClick={() => dropSceneLink(id, l.id)} aria-label={`Remove the link ${l.title || l.url}`} data-act="link-drop">Remove</button>
           </div>
         ))}
-        {!links.length && <p className="hint">None yet. Tapping a link opens it in your browser.</p>}
+        {!links.length && <p className="hint">None yet. Pressing a link opens it in your browser.</p>}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); if (addSceneLink(id, url, title)) { setUrl(''); setTitle(''); } }}>
         <label className="field"><span>Web address</span><input value={url} inputMode="url" autoCapitalize="none" placeholder="example.org/an-article" onChange={(e) => setUrl(e.target.value)} data-testid="link-url" /></label>
@@ -460,18 +462,18 @@ function Research({ id }: { id: string }) {
           return (
             <div key={p.id} className={`pic${big === p.id ? ' big' : ''}`}>
               <button className="pic-show" onClick={() => setBig(big === p.id ? null : p.id)} aria-label={`${big === p.id ? 'Make smaller' : 'Look closer at'} ${p.name || 'the picture'}`}><img src={pic.data} alt={p.name} width={pic.w} height={pic.h} /></button>
-              <button className="btn sm" onClick={() => { if (window.confirm('Remove this picture? It is deleted from this device.')) void dropScenePicture(id, p.id); }} data-act="pic-drop">Remove</button>
+              <button className="btn sm" onClick={async () => { if (await platform().ask('Remove this picture? It is deleted from this device.')) void dropScenePicture(id, p.id); }} data-act="pic-drop">Remove</button>
             </div>
           );
         })}
       </div>
-      {away.length > 0 && <p className="hint said" data-testid="pic-away">{away.length === 1 ? '1 picture of this scene is' : `${away.length} pictures of this scene are`} on the device {away.length === 1 ? 'it was' : 'they were'} added on, not here. A backup file from that device, opened here, brings {away.length === 1 ? 'it' : 'them'}.</p>}
+      {away.length > 0 && <p className="hint said" data-testid="pic-away">{away.length === 1 ? `1 picture of this ${W.one} is` : `${away.length} pictures of this ${W.one} are`} on the device {away.length === 1 ? 'it was' : 'they were'} added on, not here. A backup file from that device, opened here, brings {away.length === 1 ? 'it' : 'them'}.</p>}
       <input ref={file} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files)} data-testid="pic-file" />
       <div className="btns"><button className="btn" disabled={busy || pics.length >= PICS_PER_SCENE} onClick={() => file.current?.click()} data-act="pic-add">{busy ? 'Adding the picture…' : 'Add a picture'}</button></div>
       <p className="hint" data-testid="pic-note">A picture is made smaller (about 1280 pixels on its longest side) and kept on this device and in backup files. Pictures do not travel with Sync: they would fill your sync repo and slow every sync. Links do travel.</p>
       <div className="btns">
-        <button className="btn" onClick={() => openSheet('scene', id)} data-act="research-card">Back to the scene</button>
-        <button className="btn" onClick={() => openSheet('research')} data-act="research-all">All scenes</button>
+        <button className="btn" onClick={() => openSheet('scene', id)} data-act="research-card">Back to the {W.one}</button>
+        <button className="btn" onClick={() => openSheet('research')} data-act="research-all">All {W.many}</button>
       </div>
     </Sheet>
   );

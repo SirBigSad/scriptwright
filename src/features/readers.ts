@@ -1,9 +1,12 @@
 // A reader's copy: the script as one web page that works with no internet, where a reader taps a
 // line, writes a note, and sends back a small notes file. Opening that file adds the notes to the
 // script as note lines. Pure.
+import { creditOf } from '../model/ast';
 import type { Block, Script } from '../model/ast';
 import { autoHeads, isPrinted, profileOf } from '../model/formats';
 import type { Profile } from '../model/formats';
+import { gameWritten } from '../model/game';
+import type { GameData } from '../model/game';
 import { printed } from '../pagination/paginate';
 
 export interface ReaderNote { blockId: string; line: string; note: string }
@@ -12,9 +15,12 @@ export interface ReaderNotes { scriptId: string; title: string; reader: string; 
 const esc = (t: string): string => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 /** The lines a reader sees: what prints, as it prints, each with the id of its block. Notes are never shown. */
-export function readerLines(blocks: readonly Block[], P: Profile): { id: string; kind: string; text: string }[] {
+export function readerLines(list: readonly Block[], format: Profile, game?: GameData): { id: string; kind: string; text: string }[] {
+  // A game script's links and conditions stand in its words here; a condition goes with the line it is about.
+  const own = format.id === 'game', blocks = own ? gameWritten(list, game) : list, P: Profile = own ? { ...format, auto: {} } : format;
   const heads = autoHeads(blocks, P);
   const out: { id: string; kind: string; text: string }[] = [];
+  let wait = '';
   let omitted = false;
   for (const b of blocks) {
     if (b.type === 'scene') omitted = !!b.omitted;
@@ -22,7 +28,9 @@ export function readerLines(blocks: readonly Block[], P: Profile): { id: string;
     if (b.type === 'scene' && b.omitted) { out.push({ id: b.id, kind: 'scene', text: 'OMITTED' }); continue; }
     if (omitted && b.type !== 'section') continue;
     const text = printed(b, false, P, heads.get(b.id)).trim();
-    if (text) out.push({ id: b.id, kind: b.type, text });
+    if (own && b.id.endsWith('-note')) { const last = out[out.length - 1]; if (last && b.id === `${last.id}-note`) last.text += `\n${text}`; else wait = `${text}\n`; continue; }
+    if (text || wait) out.push({ id: b.id, kind: b.type, text: wait + text });
+    wait = '';
   }
   return out;
 }
@@ -160,8 +168,8 @@ p.noted { border-left-color: #a8522f; background: #fbf1ea; }
 export function readersCopy(script: Script): string {
   const P = profileOf(script.format);
   const title = script.titlePage.title || script.title;
-  const by = [script.titlePage.credit, ...script.titlePage.author.split('\n')].map((l) => l.trim()).filter(Boolean);
-  const body = readerLines(script.blocks, P).map((l) => `<p class="${esc(l.kind)}" data-id="${esc(l.id)}">${esc(l.text)}</p>`).join('\n');
+  const by = [creditOf(script.titlePage), ...script.titlePage.author.split('\n')].map((l) => l.trim()).filter(Boolean);
+  const body = readerLines(script.blocks, P, script.game).map((l) => `<p class="${esc(l.kind)}" data-id="${esc(l.id)}">${esc(l.text)}</p>`).join('\n');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)} (reader's copy)</title>
@@ -222,10 +230,10 @@ export interface NotesAdded {
  * Adds a reader's notes to the script as note lines, each after the line it is about (after the
  * whole speech, so a name is never parted from what is said). `make` makes a new note block.
  */
-export function addReaderNotes(blocks: readonly Block[], file: ReaderNotes, P: Profile, make: (text: string) => Block): NotesAdded {
+export function addReaderNotes(blocks: readonly Block[], file: ReaderNotes, P: Profile, make: (text: string) => Block, game?: GameData): NotesAdded {
   const at = new Map(blocks.map((b, i) => [b.id, i]));
   const shown = new Map<string, number[]>();
-  for (const l of readerLines(blocks, P)) { const k = norm(l.text); shown.set(k, [...(shown.get(k) ?? []), at.get(l.id)!]); }
+  for (const l of readerLines(blocks, P, game)) { const k = norm(l.text); shown.set(k, [...(shown.get(k) ?? []), at.get(l.id)!]); }
   const have = new Set(blocks.filter((b) => b.type === 'note').map((b) => b.text));
   /** The last line of the speech (and of a side-by-side pair) that line i belongs to. */
   const speechEnd = (i: number): number => {

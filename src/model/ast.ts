@@ -1,5 +1,8 @@
 // The script as typed blocks. This is the one source of truth: the page on screen, the PDF and every
 // file format are made from it, and never the other way round.
+import type { BookData } from './book';
+import type { GameData } from './game';
+import type { ComicPlan } from './planner';
 
 export type BlockType =
   | 'scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot'
@@ -72,6 +75,8 @@ export interface SceneMeta {
   shots?: Shot[];
   /** How long the scene ran on the stopwatch, in seconds. */
   timed?: number;
+  /** A chapter of a book: how many words the writer wants it to have. 0 once a target was taken off (src/sync/marks.ts). */
+  goal?: number;
   /** The plotlines this scene belongs to (ids of `Script.plots`). */
   plots?: string[];
   /** The breakdown: what the scene needs on the day (props, wardrobe, vehicles…). */
@@ -110,6 +115,40 @@ export interface PrintSet {
   header?: string;
   footer?: string;
 }
+
+/**
+ * Choices about how the pages of this script are set out, on top of its format. Every one is off
+ * (left out) unless the writer picks it in Look; `profileOf` in model/formats.ts turns them into a layout.
+ */
+export interface PageSet {
+  /** Screenplay: scene headings in plain capitals instead of bold. */
+  plainHeads?: true;
+  /** Stage play: pages numbered by act, scene and page (I-2-16) instead of 16. */
+  actPages?: true;
+  /** Radio show: scenes with unnumbered speeches, instead of cues numbered down each page. */
+  sceneStyle?: true;
+  /** Sitcom: no list of who is in the scene under its heading. */
+  noWho?: true;
+  /** Sitcom: entrances and exits are underlined only where the writer marks them. */
+  noEntrances?: true;
+  /** Graphic novel: the balloons are not numbered. */
+  noNumbers?: true;
+  /** Graphic novel: no title, issue and writer at the top of every sheet. */
+  noHeader?: true;
+  /** Graphic novel: names at the left with the balloon beside them, as this app first printed a comic script. */
+  namesBeside?: true;
+  /** Game script: the id of every spoken line and choice in the left margin. */
+  lineIds?: true;
+  /** Book: chapters are "Chapter Four", or just "4", or go without a number. At most one of the three. */
+  chapterWords?: true;
+  chapterPlain?: true;
+  noChapterNo?: true;
+}
+
+/** A line of the cast list of a stage play. */
+export interface CastLine { name: string; who: string; /** Left off the printed list. */ off?: true }
+/** The page after a play's title page: who is in it, where, and when. */
+export interface Front { cast: CastLine[]; place: string; time: string; notes: string; rev: number; updatedAt: string }
 
 /** The pitch: what the script is, for someone who has not read it. */
 export interface Pitch { logline: string; genre: string; tone: string; synopsis: string; treatment: string; rev: number; updatedAt: string }
@@ -175,7 +214,12 @@ export interface Revisions {
 
 export interface TitlePage {
   title: string; credit: string; author: string; source: string; draft: string; contact: string;
+  /** Which issue or volume of a comic this is ("Issue 2"). Left out until there is one; empty once it was taken off (src/sync/marks.ts). */
+  issue?: string;
 }
+
+/** The credit line as it is printed: "Written by" with no name after it is left out. A line that says something by itself always stands. */
+export const creditOf = (tp: Pick<TitlePage, 'credit' | 'author'>): string => (!tp.author?.trim() && /(?:^|\s)by\s*:?\s*$/i.test(tp.credit) ? '' : tp.credit);
 
 export type Paper = 'letter' | 'a4';
 
@@ -201,10 +245,10 @@ export interface Script {
   scenes: Record<string, SceneMeta>;
   paper: Paper;
   /**
-   * What kind of script this is: 'stage', 'sitcom', 'radio' or 'comic' (see model/formats.ts). Left
+   * What kind of script this is: 'stage', 'sitcom', 'radio', 'comic', 'game' or 'book' (see model/formats.ts). Left
    * out, it is a screenplay, so scripts from before formats read as they always did.
    */
-  format?: 'stage' | 'sitcom' | 'radio' | 'comic';
+  format?: 'stage' | 'sitcom' | 'radio' | 'comic' | 'game' | 'book';
   /** Locked page starts: the id of the first block of each page (null where a page began inside a block). */
   lockedPages?: (string | null)[];
   beats: Beat[];
@@ -227,6 +271,18 @@ export interface Script {
   /** Header, footer and CONTINUED on the printed pages. Left out while all are off. */
   print?: PrintSet;
   pitch?: Pitch;
+  /** How the pages are set out, where the writer chose something else than the usual. */
+  pageSet?: PageSet;
+  /** The cast, place and time page of a stage play. Left out until the writer fills it in. */
+  front?: Front;
+  /** The page planner of a graphic novel: how each page is shared out, and what is drawn in each panel (src/model/planner.ts). Left out until something is planned. */
+  comic?: ComicPlan;
+  /** What a game script holds beside its words: where choices lead, conditions, what the game remembers, the map (src/model/game.ts). Left out until there is some. */
+  game?: GameData;
+  /** What a book keeps beside its words: its target, its language, how it is printed, the cover (src/model/book.ts). Left out until something is chosen. */
+  book?: BookData;
+  /** When each part that an older app does not know was first there, or that it was taken out (src/sync/marks.ts). Left out until there is such a part. */
+  marks?: Partial<Record<'format' | 'pageSet' | 'front' | 'comic' | 'game' | 'book', string>>;
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;

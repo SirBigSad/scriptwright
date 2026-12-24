@@ -7,7 +7,7 @@ export function pickWithInput(): Promise<PickedFile | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.fdx,.fountain,.spmd,.txt,.xml,.json,.scriptwright,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/xml,application/xml,application/json';
+    input.accept = '.fdx,.fountain,.spmd,.txt,.md,.xml,.json,.scriptwright,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/xml,application/xml,application/json';
     input.style.display = 'none';
     input.setAttribute('data-file-input', '');
     input.onchange = async () => {
@@ -35,6 +35,15 @@ function download(name: string, blob: Blob): 'saved' {
 export const browser: Platform = {
   ...webSpeech,
   kind: 'browser',
+  async ask(question) { return window.confirm(question); },
+  title(text) { document.title = text; },
+  fullScreen(on) {
+    // Refused, the window stays as it is; the page is still alone in it.
+    if (on) document.documentElement.requestFullscreen?.().catch(() => {});
+    else if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  },
+  onClose() {},
+  canPrint: true,
   openFile: pickWithInput,
   async saveFile(name, mime, text) { return download(name, new Blob([text], { type: mime })); },
   async saveBytes(name, mime, bytes) { return download(name, new Blob([bytes as BlobPart], { type: mime })); },

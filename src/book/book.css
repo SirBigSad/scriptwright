@@ -1,0 +1,106 @@
+/* The pages of a book and the sheets round them. Everything begins with bk-. Fetched only for a book. */
+@font-face { font-family: "BkGaramond"; src: url("/fonts/EBGaramond-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "BkGaramond"; src: url("/fonts/EBGaramond-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: "BkGaramond"; src: url("/fonts/EBGaramond-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: "BkGaramond"; src: url("/fonts/EBGaramond-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: block; }
+@font-face { font-family: "BkTinos"; src: url("/fonts/Tinos-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "BkTinos"; src: url("/fonts/Tinos-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: "BkTinos"; src: url("/fonts/Tinos-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: "BkTinos"; src: url("/fonts/Tinos-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: block; }
+
+/* ---------- a page ---------- */
+.bk-page { position: relative; flex: none; overflow: hidden; background: var(--paper); color: var(--ink); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 9%, transparent), 0 10px 30px rgb(0 0 0 / .1); }
+.theme-black .bk-page { background: #0A0A0A; box-shadow: 0 0 0 1px var(--line); }
+.theme-contrast .bk-page { box-shadow: 0 0 0 1px var(--ink); }
+.bk-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; font-kerning: normal; font-variant-ligatures: none; text-rendering: geometricPrecision; }
+.f-garamond { font-family: "BkGaramond", serif; } .f-literata { font-family: "Literata", serif; } .f-times { font-family: "BkTinos", "Times New Roman", serif; } .f-courier { font-family: "Courier Prime", monospace; }
+.bk-ln { position: absolute; white-space: pre; line-height: 0; }
+.bk-ln::before { content: ""; display: inline-block; width: 0; height: 60px; }
+.bk-ln[data-id] { cursor: text; }
+.bk-ln .l-i, .bk-ln .l-bi { font-style: italic; } .bk-ln .l-b, .bk-ln .l-bi { font-weight: 700; } .bk-ln .u { text-decoration: underline; }
+.bk-row { display: flex; justify-content: center; }
+.bk-rows .bk-row { position: absolute; left: 0; right: 0; }
+/* An open book: a soft fold where the two pages meet. */
+.bk-row.open .bk-page::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, transparent 88%, rgb(0 0 0 / .09)); }
+.bk-row.open > :last-child.bk-page::after { background: linear-gradient(270deg, transparent 88%, rgb(0 0 0 / .09)); }
+.theme-contrast .bk-row.open .bk-page::after { display: none; }
+.bk-gone { flex: none; }
+
+/* ---------- the page view ---------- */
+.bk-view { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+.bk-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 7px calc(10px + var(--safe-r)) 7px calc(10px + var(--safe-l)); border-bottom: 1px solid var(--line); background: var(--panel); }
+.bk-seg { display: flex; padding: 3px; border-radius: 11px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.bk-seg button { min-height: 38px; padding: 0 12px; border: 0; border-radius: 8px; background: none; font-size: calc(13px * var(--ts, 1)); font-weight: 600; color: var(--ink-2); }
+.bk-seg button.on { background: var(--paper); color: var(--ink); box-shadow: 0 1px 2px rgb(0 0 0 / .14); }
+.bk-about { flex: 1; min-width: 9em; font-size: calc(13px * var(--ts, 1)); color: var(--ink-2); }
+.bk-about b { color: var(--ink); font-weight: 600; } .bk-about i, .bk-about em { font-style: normal; }
+.bk-tool { min-height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 11px; background: none; font-size: calc(13px * var(--ts, 1)); font-weight: 600; }
+.bk-tool.on { border-color: var(--accent); color: var(--accent); }
+.bk-scroll { position: relative; overflow-x: auto; }
+.bk-scroll:focus { outline: none; }
+.bk-rows { position: relative; }
+.bk-wait { display: grid; justify-items: center; gap: 8px; padding: 18vh 24px 0; color: var(--ink-2); }
+.bk-view progress, .sheet progress { width: min(260px, 100%); height: 6px; accent-color: var(--accent); }
+.pc .bk-bar { min-height: 44px; padding: 0 12px; flex-wrap: nowrap; }
+.pc .bk-seg button { min-height: 26px; }
+.pc .bk-tool { min-height: 30px; }
+.pc .bk-about { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc .small .bk-about i { display: none; }
+
+/* ---------- the sheets ---------- */
+.bk-goal { display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 2px 10px; margin: 4px 0 8px; }
+.bk-goal > b { font: 400 calc(40px * var(--ts, 1))/1.1 "Literata", Georgia, serif; letter-spacing: -.01em; }
+.bk-goal > span { color: var(--ink-2); }
+.bk-goal .bk-meter { grid-column: 1 / -1; height: 8px; margin-top: 6px; }
+.bk-meter { display: block; height: 4px; margin-top: 4px; border-radius: 4px; overflow: hidden; background: color-mix(in srgb, var(--ink) 11%, transparent); }
+.bk-meter i { display: block; height: 100%; border-radius: 4px; background: var(--sage); }
+.theme-contrast .bk-meter { outline: 1px solid var(--ink); }
+.bk-say { margin: 10px 0; line-height: 1.5; overflow-wrap: anywhere; }
+.bk-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 0 12px; }
+.bk-two > *, .bk-list > * { min-width: 0; }
+.sheet .field select { width: 100%; min-height: 46px; padding: 0 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: inherit; text-overflow: ellipsis; }
+.bk-under { display: block; margin-top: 4px; font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); }
+.bk-list { border-top: 1px solid var(--line); }
+.inline-form + .bk-list { margin-top: 12px; }
+.bk-list.tall { max-height: 38vh; overflow-y: auto; }
+.bk-ch { width: 100%; min-height: 46px; display: flex; align-items: center; gap: 10px; padding: 7px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; }
+.bk-ch .no { flex: none; width: 26px; text-align: right; font: calc(14px * var(--ts, 1)) "Literata", Georgia, serif; color: var(--ink-2); }
+.bk-ch .grow { flex: 1; min-width: 0; }
+.bk-ch b { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.bk-ch small { flex: none; font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bk-ch.flat { min-height: 38px; }
+.bk-ch.bar i { display: block; height: 5px; min-width: 2px; margin-top: 5px; border-radius: 3px; background: var(--slate); }
+.bk-part { margin: 12px 0 2px; font-size: calc(12px * var(--ts, 1)); font-weight: 700; color: var(--slate); }
+.bk-tag { flex: none; font-style: normal; font-size: calc(12px * var(--ts, 1)); font-weight: 600; color: var(--accent); }
+.bk-out { width: 100%; display: flex; align-items: center; gap: 14px; margin-top: 8px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); text-align: left; transition: border-color .12s; }
+.bk-out:hover { border-color: var(--accent); }
+.bk-out svg { flex: none; width: 34px; height: 34px; color: var(--accent); }
+.bk-out b { display: block; font: 400 calc(18px * var(--ts, 1))/1.3 "Literata", Georgia, serif; }
+.bk-out small { display: block; margin-top: 2px; font-size: calc(12.5px * var(--ts, 1)); color: var(--ink-2); }
+.bk-look { margin: 12px 0; padding: 14px 8px 8px; border-radius: 14px; background: var(--desk); border: 1px solid var(--line); text-align: center; overflow: hidden; }
+.bk-look p { margin: 10px 0 2px; font-size: calc(13px * var(--ts, 1)); color: var(--ink-2); }
+.bk-look p b { color: var(--ink); }
+.bk-look[aria-busy=true] .bk-row { opacity: .55; }
+.bk-row { transition: opacity .15s; }
+.bk-job { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.bk-job p { flex: 1 0 100%; margin: 0; }
+.bk-job progress { flex: 1; width: auto; min-width: 100px; }
+.bk-cover { display: flex; gap: 16px; align-items: flex-start; margin: 12px 0; }
+.bk-cover > div { flex: 1; min-width: 0; }
+.bk-pic { flex: none; width: 108px; height: 164px; padding: 0; border: 1.5px dashed var(--ink-3); border-radius: 6px; background: var(--paper); color: var(--ink-2); font-size: calc(12px * var(--ts, 1)); font-weight: 600; overflow: hidden; }
+.bk-pic:has(img) { border-style: solid; border-color: var(--line); }
+.bk-pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.bk-kind { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.bk-kind span { flex: 1; color: var(--ink-2); }
+.bk-slip { display: block; width: 100%; min-height: 44px; padding: 8px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; font: calc(15px * var(--ts, 1))/1.45 "Literata", Georgia, serif; overflow-wrap: anywhere; white-space: pre-wrap; }
+.bk-slip mark { background: color-mix(in srgb, var(--accent) 24%, transparent); color: inherit; border-radius: 3px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent); }
+.bk-more { min-height: 44px; border: 0; background: none; padding: 0 4px; font-weight: 600; color: var(--accent); }
+.bk-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+.bk-nums b { display: block; font: 400 calc(27px * var(--ts, 1))/1.2 "Literata", Georgia, serif; }
+.bk-nums span { font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); }
+.bk-ways button { width: 100%; display: flex; align-items: center; gap: 12px; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: none; text-align: left; }
+.bk-ways button.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.bk-ways b, .bk-ways small { display: block; } .bk-ways small { font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); }
+.bk-ways em { flex: none; font-style: normal; font-size: calc(12px * var(--ts, 1)); font-weight: 600; }
+.bk-ways .grow { flex: 1; min-width: 0; }
+.pc .sheet:has(.bk-look) { width: min(100%, 680px); }

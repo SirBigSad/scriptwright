@@ -3,6 +3,10 @@
 @font-face { font-family: "Courier Prime"; src: url("/fonts/CourierPrime-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: block; }
 @font-face { font-family: "Courier Prime"; src: url("/fonts/CourierPrime-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: block; }
 @font-face { font-family: "Courier Prime"; src: url("/fonts/CourierPrime-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: "Literata"; src: url("/fonts/Literata-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "Literata"; src: url("/fonts/Literata-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: "Literata"; src: url("/fonts/Literata-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: "Literata"; src: url("/fonts/Literata-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: block; }
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 
 /* The three papers. Terracotta, sage and slate are the only accents. */
@@ -84,6 +88,8 @@ button:disabled { opacity: .35; cursor: default; }
 .b:empty::before, .b[data-ph]:has(> br:only-child)::before { content: attr(data-ph); color: var(--ink-3); position: absolute; pointer-events: none; text-transform: none; font-weight: 400; font-style: normal; }
 .b[data-contd]::after { content: " (CONT'D)"; color: var(--ink-2); }
 .b[data-n]::before { content: attr(data-n); position: absolute; right: 100%; margin-right: 6px; top: 0; color: var(--ink-3); font-weight: 400; font-size: calc(12px * var(--ts, 1)); line-height: 20px; }
+/* The empty line the caret is on says what belongs there. */
+.b[data-ph][data-tip]:empty::before, .b[data-ph][data-tip]:has(> br:only-child)::before { content: attr(data-tip); font-size: calc(14px * var(--ts, 1)); }
 /* An empty heading shows its hint in the line, not squeezed into the margin where the number goes. */
 .b[data-n][data-ph]:empty::before, .b[data-n][data-ph]:has(> br:only-child)::before { right: auto; margin-right: 0; font-size: inherit; line-height: inherit; }
 
@@ -103,22 +109,103 @@ button:disabled { opacity: .35; cursor: default; }
 .script[data-fmt="stage"] .b[data-t="character"] { margin-left: 0; width: auto; text-align: center; }
 .script[data-fmt="stage"] .b[data-t="dialogue"] { margin-left: 0; width: auto; }
 .script[data-fmt="stage"] .b[data-t="action"], .script[data-fmt="stage"] .b[data-t="shot"] { margin-left: 25%; width: auto; }
-.script[data-fmt="stage"] .b[data-t="action"] { font-style: italic; }
 .script[data-fmt="stage"] .b[data-t="shot"] { margin-top: 1.25em; text-transform: none; }
-.script[data-fmt="stage"] .b[data-t="paren"] { margin-left: 25%; width: 55%; font-style: italic; }
+.script[data-fmt="stage"] .b[data-t="paren"] { margin-left: 25%; width: 55%; }
+/* A sung line: capitals, set in. The ~ that marks it stays in the text, faint in the margin's colour. */
+.script[data-fmt="stage"] .b[data-sung][data-t="dialogue"] { margin-left: 16.67%; width: auto; text-transform: uppercase; }
+/* Who is in the scene, under its heading: made from who speaks, so it is not text to edit. */
+.b[data-who]::after { content: attr(data-who); display: inline-block; width: 100%; text-decoration: none; font-weight: 400; color: var(--ink-2); }
+.script.plainheads .b[data-t="scene"] { font-weight: 400; }
 /* Multi-camera sitcom: action in capitals, speeches double-spaced, headings underlined. */
 .script[data-fmt="sitcom"] .b[data-t="scene"] { text-decoration: underline; font-weight: 400; }
 .script[data-fmt="sitcom"] .b[data-t="action"], .script[data-fmt="sitcom"] .b[data-t="paren"] { text-transform: uppercase; }
 .script[data-fmt="sitcom"] .b[data-t="dialogue"] { line-height: 2.5; }
-/* Radio and comic scripts: the name at the left, the speech set in under it (beside it on the printed page). */
+/* Radio, and comics with the names beside: the name at the left, the speech set in under it (beside it on the printed page). */
 .script[data-fmt="radio"] .b[data-t="scene"], .script[data-fmt="comic"] .b[data-t="scene"] { text-decoration: underline; }
-.script[data-fmt="radio"] .b[data-t="character"], .script[data-fmt="comic"] .b[data-t="character"] { margin-left: 0; width: auto; }
-.script[data-fmt="radio"] .b[data-t="dialogue"], .script[data-fmt="comic"] .b[data-t="dialogue"],
-.script[data-fmt="radio"] .b[data-t="paren"], .script[data-fmt="comic"] .b[data-t="paren"],
+.script[data-fmt="radio"] .b[data-t="character"], .script.namesbeside .b[data-t="character"] { margin-left: 0; width: auto; }
+.script[data-fmt="radio"] .b[data-t="dialogue"], .script.namesbeside .b[data-t="dialogue"],
+.script[data-fmt="radio"] .b[data-t="paren"], .script.namesbeside .b[data-t="paren"],
 .script[data-fmt="radio"] .b[data-t="action"] { margin-left: 22%; width: auto; }
 .script[data-fmt="radio"] .b[data-t="shot"] { margin-top: 1.25em; text-decoration: underline; }
-.script[data-fmt="comic"] .b[data-t="shot"] { margin-top: 1.25em; font-weight: 700; }
+/* Comic script: Panel 1. with the description straight under it, then names and words set in at one place, as they print. */
+.script[data-fmt="comic"] .b[data-t="scene"] { margin-top: 4em; }
+.script[data-fmt="comic"] .b[data-t="scene"]:first-child { margin-top: 0; }
+.script[data-fmt="comic"] .b[data-t="shot"] { margin-top: 2em; font-weight: 700; text-transform: none; }
+.script[data-fmt="comic"] .b[data-t="shot"] + .b[data-t="action"] { margin-top: 0; }
+.script[data-fmt="comic"]:not(.namesbeside) .b:is([data-t="character"], [data-t="paren"], [data-t="dialogue"]) { margin-left: 16.67%; width: auto; }
+.script[data-fmt="comic"] .b[data-t="paren"] { text-transform: uppercase; }
+.script.namesbeside .b[data-t="shot"] { text-transform: uppercase; margin-top: 1.25em; }
+.script.namesbeside .b[data-t="shot"] + .b[data-t="action"] { margin-top: 1.25em; }
+.script.namesbeside .b[data-t="paren"] { text-transform: none; }
+/* In the line, not lifted out of it: a thousand positioned numbers in a long comic made every letter slower. */
+.b[data-no]::before { content: attr(data-no); display: inline-block; box-sizing: border-box; width: 5ch; margin-left: -5ch; padding-right: 1ch; text-align: right; color: var(--ink-3); }
+/* Spread: the word that marks one. The heading before it already says PAGES. */
+.script[data-fmt] .b[data-mark] { color: var(--ink-3); font-weight: 400; }
+.script[data-fmt] .b[data-mark]::before { color: var(--ink); font-weight: 700; }
+/* A long balloon says how long, in the margin's voice, once the caret has gone on. */
+.b[data-long]:not(.cur)::after { content: attr(data-long); display: block; margin-top: 2px; font: 500 calc(11.5px * var(--ts, 1)) "Inter", system-ui, sans-serif; color: var(--ink-3); }
 .script[data-fmt="comic"] .b[data-t="shot"]:first-child, .script[data-fmt="radio"] .b[data-t="shot"]:first-child { margin-top: 0; }
+
+/* Game script: choices in bold with what leads on under them; what belongs to a choice stands in, along a fine line. */
+.script[data-fmt="game"] .b { --in: calc(var(--deep, 0) * 3ch); margin-left: 0; width: auto; padding-left: calc(var(--in) + var(--set, 0ch)); }
+.script[data-fmt="game"] .b[data-t="scene"] { text-decoration: underline; }
+.script[data-fmt="game"] .b[data-t="shot"], .script[data-fmt="game"] .b[data-t="transition"] { margin-top: 1.25em; font-weight: 700; text-transform: none; text-align: left; }
+.script[data-fmt="game"] .b[data-t="character"] { --set: 5ch; }
+.script[data-fmt="game"] .b:is([data-t="paren"], [data-t="dialogue"]) { --set: 5ch; padding-right: 3ch; }
+.script[data-fmt="game"] .b[data-t="note"] { margin-left: var(--in); padding-left: 10px; }
+.script[data-fmt="game"] .b[data-deep="1"] { --deep: 1; } .script[data-fmt="game"] .b[data-deep="2"] { --deep: 2; } .script[data-fmt="game"] .b[data-deep="3"] { --deep: 3; }
+/* The gap above a line is inside it here, so the line down the side has no holes. */
+.script[data-fmt="game"] .b[data-deep]:is([data-t="action"], [data-t="character"], [data-t="shot"], [data-t="transition"]) { margin-top: 0; padding-top: 1.25em; }
+.script[data-fmt="game"] .b[data-deep]:not([data-t="note"]) { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--sage) 65%, transparent) 0 2px, transparent 2px 3ch) .9ch 0 / var(--in) 100% no-repeat; }
+/* Where it leads, and what has to be so: in the app's own voice, so it is never taken for the writer's words. */
+.b[data-over]:not(:empty)::before, .b[data-under]::after { white-space: pre-line; font: 500 calc(12.5px * var(--ts, 1))/1.45 "Inter", system-ui, sans-serif; color: var(--ink-2); text-transform: none; text-decoration: none; }
+.script[data-fmt="game"] .b[data-over]:not(:empty)::before { content: attr(data-over); display: block; }
+.b[data-over]:has(> br:only-child)::before { display: none !important; }
+.script[data-fmt="game"] .b[data-under]::after { content: attr(data-under); display: block; padding-top: 1px; }
+.script[data-fmt="game"] .b[data-t="shot"][data-under]::after { padding-left: 2ch; }
+.script[data-fmt="game"] .b[data-gone], .script[data-fmt="game"] .b[data-gone]::after { color: var(--accent); }
+.lineid { position: absolute; right: calc(8px + var(--safe-r)); transform: translateY(-100%); font: calc(10.5px * var(--ts, 1))/1.5 "Courier Prime", monospace; color: var(--ink-2); }
+.sheet-page .idmark { font-size: 12px; color: var(--ink-2); }
+
+/* A book: prose in a reading face on a narrow column, set as a page of a novel is. */
+.paper.prose { width: min(100%, 43em); padding: 34px calc(24px + var(--safe-r)) 45vh calc(24px + var(--safe-l)); font-family: "Literata", Georgia, serif; font-size: calc(18px * var(--ts, 1)); line-height: 1.62; font-kerning: normal; }
+.script[data-fmt="book"] .b { min-height: 1.62em; margin: 0; width: auto; text-transform: none; }
+.script[data-fmt="book"] .b[data-t="action"] + .b[data-t="action"], .script[data-fmt="book"] .b[data-t="action"] + .b[data-t="note"] + .b[data-t="action"] { text-indent: 1.6em; }
+.script[data-fmt="book"] .b[data-t="scene"] { margin: 5.2em 0 2.4em; text-align: center; font-weight: 400; font-size: 1.55em; line-height: 1.3; min-height: 1.3em; text-wrap: balance; }
+.script[data-fmt="book"] .b[data-t="scene"]:first-child, .script[data-fmt="book"] .b[data-t="section"]:first-child { margin-top: 1.6em; }
+.script[data-fmt="book"] .b[data-t="section"] + .b[data-t="scene"] { margin-top: 2.6em; }
+/* The number the app counts stands small above the title; with no title it is the title. */
+.script[data-fmt="book"] .b[data-t="scene"][data-pre]::before { content: attr(data-pre); display: block; margin-bottom: .8em; font: 600 calc(11.5px * var(--ts, 1))/1.4 "Inter", system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-2); }
+.script[data-fmt="book"] .b[data-t="scene"][data-pre]:has(> br:only-child):not(.cur)::before { margin: 0 0 -1.3em; font: 400 1em/1.3 "Literata", Georgia, serif; letter-spacing: 0; text-transform: none; color: inherit; }
+.script[data-fmt="book"] .b.cur[data-t="scene"]:has(> br:only-child)::after { content: "Title, if it has one"; display: block; margin-top: -1.3em; color: var(--ink-3); pointer-events: none; }
+.script[data-fmt="book"] .b[data-t="scene"][data-tip]:not([data-pre])::before { position: static; }
+.script[data-fmt="book"] .b[data-t="section"] { margin: 6em 0 2em; text-align: center; font: 400 2em/1.3 "Literata", Georgia, serif; color: inherit; }
+.script[data-fmt="book"] .b[data-t="shot"] { margin: 1.8em 0 .5em; font-weight: 700; }
+.script[data-fmt="book"] .b[data-t="transition"] { margin: 1.1em 0; text-align: center; letter-spacing: .35em; }
+.script[data-fmt="book"] .b[data-t="transition"]:has(> br:only-child)::before { content: "✻ ✻ ✻"; position: absolute; left: 0; right: 0; color: var(--ink-2); font-size: .8em; line-height: 2; pointer-events: none; }
+.script[data-fmt="book"] .b[data-t="character"] { margin: .8em 0; text-align: center; }
+.script[data-fmt="book"] .b[data-t="character"] + .b[data-t="character"] { margin-top: -.8em; }
+.script[data-fmt="book"] .b[data-t="dialogue"] { margin: 0 2em; font-size: .95em; }
+.script[data-fmt="book"] .b[data-t="paren"] { margin-left: 2.4em; padding-left: 1.6em; text-indent: -1.6em; }
+.script[data-fmt="book"] .b:not([data-t="dialogue"]) + .b[data-t="dialogue"], .script[data-fmt="book"] .b[data-t="dialogue"] + .b[data-t="action"],
+.script[data-fmt="book"] .b:not([data-t="paren"]) + .b[data-t="paren"], .script[data-fmt="book"] .b[data-t="paren"] + .b[data-t="action"] { margin-top: 1em; }
+.script[data-fmt="book"] .b[data-t="dialogue"] + .b[data-t="dialogue"] { text-indent: 1.6em; }
+.script[data-fmt="book"] .b[data-t="note"] { margin: 1em 0; line-height: 1.45; text-indent: 0; }
+.script[data-fmt="book"] .b[data-omit] { text-decoration: none; opacity: .5; }
+/* *Slanted* and **bold** words look it, with their marks still there, but faint. */
+.em-i { font-style: italic; } .em-b { font-weight: 700; } .em-u { text-decoration: underline; text-underline-offset: .15em; }
+.em .mk { color: var(--ink-3); font-style: normal; font-weight: 400; opacity: .55; }
+.theme-contrast .em .mk { opacity: 1; }
+.pill .t-italic, .pill .t-bold { font: 700 calc(17px * var(--ts, 1)) "Literata", Georgia, serif !important; min-width: 40px; }
+.pill .t-italic { font-style: italic !important; font-weight: 400 !important; }
+.suggest.prose button { font-family: "Literata", Georgia, serif; }
+.is-book .field input, .is-book .field textarea, .is-book .scratch > textarea, .is-book .note textarea, .is-book .take .words, .is-book .mini, .is-book .row.hit .snip, .is-book .strip-main b { font-family: "Literata", Georgia, serif; }
+.is-book .card .head { font: 400 calc(16px * var(--ts, 1))/1.3 "Literata", Georgia, serif; text-transform: none; }
+.is-book .mini[data-t] { margin-left: 0; text-align: left; text-transform: none; }
+.is-book .row .n, .is-book .card .no, .is-book .ol-row .no { font-family: "Literata", Georgia, serif; }
+.script[data-fmt="book"] .b[data-t="synopsis"] { margin: 0 0 1.3em; font-size: .86em; line-height: 1.5; text-indent: 0; }
+.row .n.wd { width: auto; min-width: 34px; }
+.card-goal { position: absolute; left: 12px; right: 12px; bottom: 4px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--sage) calc(var(--done) * 100%), var(--line) 0); }
 
 /* Focus fade: everything but the line being written steps back. */
 .fade .script:focus .b { opacity: .32; }
@@ -157,6 +244,10 @@ button:disabled { opacity: .35; cursor: default; }
 .sheet-page .r.it { font-style: italic; }
 .sheet-page .num { position: absolute; white-space: pre; color: var(--ink-2); }
 
+.front-wrap { cursor: pointer; }
+.how { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 4px; padding: 0 14px 0 10px; border: 1px solid var(--line); border-radius: 22px; background: none; font-size: calc(14px * var(--ts, 1)); font-weight: 600; }
+.how svg { width: 18px; height: 18px; color: var(--ink-2); }
+
 /* ---------- drawer and sheets ---------- */
 .scrim { position: fixed; inset: 0; background: rgb(0 0 0 / .38); z-index: 30; animation: fadein .15s; }
 .drawer { position: fixed; top: 0; bottom: 0; left: 0; width: min(88vw, 340px); background: var(--panel); border-right: 1px solid var(--line); z-index: 31; display: flex; flex-direction: column; padding: var(--safe-t) 0 var(--safe-b) var(--safe-l); animation: slidein .18s ease-out; }
@@ -171,7 +262,11 @@ button:disabled { opacity: .35; cursor: default; }
 .row .grow { flex: 1; min-width: 0; }
 .row b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row small { display: block; font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* In a sheet there is room to say the whole of it. */
+.sheet .row b, .sheet .row small, .sheet .trow .grow b { white-space: normal; overflow-wrap: anywhere; }
+.row.wrap small { white-space: normal; line-height: 1.35; }
 .row .n { flex: none; width: 34px; text-align: right; font: calc(13px * var(--ts, 1)) "Courier Prime", monospace; color: var(--ink-3); }
+.row.tall small { white-space: normal; }
 .row svg { width: 20px; height: 20px; flex: none; color: var(--ink-2); }
 .btn { min-height: 46px; padding: 0 18px; border-radius: 14px; border: 1px solid var(--line); background: none; font-weight: 600; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -180,7 +275,8 @@ button:disabled { opacity: .35; cursor: default; }
 .field { display: block; margin-top: 12px; }
 .field span { display: block; font-size: calc(12px * var(--ts, 1)); font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
 .field input, .field textarea { width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: calc(16px * var(--ts, 1)) "Courier Prime", monospace; }
-.swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.swatches { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 700px) { .swatches { grid-template-columns: repeat(4, 1fr); } }
 .swatch { height: 84px; border-radius: 14px; border: 2px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 10px; font-size: calc(12px * var(--ts, 1)); font-weight: 600; text-align: left; }
 .swatch.on { border-color: var(--accent); }
 .switch { flex: none; width: 46px; height: 28px; border-radius: 14px; background: var(--line); position: relative; transition: background .15s; }
@@ -190,12 +286,13 @@ button:disabled { opacity: .35; cursor: default; }
 .seg { display: flex; padding: 3px; border-radius: 12px; background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .seg button { flex: 1; height: 40px; border: 0; background: none; border-radius: 9px; font-weight: 600; color: var(--ink-2); }
 .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .15); }
-.toast { position: fixed; left: 50%; bottom: calc(132px + var(--safe-b)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 14px; background: var(--ink); color: var(--paper); font-size: calc(14px * var(--ts, 1)); z-index: 40; animation: fadein .15s; text-align: center; }
+.toast { position: fixed; left: 50%; bottom: calc(132px + var(--safe-b)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 14px; background: var(--ink); color: var(--paper); font-size: calc(14px * var(--ts, 1)); z-index: 40; animation: fadein .15s; text-align: center; pointer-events: none; }
 .help p { margin: 8px 0; color: var(--ink-2); }
-.help kbd { font: calc(12px * var(--ts, 1)) "Courier Prime", monospace; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); white-space: nowrap; }
-.help table { width: 100%; border-collapse: collapse; }
-.help td { padding: 6px 0; vertical-align: top; border-top: 1px solid var(--line); }
-.help td:first-child { width: 46%; padding-right: 10px; }
+.help kbd { font: calc(12px * var(--ts, 1)) "Courier Prime", monospace; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.help table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.help td { padding: 6px 0; vertical-align: top; overflow-wrap: break-word; border-top: 1px solid var(--line); }
+.help td:first-child { width: 28%; padding-right: 10px; }
+@media (min-width: 700px) { .help td:first-child { width: 26%; padding-right: 20px; } }
 
 @keyframes fadein { from { opacity: 0; } }
 @keyframes slidein { from { transform: translateX(-100%); } }
@@ -206,9 +303,11 @@ button:disabled { opacity: .35; cursor: default; }
 @media (min-width: 900px) {
   .side { display: flex; flex-direction: column; flex: none; width: 300px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 6px 8px 24px calc(8px + var(--safe-l)); }
   .only-narrow { display: none !important; }
+  .paper.prose { padding: 64px 4.6em 45vh !important; }
   .paper { margin-top: 20px; margin-bottom: 0; padding-left: 9ch; padding-right: 6ch; box-shadow: 0 1px 0 var(--line), 0 8px 28px rgb(0 0 0 / .08); min-height: calc(100% - 20px); }
   .theme-black .paper { outline: 1px solid var(--line); }
   .b[data-n]::before { font-size: calc(14px * var(--ts, 1)); margin-right: 2ch; }
+  .lineid { right: auto; left: 8px; transform: none; line-height: 20px; }
 }
 @media (max-width: 899px) { .only-wide { display: none !important; } }
 
@@ -244,7 +343,7 @@ button:disabled { opacity: .35; cursor: default; }
 .tag.st-draft { background: color-mix(in srgb, var(--slate) 26%, transparent); }
 .empty { padding: 40px 16px; text-align: center; color: var(--ink-2); }
 .hint { margin: 6px 0 10px; font-size: calc(13px * var(--ts, 1)); color: var(--ink-2); }
-.outline { max-width: 760px; margin: 0 auto; }
+.outline { outline: 0; max-width: 760px; margin: 0 auto; }
 .ol-row { display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 2px 4px 2px 10px; border-bottom: 1px solid var(--line); box-shadow: inset 4px 0 0 var(--ribbon, transparent); }
 .ol-row.act { margin-top: 14px; border-bottom: 2px solid var(--slate); color: var(--slate); box-shadow: none; }
 .ol-row .no { flex: none; width: 34px; font: calc(13px * var(--ts, 1)) "Courier Prime", monospace; color: var(--ink-3); }
@@ -311,6 +410,8 @@ button:disabled { opacity: .35; cursor: default; }
 
 /* ---------- Phase 3: stage and reference drawer ---------- */
 .main { flex-direction: column; }
+/* A frame for the split view of the PC workspace; elsewhere it is not there as far as the layout goes. */
+.halves { display: contents; }
 .stage { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .ref { flex: none; height: 44%; display: flex; flex-direction: column; background: var(--panel); border-top: 1px solid var(--line); z-index: 16; padding-bottom: var(--safe-b); }
 .ref header { flex: none; display: flex; align-items: center; gap: 4px; padding: 6px 4px 6px calc(8px + var(--safe-l)); }
@@ -515,6 +616,8 @@ button:disabled { opacity: .35; cursor: default; }
 .theme-contrast .sheet-page { outline: 1px solid #000; }
 
 /* ---------- settings, the lock, the bin, the sprint, try this build ---------- */
+.cr-words { padding: 0 12px 14px; }
+.cr-words pre { margin: 10px 0 0; padding: 12px; max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 12px; background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink-2); font: calc(12px * var(--ts, 1))/1.5 "Inter", system-ui, sans-serif; }
 .hint.warn { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--terracotta); color: var(--ink); }
 .lockscreen { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; overflow-y: auto; background: var(--desk); padding: calc(var(--safe-t) + 20px) calc(var(--safe-r) + 20px) calc(var(--safe-b) + 20px) calc(var(--safe-l) + 20px); }
 .lockscreen form { width: min(100%, 320px); display: grid; gap: 10px; text-align: center; }
@@ -547,3 +650,9 @@ html.covered body::after { content: ""; position: fixed; inset: 0; z-index: 80; 
 /* A switch's explanation is read in full, on as many lines as it needs (it used to be cut short at large text sizes). */
 .row[role=switch] small { white-space: normal; overflow: visible; }
 .row[role=switch] .switch { flex: none; }
+/* The small picture of a comic page on its card and in the lists (drawn by src/comic). */
+.page-thumb { display: block; flex: none; padding: 0; border: 0; background: none; }
+.card .page-thumb { height: 150px; margin: 0 12px 10px; display: flex; justify-content: center; border-radius: 8px; background: color-mix(in srgb, var(--ink) 5%, transparent); padding: 8px; }
+.card .page-thumb + .text { flex: none; } .card .page-thumb ~ footer { margin-top: auto; }
+.card .page-thumb:empty { display: none; }
+.card .page-thumb .pl-thumb { width: auto; height: 100%; box-shadow: 0 0 0 1px var(--line); }

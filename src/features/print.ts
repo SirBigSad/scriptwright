@@ -54,15 +54,23 @@ export interface PageMargin { header: string; footer: string; top: boolean; bott
 /** Letters that fit beside the page number (header) and across the page (footer). */
 export const HEADER_ROOM = 52, FOOTER_ROOM = 60;
 
+/** The title, the issue where there is one, and who wrote it: what an artist or a letterer needs on every loose sheet. */
+export function comicHeader(script: Pick<Script, 'title' | 'titlePage'>): string {
+  const tp = script.titlePage;
+  return [tp.title || script.title, tp.issue, tp.author.split('\n').map((l) => l.trim()).filter(Boolean).join(', ')].map((x) => x?.replace(/[{}]/g, '').trim()).filter(Boolean).join(' - ');
+}
+
 /** What goes in the margins of every page, or null when nothing is switched on. */
 export function pageMargins(script: Pick<Script, 'title' | 'titlePage' | 'revisions' | 'blocks'> & { print?: PrintSet }, layout: PageLayout, date: string): PageMargin[] | null {
-  const pr = script.print;
-  if (!pr || (!pr.contd && !pr.header?.trim() && !pr.footer?.trim())) return null;
+  // A format with a header of its own (a comic script) has it until the writer sets another.
+  const own = layout.profile.header && !script.print?.header?.trim() ? comicHeader(script) : '';
+  const pr = script.print ?? {};
+  if (!own && !pr.contd && !pr.header?.trim() && !pr.footer?.trim()) return null;
   // CONTINUED belongs to scripts written in scenes with INT. and EXT.
   const cont = pr.contd && layout.profile.intExt ? continuedPages(layout, script.blocks) : null;
   const base = { title: script.titlePage.title || script.title, date, draft: script.titlePage.draft.split('\n')[0].trim(), revision: revisionName(script) };
   return layout.pages.map((p, k) => {
     const v = { ...base, page: p.label };
-    return { header: fillLine(pr.header, v, HEADER_ROOM), footer: fillLine(pr.footer, v, FOOTER_ROOM), top: !!cont?.[k].top, bottom: !!cont?.[k].bottom };
+    return { header: fillLine(own || pr.header, v, HEADER_ROOM), footer: fillLine(pr.footer, v, FOOTER_ROOM), top: !!cont?.[k].top, bottom: !!cont?.[k].bottom };
   });
 }

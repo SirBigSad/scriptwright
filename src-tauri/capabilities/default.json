@@ -1,22 +1,22 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the web app may ask the Windows shell to do: show the Open and Save boxes, and read or write the files picked there. The fs permissions below carry one folder of their own: Documents\\Scriptwright, where automatic backups are written, listed, read and removed. Nothing else on the disk is reachable except the paths the dialog plugin adds when the writer picks a file.",
+  "description": "What the web app may ask the Windows shell to do: show the Open and Save boxes, read or write the files picked there, name the window, fill the screen, and hear that a file waits or the window is closing. The fs permissions carry one folder of their own: Documents\\Scriptwright, where automatic backups are written, listed, read and removed. Nothing else on the disk is reachable except the paths the dialog plugin adds when the writer picks a file. A file opened with the app is handed over by the shell (src/shell.rs), never fetched by path.",
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-set-title",
+    "core:window:allow-set-fullscreen",
     "dialog:allow-open",
     "dialog:allow-save",
     "dialog:allow-message",
-    "dialog:allow-ask",
-    "dialog:allow-confirm",
     "fs:allow-read-file",
     "fs:allow-read-text-file",
     "fs:allow-write-file",
     "fs:allow-write-text-file",
-    "fs:allow-exists",
     "fs:allow-stat",
     "fs:allow-mkdir",
     "fs:allow-read-dir",

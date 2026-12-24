@@ -15,7 +15,7 @@ import type { Pitch, PlaceCard, PrintSet, ShootDay, Strip } from '../model/ast';
 import { profileOf } from '../model/formats';
 import { platform } from '../platform';
 import { deletePicture, getPictures, loadScript, putPicture } from '../store/db';
-import { apply, closeSheet, editor, hooks, loadPdfFonts, openScript, safeName, saveNow, setDrawer, setSceneMeta, toast, updateScript } from './actions';
+import { apply, closeSheet, editor, hooks, loadPdfFonts, openScript, safeName, saveNow, setDrawer, setSceneMeta, toast, updateScript, whenFree } from './actions';
 import { app } from './state';
 
 const cur = () => { const st = app.getState(); return { script: st.script!, blocks: editor.getBlocks(), layout: st.layout, rows: st.scenes }; };
@@ -61,7 +61,7 @@ hooks.notesFile = async (text) => {
   }
   const s = app.getState().script;
   if (!s || s.id !== file.scriptId) return true;
-  const r = addReaderNotes(editor.getBlocks(), file, profileOf(s.format), (t) => makeBlock('note', t));
+  const r = addReaderNotes(editor.getBlocks(), file, profileOf(s.format), (t) => makeBlock('note', t), s.game);
   if (r.placed + r.byText + r.lost + r.whole > 0) { apply(r.blocks); platform().buzz('confirm'); }
   closeSheet();
   toast(notesSaid(file, r));
@@ -271,7 +271,11 @@ export async function addScenePicture(sceneId: string, file: File): Promise<void
   try {
     const pic: Picture = { id: uid(), scriptId: s.id, sceneId, ...(await scaled(file)), at: now() };
     await putPicture(pic);
-    setSceneMeta(sceneId, { pics: [...(app.getState().script?.scenes[sceneId]?.pics ?? []), { id: pic.id, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) }] });
+    // While it was read, a sync may have begun, or another script been opened.
+    await whenFree();
+    const open = app.getState().script, now_ = open?.scenes[sceneId]?.pics ?? [];
+    if (open?.id !== s.id || !editor.getBlocks().some((b) => b.id === sceneId) || now_.length >= PICS_PER_SCENE) { await deletePicture(pic.id); return; }
+    setSceneMeta(sceneId, { pics: [...now_, { id: pic.id, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) }] });
     platform().buzz('confirm');
   } catch { toast('That picture could not be read.'); }
 }
