@@ -125,7 +125,7 @@ function writeInk(row: Sketch): Promise<boolean> {
   const mine = { row, failed: false };
   inkOwed.set(row.id, mine);
   return putSketch(row).then(
-    () => { if (inkOwed.get(row.id) === mine) inkOwed.delete(row.id); return true; },
+    () => { if (inkOwed.get(row.id) === mine) inkOwed.delete(row.id); if (!owing && !inkFailed() && app.getState().saveState === 'failed') app.setState({ saveState: 'saved' }); return true; },
     (e) => {
       console.error(e);
       // A newer state of the same drawing is on its way already.
@@ -208,10 +208,10 @@ const uncover = (): void => app.setState({ sheet: null, sheetArg: null, drawer: 
 async function show(script: Script): Promise<boolean> {
   // Something may be typed while the save is on its way.
   do await saveNow(); while (app.getState().saveState === 'dirty' && !app.getState().syncing);
-  if (app.getState().saveState === 'failed') { toast('What is open could not be saved, so it stays open. Make some room on this device and try again.'); return false; }
+  if (app.getState().saveState === 'failed' && owing) { toast('What is open could not be saved, so it stays open. Make some room on this device and try again.'); return false; }
   if (isOpen(script.id)) { uncover(); return true; }
   setRevision(script.revisions.active);
-  app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, coach: null, cardSel: [], caret: { i: 0, o: 0 } });
+  app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: inkFailed() ? 'failed' : 'saved', sheet: null, drawer: false, coach: null, cardSel: [], caret: { i: 0, o: 0 } });
   setSettings({ lastScript: script.id, welcome: false });
   settleView();
   return true;

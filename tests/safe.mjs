@@ -134,6 +134,31 @@ const CASES = [
     const id = app.getState().script.comic.panels.a1.sketchId;
     return { first, second, third, words_, later: app.getState().saveState, row: (await D.getSketch(id))?.strokes.length };
   }, { first: 'failed', second: 'failed', third: 'failed', words_: 'more', later: 'saved', row: 1 }],
+  ['a script removed while its drawing cannot be written goes to the bin and stays there', async () => {
+    await open('other', undefined, [mk('o1', 'scene', 'INT. O')]); await A.flushAll();
+    await open('cm', 'comic', comic()); await A.flushAll();
+    const free = full('sketches');
+    C.saveDrawing('a1', draw(1)); await A.flushAll();
+    await A.removeScript('cm'); await wait(200);
+    const left = app.getState().script.id !== 'cm';
+    A.editor.rewrite(0, 'INT. ONWARD', 0, 0); await A.flushAll();
+    const back = !!(await D.loadScript('cm')); free(); await A.flushAll();
+    return { left, back, later: app.getState().saveState };
+  }, { left: true, back: false, later: 'saved' }],
+  ['slanted chosen and not used: the place in the line stays right after leaving the page', async () => {
+    const out = [];
+    for (const [mark, n] of [['*', 1], ['**', 2]]) {
+      await open(`bk${n}`, 'book', [mk('c1', 'scene', 'One'), mk('p1', 'action', 'ab cd ef')]);
+      A.setView('write'); await wait(100);
+      document.querySelector('[data-testid=script]').focus(); getSelection().collapse(document.querySelectorAll('[data-testid=script] > .b')[1].firstChild, 3); await wait(100);
+      B.markWords(mark); await wait(50);
+      document.activeElement.blur(); await wait(50);
+      A.editor.refocus(); await wait(50);
+      document.execCommand('insertText', false, 'X'); await wait(50);
+      out.push(A.editor.peek()[1].text);
+    }
+    return out;
+  }, ['ab Xcd ef', 'ab Xcd ef']],
   ['a margin drawing that could not be written is still tied to its line and written later', async () => {
     await open('cm', undefined, [mk('s1', 'scene', 'INT. A'), mk('x1', 'action', 'A pier.')]); await A.flushAll();
     const free = full('sketches');

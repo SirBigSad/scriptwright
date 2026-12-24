@@ -417,14 +417,14 @@ export class EditorCore {
     this.flush();
     const id = this.pairs[0].id, i = this.blocks.findIndex((b) => b.id === id), b = this.blocks[i];
     if (!b) { this.pairs = []; return; }
-    const c = this.getCaret(), here = !!c && c.i === i && document.activeElement === this.root, r = this.closed(b.text, id, here ? c!.o : 0);
+    const c = this.getCaret(), here = !!c && c.i === i && document.activeElement === this.root, r = this.closed(b.text, id, here ? c!.o : this.caretPos.i === i ? this.caretPos.o : 0);
     this.pairs = [];
     if (r.text === b.text) return;
     const last = this.undoList[this.undoList.length - 1];
     this.blocks = this.blocks.slice();
     this.blocks[i] = editBlock(b, { text: r.text });
     this.replaceEl(i);
-    if (here) this.setCaret(i, r.o);
+    if (here) this.setCaret(i, r.o); else if (this.caretPos.i === i) this.caretPos = { i, o: r.o };
     // Opening it was a step of undo with nothing to show for it now.
     if (last && last.blocks.length === this.blocks.length && last.blocks.every((x, k) => x === this.blocks[k] || (k === i && x.id === id && x.text === r.text))) this.undoList.pop();
     this.cur = this.state();

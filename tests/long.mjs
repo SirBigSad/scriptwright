@@ -78,6 +78,11 @@ const run = async () => {
       await speed(rate);
       const tag = rate === 1 ? 'this machine' : 'slowed';
       // ----- open -----
+      // Another script first: opening the one that is already open does nothing.
+      await speed(1); await menu(); await tab('scripts');
+      await page.click(`${scope} [data-testid=script-list] button.row:has-text("The Lamplighter")`);
+      await page.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent.includes('Lamplighter'));
+      await page.waitForTimeout(400);
       await speed(1); await menu(); await speed(rate);
       const t0 = Date.now();
       await tab('scripts');
