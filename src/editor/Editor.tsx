@@ -203,7 +203,20 @@ export function Editor({ hidden, zoom }: { hidden: boolean; zoom?: number }) {
       if (r.bottom > low) sc.scrollBy({ top: r.bottom - low, behavior: jump ? 'auto' : 'smooth' });
       else if (r.top < high) sc.scrollBy({ top: r.top - high, behavior: jump ? 'auto' : 'smooth' });
     };
-    return () => { editor.revealer = () => {}; };
+    // Lines that change place under the page: what was being looked at stays where it was on the screen.
+    editor.holder = () => {
+      const sc = scrollRef.current, root = rootRef.current;
+      if (!sc?.offsetParent || !root) return null;
+      const box = sc.getBoundingClientRect(), seen = (el: Element | null | undefined) => { const r = el?.getBoundingClientRect(); return !!r && r.bottom > box.top + 8 && r.top < box.bottom - 40; };
+      const at = root.children[editor.caret().i], el = seen(at) ? at : [...root.children].find(seen), id = el?.getAttribute('data-id'), top = el?.getBoundingClientRect().top ?? 0;
+      return () => {
+        const now = id ? root.querySelector(`:scope > [data-id="${CSS.escape(id)}"]`) : null;
+        if (now) sc.scrollTop += now.getBoundingClientRect().top - top;
+        // It is gone: what took its place is looked at instead.
+        else editor.revealer(true);
+      };
+    };
+    return () => { editor.revealer = () => {}; editor.holder = () => null; };
   }, [typewriter]);
 
   useEffect(() => { if (typewriter && !hidden) editor.revealer(); }, [caret, typewriter, hidden]);

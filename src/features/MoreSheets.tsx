@@ -241,7 +241,7 @@ function Cast() {
   }, [blocks, script.cast, book, W.one, W.many]);
   return (
     <Sheet title="Characters">
-      <p className="hint">{book ? 'Make a card for each person in the book: who they are, what they want, how they talk. Write the name the way the text calls them, and the card shows how many chapters name them.' : 'Everyone who speaks is listed. Tap a name to write their card: who they are, what they want, how they talk.'}</p>
+      <p className="hint">{book ? 'Make a card for each person in the book: who they are, what they want, how they talk. Write the name the way the text calls them, and the card shows how many chapters name them.' : 'Everyone who speaks is listed. Press a name to write their card: who they are, what they want, how they talk.'}</p>
       <div data-testid="cast-list">
         {rows.map((c) => {
           const card = script.cast[c.name];

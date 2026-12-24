@@ -11,9 +11,9 @@ import { isZip, platform } from '../platform';
 import type { PickedFile } from '../platform';
 import type { Way } from '../book/read';
 import { useNovel } from '../book/store';
-import { emphasise } from '../wide/lines';
+import { emphasise, markAtCaret } from '../wide/lines';
 import type { Mark } from '../wide/lines';
-import { apply, changeTogether, closeSheet, editor, goToBlock, hooks, openMade, openSheet, toast, updateScript } from './actions';
+import { apply, changeTogether, closeSheet, editor, goToBlock, hooks, keysBack, openMade, openSheet, toast, updateScript } from './actions';
 import { app } from './state';
 
 export const isBookOpen = (): boolean => profileOf(app.getState().script?.format).id === 'book';
@@ -29,15 +29,16 @@ export function setBook(change: { [K in keyof BookData]?: BookData[K] | undefine
  * typed next. At the end of marked words it steps out of them.
  */
 function markAt(i: number, o: number, m: Mark): void {
-  const t = editor.peek()[i].text, n = m.length, before = t.slice(0, o), after = t.slice(o);
+  const t = editor.peek()[i].text, before = t.slice(0, o), after = t.slice(o);
   if (/[\p{L}\p{N}’']$/u.test(before) && /^[\p{L}\p{N}’']/u.test(after)) {
     const from = o - /[\p{L}\p{N}’']+$/u.exec(before)![0].length, to = o + /^[\p{L}\p{N}’']+/u.exec(after)![0].length, r = emphasise(t, from, to, m);
     if (r) editor.rewrite(i, r.text, o + r.from - from, o + r.from - from);
     return;
   }
-  if (after.startsWith(m) && before.endsWith(m) && !before.endsWith(m + m)) { editor.rewrite(i, before.slice(0, -n) + after.slice(n), o - n, o - n); return; }
-  if (after.startsWith(m) && before.includes(m)) { editor.rewrite(i, t, o + n, o + n); return; }
-  editor.rewrite(i, before + m + m + after, o + n, o + n);
+  const r = markAtCaret(t, o, m);
+  editor.rewrite(i, r.text, r.o, r.o);
+  // A pair that is left with nothing in it is taken away again (EditorCore.endPairs).
+  if (r.opened) editor.openPair(i, r.o - m.length, m);
 }
 /** Bold, slanted or underlined, for the words that are chosen. */
 export function markWords(m: Mark): void {
@@ -52,6 +53,7 @@ export function markWords(m: Mark): void {
 export function splitHere(): void {
   const c = editor.caret();
   if (editor.peek()[c.i]?.type === 'scene' || !editor.chapterAt(c.i, c.o)) { toast('Put the caret in the text where the new chapter should begin.'); platform().buzz('reject'); return; }
+  keysBack();
   toast('A new chapter begins here. Give it a title, or go on without one.');
   platform().buzz('click');
 }
@@ -70,6 +72,7 @@ export function joinWithPrevious(id: string): void {
   });
   if (s && [...s.pins, ...s.bookmarks].some((p) => p.blockId === id)) updateScript({ pins: move(s.pins), bookmarks: move(s.bookmarks) });
   closeSheet();
+  keysBack();
   toast(r.title ? `Joined. The title “${r.title}” is gone; Undo brings it back.` : 'Joined with the chapter before.');
   platform().buzz('click');
 }

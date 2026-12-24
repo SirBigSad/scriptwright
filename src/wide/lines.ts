@@ -58,3 +58,31 @@ export function emphasise(text: string, from: number, to: number, mark: Mark): {
   if (inside) return { text: text.slice(0, from) + mid.slice(n, -n) + text.slice(to), from, to: to - 2 * n };
   return { text: text.slice(0, from) + mark + mid + mark + text.slice(to), from: from + n, to: to + n };
 }
+
+/** Whether the letters after `before` stand inside words marked with `mark`. */
+function inside(before: string, mark: Mark): boolean {
+  let on = false;
+  for (const [run] of before.matchAll(mark === '_' ? /_+/g : /\*+/g)) {
+    const k = run.length;
+    // Four stars are an empty pair of bold ones, six an empty pair of both.
+    if (mark === '**' ? k % 4 === 2 || k % 4 === 3 : k % 2 === 1) on = !on;
+  }
+  return on;
+}
+/**
+ * The mark pressed with nothing chosen, the caret at `o` and not in the middle of a word: it steps out of
+ * the marked words it is at the end of, takes away a pair with nothing in it yet, or opens a new pair
+ * for what is typed next (`opened`). Spaces typed last are put behind the marks, where they belong.
+ */
+export function markAtCaret(text: string, o: number, mark: Mark): { text: string; o: number; opened: boolean } {
+  const n = mark.length, before = text.slice(0, o), after = text.slice(o);
+  const stars = (s: string, end: boolean): number => (mark === '_' ? (end ? /_*$/ : /^_*/) : end ? /\*+$|$/ : /^\*+|^/).exec(s)![0].length;
+  const has = (k: number) => (mark === '*' ? k % 2 === 1 : k >= n);
+  const a = stars(before, true), z = stars(after, false);
+  if (inside(before, mark) && has(z)) {
+    if (a === z && has(a)) return { text: before.slice(0, -n) + after.slice(n), o: o - n, opened: false };
+    const said = before.trimEnd(), room = before.slice(said.length);
+    return { text: said + mark + room + after.slice(n), o: o + n, opened: false };
+  }
+  return { text: before + mark + mark + after, o: o + n, opened: true };
+}

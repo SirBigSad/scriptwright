@@ -69,9 +69,9 @@ export const RADIO_GUIDE: Guide = {
   steps: [
     { say: START },
     make('scene', 'The empty line at the end is yours. Make it a [line:scene]: `The bridge. Dawn.` The number counts itself.'),
-    make('shot', 'Where are we? Choose [line:shot] and let us hear it: `SOUND: GULLS, AND A FLAG SNAPPING.`'),
+    make('shot', 'Where are we? Press [key:Enter], choose [line:shot], and let us hear it: `SOUND: GULLS, AND A FLAG SNAPPING.`'),
     make('character', 'Press [key:Enter] for a [line:character], and type a name.'),
-    make('paren', 'Choose [line:paren] and say where the voice is. `(off)` and `(close)` are offered.'),
+    make('paren', 'Press [key:Enter], choose [line:paren], and say where the voice is: `(off)`, or `(close)`.'),
     make('dialogue', 'Press [key:Enter] and write the [line:dialogue]. Could someone with their eyes shut follow it?'),
     seePages('See it printed: open [top:pages|Page view]. Each sound and speech has its cue number.'),
     lastStep('a radio show'),

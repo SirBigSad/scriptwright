@@ -6,7 +6,7 @@ import { lineIds, startOf, storyOf, valueFor } from '../model/game';
 import type { Choice, GameData, GameVar, Node, Said, Test, Value } from '../model/game';
 import type { Block } from '../model/ast';
 import { choiceText } from './ink';
-import { codeNames, known, oneLine, sceneTitle } from './names';
+import { chapterNotes, codeNames, known, oneLine, sceneTitle } from './names';
 
 /** Words as Yarn shows them: every sign that means something is marked with a \ before it. `lead`: they stand at the start of a line with no speaker. */
 export function yarnText(t: string, lead = true): string {
@@ -16,7 +16,7 @@ export function yarnText(t: string, lead = true): string {
 const comment = (t: string): string => oneLine(t);
 
 export function writeYarn(title: string, blocks: readonly Block[], game: GameData | undefined): string {
-  const story = storyOf(blocks, game), names = codeNames(story), ids = lineIds(blocks, game), vars = new Map(story.vars.map((v) => [v.id, v]));
+  const story = storyOf(blocks, game), names = codeNames(story), ids = lineIds(blocks, game), notes = chapterNotes(blocks, story), chapter = (id: string): string[] => (notes.get(id) ?? []).map((t) => `// ${comment(t)}`), vars = new Map(story.vars.map((v) => [v.id, v]));
   const out: string[] = [], asked = new Set<string>(), been = new Map<string, string>(), took = new Map<string, string>();
   const look = (m: { if?: Test[] }) => { for (const t of m.if ?? []) if (t.seen && names.scene.has(t.seen)) asked.add(t.seen); };
   const walk = (nodes: readonly Node[]) => { for (const x of nodes) { if (x.k === 'group') for (const c of x.choices) { look(c); if (c.once) took.set(c.id, ''); walk(c.body); } else if (x.k !== 'join') look(x); } };
@@ -81,13 +81,13 @@ export function writeYarn(title: string, blocks: readonly Block[], game: GameDat
   const node = (name: string) => out.push(`title: ${name}`, '---');
   out.push('');
   node('Start');
-  out.push(`// ${comment(title)}`, '// Made by Scriptwright. A line marked #line: keeps that id for its voice file and its translations.');
+  out.push(`// ${comment(title)}`, '// Made by Scriptwright. A line marked #line: keeps that id for its voice file and its translations.', ...chapter(''));
   for (const v of story.vars) out.push(...(v.note ? [`// ${comment(v.note)}`] : []), `<<declare $${names.thing.get(v.id)} = ${value(v, startOf(v))}>>`);
   for (const n of [...been.values(), ...took.values()]) out.push(`<<declare $${n} = false>>`);
   out.push(story.scenes[0] ? `<<jump ${names.scene.get(story.scenes[0].id)}>>` : '<<stop>>', '===');
   for (const s of story.scenes) {
     node(names.scene.get(s.id)!);
-    out.push(`// ${sceneTitle(s)}`);
+    out.push(...chapter(s.id), `// ${sceneTitle(s)}`);
     if (been.has(s.id)) out.push(`<<set $${been.get(s.id)} to true>>`);
     put(0, sets(s));
     lay(s.body, 0, ['<<stop>>']);
@@ -95,7 +95,7 @@ export function writeYarn(title: string, blocks: readonly Block[], game: GameDat
   }
   for (const b of story.barks) {
     node(names.barks.get(b.id)!);
-    out.push(`// Barks${b.name ? `: ${comment(b.name)}` : ''}. Not part of the path: the game asks for them.`);
+    out.push(...chapter(b.id), `// Barks${b.name ? `: ${comment(b.name)}` : ''}. Not part of the path: the game asks for them.`);
     for (const x of b.list) { if (x.when) out.push(`// When: ${comment(x.when)}`); when(0, x, x.lines.flatMap((l) => said(x.who, l))); }
     out.push('<<stop>>', '===');
   }

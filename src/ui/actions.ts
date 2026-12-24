@@ -638,6 +638,10 @@ export function redo(): void { if (editor.redo()) platform().buzz('tick'); relay
 // ---------- structure: cards, outline, beats ----------
 export const setBoardTab = (boardTab: BoardTab) => app.setState({ boardTab });
 
+/** On a PC a button beside the page that did its work gives the keyboard back to the page. On a phone that would bring the keyboard up. */
+export function keysBack(): void {
+  if (hooks.wideRef) requestAnimationFrame(() => { if (app.getState().settings.view === 'write' && !app.getState().sheet && !document.activeElement?.matches('input, textarea, select')) editor.refocus(); });
+}
 /** A change to the script made away from the page. One step of undo; the page, cards and outline all follow. */
 export function apply(next: Block[], kind: 'structure' = 'structure'): boolean {
   const cur = editor.getBlocks();
@@ -668,7 +672,11 @@ export function moveScenes(ids: readonly string[], beforeId: string | null): voi
   if (apply(structure.moveUnits(editor.getBlocks(), ids, beforeId))) platform().buzz('click');
 }
 export function nudgeScene(id: string, dir: -1 | 1): void {
-  if (apply(structure.nudgeUnit(editor.getBlocks(), id, dir))) platform().buzz('tick');
+  if (!apply(structure.nudgeUnit(editor.getBlocks(), id, dir))) return;
+  platform().buzz('tick');
+  // The page goes along with the scene the caret is in, also when it had been scrolled away from it.
+  const at = editor.caret().i, blocks = editor.peek(), from = blocks.findIndex((b) => b.id === id);
+  if (app.getState().settings.view === 'write' && from >= 0 && at >= from && !blocks.slice(from + 1, at + 1).some((b) => b.type === 'scene' || b.type === 'section')) editor.revealer(true);
 }
 export function renameUnit(id: string, text: string): void { apply(structure.renameUnit(editor.getBlocks(), id, text)); }
 export function addSceneAfter(afterId: string | null, heading = ''): string {
@@ -686,6 +694,7 @@ export function deleteUnit(id: string): void {
   if (s?.scenes[id]) changeTogether(next, { cards: { [id]: undefined } }); else apply(next);
   closeSheet();
   toast('Removed. Undo brings it back.');
+  keysBack();
 }
 export function omitScene(id: string, omitted: boolean): void { apply(structure.setOmitted(editor.getBlocks(), id, omitted)); }
 /** Changes the record of several scenes at once (a colour or a status for every chosen card). */

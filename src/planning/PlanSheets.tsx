@@ -241,7 +241,7 @@ function Merge({ arg }: { arg: string }) {
   const theirs = pick.filter((p) => p === 'theirs').length;
   return (
     <Sheet title={`Compare with ${take.label}`}>
-      <p className="hint">Where the two differ, tap the version you want. Then merge. The {W.one} as it is now is kept as a take, so nothing is lost.</p>
+      <p className="hint">Where the two differ, press the version you want. Then merge. The {W.one} as it is now is kept as a take, so nothing is lost.</p>
       {hunks.map((h, i) => {
         if (h.kind === 'same') return <div key={i} className="same">{h.blocks.length === 1 ? h.blocks[0].text || '1 line the same' : `${h.blocks.length} lines the same`}</div>;
         const n = ++k;

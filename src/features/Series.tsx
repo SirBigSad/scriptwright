@@ -115,7 +115,7 @@ function Bible({ show }: { show: Show }) {
             <div className="lbl">{k.many}</div>
             {rows.map((b) => (editing === b.id
               ? <EntryForm key={b.id} show={show} entry={b} done={() => setEditing(null)} />
-              : <button key={b.id} className="entry" onClick={() => setEditing(b.id)}><b>{b.name}</b><span>{b.text || 'Tap to write.'}</span></button>))}
+              : <button key={b.id} className="entry" onClick={() => setEditing(b.id)}><b>{b.name}</b><span>{b.text || 'Press to write.'}</span></button>))}
           </section>
         );
       })}

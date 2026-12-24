@@ -61,7 +61,7 @@ export const COMIC_GUIDE: Guide = {
       { p: 'The planner says so quietly when a page is over, and so does [menu:Check the format]. Each line leads to its place. Nothing is ever cut. [in:look/habits|Say when a page is crowded] in [menu:Look] turns it off.' },
     ] },
     { id: 'read', title: 'Reading and finishing it', parts: [
-      { p: '[top:plan-read|Read] opens your rough book like a real one: two facing pages on a wide screen, one page at a time on a phone. Swipe, tap the sides or use the arrow keys. [top:read-panels|Panel by panel] goes closer, one picture at a time.' },
+      { p: '[top:plan-read|Read] opens your rough book like a real one: two facing pages on a wide screen, one page at a time on a phone. Swipe, press the sides or use the arrow keys. [top:read-panels|Panel by panel] goes closer, one picture at a time.' },
       { list: [
         '*Read it for the turns.* If you know what is coming before you turn, move the surprise.',
         '*Say how far each page is.* Script, rough, pencils, inks, colours, letters, done. The book shows them all in one line, and pressing a part shows only those pages.',
@@ -99,14 +99,14 @@ export const COMIC_GUIDE: Guide = {
   ],
   steps: [
     { say: START },
-    make('shot', 'The empty line at the end is yours. Make it a [line:shot]. It is numbered already, so you can leave it, or give it a word like `Wide`.'),
-    make('action', 'Press [key:Enter] for the [line:action], and say what we see. One moment: `Mina finds a wet footprint on the step.`'),
-    make('character', 'Choose [line:character]. Type a name, or pick `CAPTION` for a box or `SFX` for a noise.'),
+    make('shot', 'The empty line at the end is yours. Make it a [line:shot]. It has its number already: leave it as it is, or say how large the picture is, like `Wide`.'),
+    make('action', 'Press [key:Enter]. [line:action] is lit now: say what the artist draws, one moment only, like `Mina finds a wet footprint on the step.`'),
+    make('character', 'Press [key:Enter], then [line:character]. Type a name, or pick `CAPTION` for a box or `SFX` for a noise.'),
     make('dialogue', 'Press [key:Enter] and write the [line:dialogue]. A dozen words is comfortable.'),
     seePages('See it printed: open [top:pages|Page view]. Every page of the comic starts a sheet and says how many panels it has.'),
     look('Now see it as a comic. Open the [top:planner|Page planner]: your new panel is on the page, with its words in it.', 'planner', { view: 'planner' }),
     look('Choose [top:plan-draw|Draw] and scribble in the panel. A circle and a line make a person. Undo is there if you do not like it.', 'plan-draw', { drawn: true }),
-    { say: 'Try [top:plan-book|Book] and look at pages 1, 2 and 3. Mina finds the door at the end of a right-hand page, and you have to turn it to see inside. Later, [top:plan-read|Read] turns the pages for you.', at: { act: 'plan-book' } },
+    { say: 'Press [top:plan-done|Done], then [top:plan-book|Book], and look at pages 1, 2 and 3. Mina finds the door at the end of a right-hand page, and you have to turn it to see inside. Later, [top:plan-read|Read] turns the pages for you.', at: { act: 'plan-book' } },
     lastStep('a graphic novel'),
   ],
   sample: sampleComic,

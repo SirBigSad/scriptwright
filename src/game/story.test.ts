@@ -168,9 +168,12 @@ describe('words above the first scene heading', () => {
     expect(map.at.get(OPENING)).toMatchObject({ start: true, reached: true });
     expect(map.lines).toMatchObject([{ from: OPENING, to: 'sc' }]);
   });
-  it('and without any, nothing is added: an empty line, a note or a part is no story', () => {
+  it('and without any, nothing is added: an empty line or a note is no story, and a part is only said', () => {
     const rest = blocks.slice(3);
-    for (const more of [[], [B('action', '  ')], [B('note', 'x'), B('section', 'Part One')], [B('character', 'KAY')]]) expect(writeInk('T', [...more, ...rest], g)).toBe(writeInk('T', rest, g));
+    for (const more of [[], [B('action', '  ')], [B('note', 'x')], [B('character', 'KAY')]]) expect(writeInk('T', [...more, ...rest], g)).toBe(writeInk('T', rest, g));
+    const part = writeInk('T', [B('section', 'Part One'), ...rest], g);
+    expect(part).toContain('// Chapter: Part One\n');
+    expect(part.replace('// Chapter: Part One\n', '')).toBe(writeInk('T', rest, g));
   });
 });
 

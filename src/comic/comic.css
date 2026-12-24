@@ -288,3 +288,5 @@
 .pc .pl-mark { flex-wrap: wrap; gap: 6px 16px; } .pc .pl-mark .steps { gap: 5px; min-width: 0; } .pc .pl-mark .steps button { min-width: 54px; padding: 0 4px; }
 @media (max-width: 899px) { body:has(.pl-mark) .toast { bottom: calc(212px + var(--safe-b, 0px)); } }
 .pl-cell.marked { z-index: 1; }
+.pl-says { display: block; resize: none; overflow: hidden; color: inherit; font-family: inherit; line-height: 1.4; }
+.pl-says:focus { border-color: var(--accent); outline: none; }

@@ -125,7 +125,7 @@ function drawPage(pg: PDFPage, L: Laid, script: Script, sketches: ReadonlyMap<st
       const y0 = y + (i - (b.lines.length - 1) / 2) * b.size * 1.2;
       if (look.thumb) { const w = l.reduce((n, q) => n + widthOf(q.t, true) + 0.28, 0) * b.size * 0.9; pg.drawRectangle({ x: X(x - w / 2), y: Y(y0 + b.size * 0.17), width: w * k, height: b.size * 0.34 * k, color: HAIR }); } else words(l, X(x), Y(y0 + b.size * 0.36), b.size * k, b.kind === 'caption');
     });
-    if (look.numbers && !look.thumb) {
+    if (look.numbers && !look.thumb && b.no) {
       const cap = b.kind === 'caption', cx = x - b.w / 2 + (cap ? -3 : b.w * 0.05), cy = y - b.h / 2 + (cap ? -3 : b.h * 0.08), t = String(b.no);
       pg.drawCircle({ x: X(cx), y: Y(cy), size: 11 * k, color: PAPER_C, borderColor: INK, borderWidth: 1.6 * k });
       text(t, X(cx) - type.width(t, 13 * k) / 2, Y(cy + 4.7), 13 * k, { heavy: 0.04 });

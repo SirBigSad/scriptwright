@@ -1,5 +1,6 @@
 // The script as a word-processor file (RTF) and as a web page (HTML): Courier, the screenplay's
 // margins, bold, italic and underline. For sending to someone who has no screenwriting app. Pure.
+import { creditOf } from '../model/ast';
 import type { Script } from '../model/ast';
 import { SCREENPLAY, TEXT_LEFT, autoHeads, headJoin, headRest, isLyric, profileOf, STEP_IN, forFile, scenesFor, speakers, whoLine, withEntrances } from '../model/formats';
 import type { El, PrintedType, Profile } from '../model/formats';
@@ -80,7 +81,7 @@ export function printable(whole: Script, format: Profile = SCREENPLAY): Line[] {
   alone();
   return out;
 }
-const titleLines = (s: Script): string[] => [s.titlePage.title || s.title, s.titlePage.issue ?? '', s.titlePage.credit, ...s.titlePage.author.split('\n'), ...s.titlePage.source.split('\n')].map((l) => l.trim()).filter(Boolean);
+const titleLines = (s: Script): string[] => [s.titlePage.title || s.title, s.titlePage.issue ?? '', creditOf(s.titlePage), ...s.titlePage.author.split('\n'), ...s.titlePage.source.split('\n')].map((l) => l.trim()).filter(Boolean);
 const footLines = (s: Script): string[] => [...s.titlePage.draft.split('\n'), ...s.titlePage.contact.split('\n')].map((l) => l.trim()).filter(Boolean);
 
 // ---------- RTF ----------

@@ -133,7 +133,7 @@ function Check() {
   const curly = () => fix(allCurly(editor.getBlocks(), langOf(book).id), 'Every quote is curly now.');
   return (
     <Sheet title="Check the manuscript">
-      <p className="hint" data-testid="check-count">{all.length ? `${say(all.length, 'thing')} to look at. Tap one to go there.` : 'Nothing found: no double spaces, no word twice, no stray marks, no empty chapter.'} This counts slips. It does not judge the writing, and it is no copy editor.</p>
+      <p className="hint" data-testid="check-count">{all.length ? `${say(all.length, 'thing')} to look at. Press one to go there.` : 'Nothing found: no double spaces, no word twice, no stray marks, no empty chapter.'} This counts slips. It does not judge the writing, and it is no copy editor.</p>
       {quotes.straight > 0 && quotes.curly === 0 && <div className="row wrap"><span className="grow"><b>All {quotes.straight.toLocaleString()} quotes are straight</b><small>Printed books have curly ones.</small></span><button className="btn sm" onClick={curly} data-act="fix-quotes">Make them curly</button></div>}
       <div data-testid="check-list">
         {ORDER.filter((k) => all.some((f) => f.kind === k)).map((k) => {
@@ -190,7 +190,7 @@ function Files() {
       {row('html', 'Web page (.html)', 'The book on one page, for any browser.')}
       {row('md', 'Markdown (.md)', 'Plain text with # for chapters and * for slanted words.')}
       {row('txt', 'Plain text (.txt)', 'Only the words, with an empty line between paragraphs.')}
-      <button className="row wrap" onClick={() => void exportReadersCopy()} data-act="export-readers"><span className="grow"><b>Reader’s copy (.html)</b><small>A web page where someone reading for you taps a paragraph and writes a note. The notes come back into the book.</small></span></button>
+      <button className="row wrap" onClick={() => void exportReadersCopy()} data-act="export-readers"><span className="grow"><b>Reader’s copy (.html)</b><small>A web page where someone reading for you presses a paragraph and writes a note. The notes come back into the book.</small></span></button>
       <div className="lbl">The plan, to print</div>
       <div className="btns"><button className="btn" onClick={() => void exportPlan('cards')} data-act="plan-cards">Chapter cards</button><button className="btn" onClick={() => void exportPlan('beats')} data-act="plan-beats">Beats</button><button className="btn" onClick={() => void exportPlan('outline')} data-act="plan-outline">Outline</button></div>
       <div className="lbl">For a screenwriting app</div>

@@ -18,7 +18,7 @@ import { useBook, useDrawings } from './book';
 import { laidPage } from './laid';
 import type { Laid } from './laid';
 import { PagePicture } from './Picture';
-import { onward } from './say';
+import { onward, readerHint } from './say';
 import { usePlanner } from './store';
 import './reader.css';
 
@@ -121,7 +121,7 @@ export default function Reader({ from }: { from: string | null }) {
             <button className="rd-flag" aria-pressed={words} onClick={() => setWords(!words)} data-act="read-words">Words</button>
             {hasArt && <div className="rd-seg" role="group" aria-label="What is shown"><button aria-pressed={!art} onClick={() => usePlanner.setState({ art: false })} data-act="read-rough">Rough</button><button aria-pressed={art} onClick={() => usePlanner.setState({ art: true })} data-act="read-art">Picture</button></div>}
           </div>
-          {!told && <p className="rd-hint">{flow ? 'Scroll to read. A tap hides all this.' : `A tap ${way === 'rtl' ? 'on the left' : 'on the right'} goes on, and so does a swipe. A tap in the middle hides all this.`}</p>}
+          {!told && <p className="rd-hint">{readerHint(way, !!flow, window.matchMedia('(hover: hover) and (pointer: fine)').matches)}</p>}
         </footer>
       )}
     </div>

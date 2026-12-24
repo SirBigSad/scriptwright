@@ -14,7 +14,7 @@ import { addSceneAfter, apply, editor, goToBlock, moveScene, openSheet, redo, un
 import { IconClose, IconPen, IconPlus, IconRedo, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
 import type { MenuItem } from '../wide/menus';
-import { addPanel, adopt, planOf, cellsNow, dropStray, goTo, laidOut, setCells, setGutter, startWith, strays } from './acts';
+import { addPanel, adopt, describe, describedIn, planOf, cellsNow, dropStray, goTo, laidOut, setCells, setGutter, startWith, strays } from './acts';
 import { useArt } from './art';
 import { useBook, useDrawings } from './book';
 import { plannerMenu } from './menu';
@@ -258,7 +258,7 @@ function Work({ blocks, pages, page, panel, comic, sketches, wide, small }: Book
           </div>
         )}
         {!drawing && <p className="pl-turn" data-testid="plan-turn"><Ico d={way === 'down' ? 'M12 4v15M7 14l5 5 5-5' : page.spread ? BOOK : last ? (on === 1 ? 'M5 19c7 0 12-4 12-11M17 8l-4 4M17 8l3 5' : 'M19 19c-7 0-12-4-12-11M7 8l4 4M7 8l-3 5') : 'M4 5h7v14H4zM11 5h8v14h-8'} />{turn}</p>}
-        {!drawing && !small && !wide?.aside && <><Crowded page={page} /><PanelCard page={page} panel={panel} /><PageState page={page} comic={comic} full={false} /></>}
+        {!drawing && !small && !wide?.aside && <><Crowded page={page} /><PanelCard page={page} panel={panel} write={!!wide} /><PageState page={page} comic={comic} full={false} /></>}
         {!drawing && !small && stray.length > 0 && <Strays ids={stray} comic={comic} sketches={sketches} page={page} panel={panel} />}
       </div>
       {!wide && !small && !drawing && (
@@ -319,16 +319,40 @@ function Start({ page }: { page: ComicPage }) {
   );
 }
 
+/** What a panel shows, written beside its page. It is in the script a moment after the last letter, and at once when the field is left. */
+function Describe({ id, n, value }: { id: string; n: number; value: string }) {
+  const [v, setV] = useState(value), [seen, setSeen] = useState(value), box = useRef<HTMLTextAreaElement>(null), timer = useRef(0), live = useRef({ v, value });
+  // A field nobody is writing in follows the script.
+  if (value !== seen) { setSeen(value); if (v.trim() === seen.trim()) setV(value); }
+  useEffect(() => { live.current = { v, value }; });
+  const keep = useCallback(() => { window.clearTimeout(timer.current); const c = live.current; if (c.v.trim() !== c.value.trim()) describe(id, c.v); }, [id]);
+  useEffect(() => keep, [keep]);
+  const ask = usePlanner((s) => s.ask === id);
+  useEffect(() => { if (ask) { box.current?.focus(); planner.setState({ ask: null }); } }, [ask]);
+  // As high as its words.
+  useLayoutEffect(() => { const e = box.current; if (e) { e.style.height = 'auto'; e.style.height = `${e.scrollHeight + 2}px`; } }, [v]);
+  return (
+    <textarea ref={box} rows={2} className="pl-line pl-says" aria-label={`What panel ${n} shows`} placeholder="Say what the artist draws." value={v} spellCheck data-testid="panel-says"
+      onChange={(e) => { setV(e.target.value); window.clearTimeout(timer.current); timer.current = window.setTimeout(keep, 700); }} onBlur={keep}
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || (e.key !== 'Escape' && e.key !== 'Enter')) return;
+        // Finished: the keys are the planner's again.
+        e.preventDefault(); e.stopPropagation(); keep();
+        (document.querySelector<HTMLElement>(`[data-testid=planner] [data-panel="${CSS.escape(id)}"]`) ?? e.currentTarget).focus({ preventScroll: true });
+      }} />
+  );
+}
+
 /** What the script says about the chosen panel, in letters large enough to read on a phone. */
-export function PanelCard({ page, panel, bare = false }: { page: ComicPage; panel: string | null; bare?: boolean }) {
-  const x = page.panels.find((q) => q.id === panel), warn = useApp((s) => s.settings.habits);
+export function PanelCard({ page, panel, bare = false, write = false }: { page: ComicPage; panel: string | null; bare?: boolean; /** A PC: what it shows can be written here. */ write?: boolean }) {
+  const x = page.panels.find((q) => q.id === panel && q.id !== null), line = useApp((s) => (write && x ? describedIn(s.blocks, x.id!) : null)), warn = useApp((s) => s.settings.habits);
   if (!x) return panelIds(page).length && !bare ? <p className="pl-card none">Choose a panel to see its words here.</p> : null;
   const of = panelIds(page).length;
   return (
     <div className="pl-card" data-testid="panel-card">
       <header><b>Panel {x.n}</b><small>of {of}{x.words ? ` · ${x.words} ${x.words === 1 ? 'word' : 'words'}${warn && x.words > PANEL ? `, about ${PANEL} is comfortable` : ''}` : ''}</small></header>
-      <button className="pl-line" onClick={() => goToBlock(x.id!)}>{x.text ? <span className="pl-draws">{x.text}</span> : <em>Say what the artist draws.</em>}</button>
-      {x.said.map((s) => <button key={s.id} className={`pl-line said ${s.kind}`} onClick={() => goToBlock(s.lines[0] ?? s.id)}><i>{s.no}</i><span><b>{s.who}{s.how ? ` (${s.how})` : ''}</b>{s.text || <em>No words yet.</em>}{warn && s.kind !== 'sound' && s.words > BALLOON && <small>{s.words} words. About {BALLOON} reads easily.</small>}</span></button>)}
+      {line ? <Describe key={x.id} id={x.id!} n={x.n} value={line.text} /> : <button className="pl-line" onClick={() => goToBlock(x.id!)}>{x.text ? <span className="pl-draws">{x.text}</span> : <em>Say what the artist draws.</em>}</button>}
+      {x.said.map((s) => <button key={s.id} className={`pl-line said ${s.kind}`} onClick={() => goToBlock(s.lines[0] ?? s.id)}>{s.no > 0 && <i>{s.no}</i>}<span><b>{s.no ? s.who : 'Speaker not named'}{s.how ? ` (${s.how})` : ''}</b>{s.text || <em>No words yet.</em>}{warn && s.kind !== 'sound' && s.words > BALLOON && <small>{s.words} words. About {BALLOON} reads easily.</small>}</span></button>)}
     </div>
   );
 }

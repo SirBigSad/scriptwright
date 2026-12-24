@@ -91,6 +91,10 @@ export class EditorCore {
   private afterEnter = false;
   /** Where a shortcut was last filled in: the line, its words then, and the caret (see fillShortcut). */
   private filled: { id: string; text: string; o: number } | null = null;
+  /** Pairs of marks just opened for what is typed next (Italic with nothing chosen), the outer one first: the line, where it begins, and how much of the line stands behind it. */
+  private pairs: { id: string; from: number; m: string; tail: number }[] = [];
+  /** The script without marks that hold nothing yet, for whoever stores or prints it meanwhile. */
+  private bare: { of: readonly Block[]; blocks: Block[] } | null = null;
   private syncTimer = 0;
   /** The line the caret stood in, alone, just before the input now being handled (see syncOne). */
   private oneLine: HTMLElement | null = null;
@@ -117,6 +121,8 @@ export class EditorCore {
   private sideJoin = '';
   /** Set by the screen: keeps the caret in sight above the bars. */
   revealer: (jump?: boolean) => void = () => {};
+  /** Set by the screen: takes note of what is in sight; what it answers puts that back where it was, after the lines have moved. */
+  holder: () => (() => void) | null = () => null;
 
   // ---------- reading the page back ----------
   private textOf(el: Node): string {
@@ -339,8 +345,8 @@ export class EditorCore {
     this.onCaret(this.caretPos);
     this.revealer();
   }
-  undo(): boolean { this.flush(); const st = this.undoList.pop(); if (!st) return false; this.redoList.push(this.state()); this.restore(st); return true; }
-  redo(): boolean { this.flush(); const st = this.redoList.pop(); if (!st) return false; this.undoList.push(this.state()); this.restore(st); return true; }
+  undo(): boolean { this.flush(); this.pairs = []; const st = this.undoList.pop(); if (!st) return false; this.redoList.push(this.state()); this.restore(st); return true; }
+  redo(): boolean { this.flush(); this.pairs = []; const st = this.redoList.pop(); if (!st) return false; this.undoList.push(this.state()); this.restore(st); return true; }
   /** Whether the next step back (-1) or forward (1) leaves the words alone: while drawing, only those are on offer. */
   besideNext(dir: -1 | 1): boolean {
     const list = dir < 0 ? this.undoList : this.redoList, st = list[list.length - 1];
@@ -374,7 +380,59 @@ export class EditorCore {
     const c = this.getCaret();
     if (c) this.caretPos = { i: c.i, o: c.o };
     this.caretPos.i = Math.max(0, Math.min(this.caretPos.i, this.blocks.length - 1));
+    this.stood();
     return { ...this.caretPos };
+  }
+  /** Undoing the next change puts the caret back where it stands now. */
+  private stood(): void { if (this.cur) this.cur.caret = { ...this.caretPos }; }
+
+  // ---------- marks opened for what is typed next (a book) ----------
+  /** Remembers a pair that was just put in at `from`, so that it is never left behind with nothing in it. */
+  openPair(i: number, from: number, m: string): void {
+    const b = this.blocks[i];
+    if (b) this.pairs = [...this.pairs.filter((p) => p.id === b.id), { id: b.id, from, m, tail: b.text.length - from - 2 * m.length }];
+  }
+  /** Where the words of a pair begin and end now, or null when it is no longer there. */
+  private pairIn(text: string, p: { from: number; m: string; tail: number }): { a: number; z: number } | null {
+    const a = p.from + p.m.length, z = text.length - p.tail - p.m.length;
+    return z >= a && text.slice(p.from, a) === p.m && text.slice(z, z + p.m.length) === p.m ? { a, z } : null;
+  }
+  /** A line with its open pairs finished: an empty one is gone, and spaces at the ends of the words stand outside the marks. `o` is a place in the line, before and after. */
+  private closed(text: string, id: string, o: number): { text: string; o: number } {
+    for (const p of this.pairs.slice().reverse()) {
+      const w = p.id === id ? this.pairIn(text, p) : null, n = p.m.length;
+      if (!w) continue;
+      const mid = text.slice(w.a, w.z), core = mid.trim(), lead = core ? mid.length - mid.trimStart().length : 0, trail = core ? mid.length - lead - core.length : mid.length;
+      const was = text.length;
+      text = `${text.slice(0, p.from)}${core ? `${mid.slice(0, lead)}${p.m}${core}${p.m}` : ''}${mid.slice(mid.length - trail)}${text.slice(w.z + n)}`;
+      if (o >= w.z) o = Math.max(o, w.z + n) + text.length - was;
+      else if (o > p.from) o = !core ? Math.max(p.from, o - n) : o - w.a < lead ? o - n : o > w.z - trail ? o + n : o;
+      // What stands behind an outer pair is counted from the end, which has not changed.
+    }
+    return { text, o };
+  }
+  /** Finishes the pairs that were opened: the caret is leaving them, or the script is wanted as it is. */
+  endPairs(): void {
+    if (!this.pairs.length) return;
+    this.flush();
+    const id = this.pairs[0].id, i = this.blocks.findIndex((b) => b.id === id), b = this.blocks[i];
+    if (!b) { this.pairs = []; return; }
+    const c = this.getCaret(), here = !!c && c.i === i && document.activeElement === this.root, r = this.closed(b.text, id, here ? c!.o : 0);
+    this.pairs = [];
+    if (r.text === b.text) return;
+    const last = this.undoList[this.undoList.length - 1];
+    this.blocks = this.blocks.slice();
+    this.blocks[i] = editBlock(b, { text: r.text });
+    this.replaceEl(i);
+    if (here) this.setCaret(i, r.o);
+    // Opening it was a step of undo with nothing to show for it now.
+    if (last && last.blocks.length === this.blocks.length && last.blocks.every((x, k) => x === this.blocks[k] || (k === i && x.id === id && x.text === r.text))) this.undoList.pop();
+    this.cur = this.state();
+    this.onChange('set');
+  }
+  /** Whether the caret is still between the marks that were opened. */
+  private inPairs(c: Caret): boolean {
+    return this.pairs.some((p) => { const b = this.blocks[c.i], w = b?.id === p.id ? this.pairIn(b.text, p) : null; return !!w && c.o >= w.a && c.o <= w.z; });
   }
   private done(kind: ChangeKind, reveal = false): void {
     this.changed(kind);
@@ -383,6 +441,7 @@ export class EditorCore {
   }
 
   private enter(): void {
+    this.endPairs();
     const c = this.at();
     const i = c.i, b = this.blocks[i], x = b.text, o = Math.min(c.o, x.length);
     const own = this.story?.next(i) ?? null, stepBack = own?.on ? undefined : own && !x.trim() ? own.type : this.profile.emptyEnter[b.type];
@@ -465,6 +524,7 @@ export class EditorCore {
   }
 
   private setTypeAt(i: number, t: BlockType): void {
+    this.endPairs();
     const b = this.blocks[i];
     if (!b || b.type === t) { this.onCaret(this.caretPos); return; }
     let x = b.text;
@@ -571,13 +631,30 @@ export class EditorCore {
   /** Replaces the whole script as one step of undo. The caret stays with its block when it still exists. */
   setAll(list: Block[], kind: ChangeKind = 'structure'): void {
     this.flush();
-    const keepId = this.blocks[this.caretPos.i]?.id;
+    this.pairs = [];
+    this.stood();
+    const was = this.blocks, at = this.caretPos, put = this.root ? this.holder() : null;
     this.blocks = normalizeDual(list.length ? list.slice() : [makeBlock('scene', '')]);
     this.render();
-    const i = Math.max(0, this.blocks.findIndex((b) => b.id === keepId));
-    this.caretPos = { i, o: Math.min(this.caretPos.o, this.blocks[i].text.length) };
-    if (document.activeElement === this.root) this.setCaret(i, this.caretPos.o);
+    this.caretPos = this.nearest(was, at);
+    if (document.activeElement === this.root) this.setCaret(this.caretPos.i, this.caretPos.o);
+    put?.();
     this.done(kind);
+  }
+  /**
+   * Where the caret goes when the lines have changed under it: with its line when that is still there;
+   * otherwise to what came in its line's place, or to what now follows there, or to the end of what is before.
+   */
+  private nearest(was: readonly Block[], c: Caret): Caret {
+    const now = new Map(this.blocks.map((b, i) => [b.id, i])), same = now.get(was[c.i]?.id);
+    if (same !== undefined) return { i: same, o: Math.min(c.o, this.blocks[same].text.length) };
+    let a = c.i - 1, z = c.i + 1;
+    while (a >= 0 && !now.has(was[a].id)) a--;
+    while (z < was.length && !now.has(was[z].id)) z++;
+    const p = a < 0 ? -1 : now.get(was[a].id)!, q = z < was.length ? now.get(was[z].id)! : this.blocks.length;
+    if (p + 1 < this.blocks.length && (q > p || z < was.length)) return { i: q > p ? p + 1 : q, o: 0 };
+    const i = Math.max(0, Math.min(p, this.blocks.length - 1));
+    return { i, o: this.blocks[i].text.length };
   }
 
   /** Puts blocks after the caret's block (or in its place when it is empty). */
@@ -716,7 +793,9 @@ export class EditorCore {
   /** Changes the words of one line as one step of undo, and chooses letters in it afterwards. */
   rewrite(i: number, text: string, from: number, to: number): void {
     this.flush();
-    if (!this.blocks[i] || this.blocks[i].text === text) return;
+    if (!this.blocks[i]) return;
+    // Only the caret goes somewhere else: out of the marks at the end of slanted words.
+    if (this.blocks[i].text === text) { this.select(i, from, to); this.settle(); return; }
     this.blocks[i] = editBlock(this.blocks[i], { text });
     this.replaceEl(i);
     this.select(i, from, to);
@@ -727,6 +806,7 @@ export class EditorCore {
     this.flush();
     i = Math.max(0, Math.min(i, this.blocks.length - 1));
     this.caretPos = { i, o: this.blocks[i].text.length };
+    this.stood();
     this.onCaret({ ...this.caretPos });
   }
   /** Takes note of where the caret is now: the browser tells of a move a moment late, and a shortcut may come first. */
@@ -910,11 +990,12 @@ export class EditorCore {
     if (!this.root || document.activeElement !== this.root) return;
     const c = this.getCaret();
     if (!c) return;
-    if (c.i !== this.caretPos.i || c.o !== this.caretPos.o) {
-      this.caretPos = { i: c.i, o: c.o };
-      if (this.cur) this.cur.caret = { ...this.caretPos };
-      this.onCaret(this.caretPos);
-    }
+    const moved = c.i !== this.caretPos.i || c.o !== this.caretPos.o;
+    this.caretPos = { i: c.i, o: c.o };
+    this.stood();
+    if (moved) this.onCaret(this.caretPos);
+    // The caret has gone on from marks that were opened: they are finished behind it.
+    if (this.pairs.length && c.collapsed && !this.syncTimer && !this.inPairs(this.caretPos)) this.endPairs();
   };
 
   // ---------- public ----------
@@ -941,6 +1022,7 @@ export class EditorCore {
     });
     on('paste', (e) => { const t = e.clipboardData?.getData('text/plain'); e.preventDefault(); if (this.profile.prose && this.pasteRich(e.clipboardData?.getData('text/html') ?? '', t ?? '')) return; if (t) this.paste(t); });
     on('drop', (e) => e.preventDefault());
+    on('blur', () => this.endPairs());
     on('copy', (e) => {
       const s = window.getSelection();
       if (!s || s.isCollapsed || !e.clipboardData) return;
@@ -962,7 +1044,7 @@ export class EditorCore {
   load(blocks: Block[], side?: unknown): void {
     this.blocks = blocks.slice();
     this.side = side; this.sideJoin = '';
-    this.undoList = []; this.redoList = []; this.lastKind = '';
+    this.undoList = []; this.redoList = []; this.lastKind = ''; this.pairs = [];
     this.render();
     this.caretPos = { i: 0, o: 0 };
     this.cur = this.state();
@@ -971,7 +1053,16 @@ export class EditorCore {
   }
 
   /** The script as it is now (reads any typing first). */
-  getBlocks(): Block[] { this.flush(); return this.blocks; }
+  getBlocks(): Block[] {
+    this.flush();
+    if (!this.pairs.length) return this.blocks;
+    // Italic was pressed and nothing is typed yet: the marks are on the page only, never in what is stored.
+    if (this.bare?.of !== this.blocks) {
+      const id = this.pairs[0].id;
+      this.bare = { of: this.blocks, blocks: this.blocks.map((b) => { const t = b.id === id ? this.closed(b.text, id, 0).text : b.text; return t === b.text ? b : editBlock(b, { text: t }); }) };
+    }
+    return this.bare.blocks;
+  }
   peek(): Block[] { return this.blocks; }
   caret(): Caret { return { ...this.caretPos }; }
   current(): Block | undefined { return this.blocks[Math.min(this.caretPos.i, this.blocks.length - 1)]; }
@@ -985,6 +1076,7 @@ export class EditorCore {
     i = Math.max(0, Math.min(i, this.blocks.length - 1));
     this.root.focus({ preventScroll: true });
     this.setCaret(i, o ?? this.blocks[i].text.length);
+    this.stood();
     this.onCaret(this.caretPos);
     this.revealer(true);
   }
@@ -995,6 +1087,11 @@ export class EditorCore {
     this.onCaret(this.caretPos);
   }
 
+  /** Where the caret stands in a line with nothing in it: a browser gives no place for it there, and in a centred line it is the middle. */
+  private emptyAt(el: Element): DOMRect {
+    const r = el.getBoundingClientRect(), s = getComputedStyle(el), a = r.left + (parseFloat(s.paddingLeft) || 0), z = r.right - (parseFloat(s.paddingRight) || 0);
+    return new DOMRect(s.textAlign === 'center' ? (a + z) / 2 : s.textAlign === 'right' || s.textAlign === 'end' ? z : a, r.top, 0, r.height);
+  }
   /** The caret's place on screen. */
   caretRect(): DOMRect | null {
     const s = window.getSelection();
@@ -1002,8 +1099,9 @@ export class EditorCore {
       const rects = s.getRangeAt(0).getClientRects();
       if (rects.length) return rects[rects.length - 1];
       const el = this.blockEl(s.anchorNode);
-      if (el) return el.getBoundingClientRect();
+      if (el) return this.emptyAt(el);
     }
-    return this.el(this.caretPos.i)?.getBoundingClientRect() ?? null;
+    const el = this.el(this.caretPos.i);
+    return el ? (this.blocks[this.caretPos.i]?.text ? el.getBoundingClientRect() : this.emptyAt(el)) : null;
   }
 }

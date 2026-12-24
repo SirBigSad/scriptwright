@@ -22,7 +22,7 @@ export default function Aside({ id }: { id: string }) {
         {c.all.length === 0 && <p className="hint">Nowhere yet. Give the player a choice, or say where the story goes.</p>}
         {c.all.map((x) => (
           <div key={x.id} className="gs-way" style={{ paddingLeft: x.deep * 12 }}>
-            <button onClick={() => openSheet('line', x.id)} title="Change it"><i>{x.kind === 'choice' ? x.n : x.kind === 'end' ? '■' : '→'}</i><span>{exitSays(x, name)}</span></button>
+            <button onClick={() => openSheet('line', x.id)} title="Change it"><i>{x.kind === 'choice' ? x.n : x.kind === 'end' ? '■' : '→'}</i><span>{exitSays(x, name).replace(/^→ /, '')}</span></button>
             {x.kind === 'choice' && x.to && <button className="gs-goes" onClick={() => goScene(x.to!)} title="Go to that scene">→ {name(x.to)}</button>}
             {x.kind !== 'end' && (x.to === null || x.open) && <button className="gs-goes bad" onClick={() => openSheet('line', `${x.id}|to`)}>{x.to === null ? 'Its scene is gone. Choose another' : 'Leads to…'}</button>}
           </div>

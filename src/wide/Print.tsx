@@ -3,6 +3,7 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { ReactNode } from 'react';
+import { creditOf } from '../model/ast';
 import type { Script } from '../model/ast';
 import { LAYOUT, LINES, PAPER, paginate } from '../pagination/paginate';
 import { lookOf } from '../formats/printed';
@@ -26,7 +27,7 @@ function TitleSheet({ s, w, h }: { s: Script; w: number; h: number }) {
   line((t.title || s.title).toUpperCase(), ' bd ul');
   if (t.issue?.trim()) { y += 24; line(t.issue.trim()); }
   y += 48;
-  if (t.credit) { line(t.credit); y += 24; }
+  if (creditOf(t)) { line(t.credit); y += 24; }
   for (const l of t.author.split('\n').filter(Boolean)) { line(l); y += 12; }
   if (t.source) { y += 24; for (const l of t.source.split('\n')) { line(l); y += 12; } }
   const foot = [...t.draft.split('\n'), ...t.contact.split('\n')].filter((l) => l.trim());

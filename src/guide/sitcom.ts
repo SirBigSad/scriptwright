@@ -78,7 +78,7 @@ export const SITCOM_GUIDE: Guide = {
     make('scene', 'The empty line at the end is yours. Make it a [line:scene]: `INT. CAFE - NIGHT`. It gets the next letter and a page of its own.'),
     make('action', 'Press [key:Enter] for [line:action], and bring someone in: `Priya enters.` The page will underline it.'),
     make('character', 'Press [key:Enter], choose [line:character], and type a name. Look at the heading: the name is on the list there.'),
-    make('paren', 'Choose [line:paren] and type `(whispering)`. It will run into the speech when it prints.'),
+    make('paren', 'Press [key:Enter], choose [line:paren], and type `(whispering)`. It will run into the speech when it prints.'),
     make('dialogue', 'Press [key:Enter] and write the [line:dialogue]. Put the funny word last.'),
     seePages('See it printed: open [top:pages|Page view]. Capitals, underlines and double spacing are all there, and your scene has its own page.'),
     lastStep('a multi-camera sitcom'),

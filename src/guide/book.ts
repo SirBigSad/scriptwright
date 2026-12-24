@@ -124,7 +124,7 @@ export const BOOK_GUIDE: Guide = {
     make('scene', 'Now a new chapter. Press [key:Enter], then [line:scene], and give it a title: `Spring Service`. The number is counted already.'),
     { say: 'Press [key:Enter] and write on. Put the caret in a word, and [top:italic|Italic] slants it.', at: { act: 'italic' } },
     look('See it as a book: open the [top:pages|pages]. Every line stands where a printer would put it.', 'pages', { view: 'pages' }),
-    { say: 'The same words are a [top:pages-typed|Manuscript] too, double spaced, as an agent wants them. Tap any line to go back and write there.', at: { act: 'pages-typed' } },
+    { say: 'The same words are a [top:pages-typed|Manuscript] too, double spaced, as an agent wants them. Press any line to go back and write there.', at: { act: 'pages-typed' } },
     { say: 'That is a book, from the first line to the printed page. The files are under [menu:Export], and the guide is in the menu, under [menu:How this format works]. Keep this practice book to play with, or throw it away.' },
   ],
   sample: sampleBook,

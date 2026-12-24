@@ -162,6 +162,12 @@
   - Fixed: opening the script that is already open; joining chapters, and headings typed away or turned into another kind (takes, links, pictures and items on the card now move along); going back to a snapshot (drawings come back too); pictures, covers and files read while a sync runs; drawings that could not be written (tried again, not called saved); drawings read in during a start; drawing on a panel whose drawing was not in memory; Undo after switching takes; a script that holds both a comic plan and game links; choices taken off on two devices; a kept comic page put back with its layout and drawings.
   - Limits: the three last saves and snapshots from older builds hold no drawings, and the app says so. A snapshot's drawings take room on the device for as long as a snapshot names them, each state once.
   - Tests: `src/features/cards.test.ts`, `src/store/snapshots.test.ts`, `src/sync/removed.test.ts`, and `tests/safe.mjs` in a browser (19 cases, also run by `tests/ui.mjs`; 18 of them fail on the code before). Not tested by itself: typing while a backup is being opened, which is now held still like a sync.
+- **Twenty-one faults found by using the app by hand** (What's new unchanged).
+  - Writing: italic, bold and underline end when pressed again and leave no marks behind; deleting or moving a scene and joining a chapter keep the caret, the lists and the page together, and the keyboard on the page.
+  - Tours: every one can be followed to the letter; a step goes on only for a new line of the kind asked for, and says so when the line just written was changed instead.
+  - Comics: words on the Panel line count as what the panel shows; on a PC a new panel's description is written beside the page; words with no speaker are in the lettering script as “Speaker not named”; a spread counts as two pages everywhere.
+  - Files: no “Written by” without a name; no number on an empty radio line; chapters of a game script are notes in Ink and Yarn and stand before the scene in the lists.
+  - Tests: `src/features/use.test.ts` and `tests/use.mjs` (in a browser, also run by `tests/ui.mjs`).
 
 ## Next
 

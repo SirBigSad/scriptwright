@@ -28,3 +28,9 @@ export function bookShort(pages: readonly Pick<ComicPage, 'n' | 'spread'>[], way
   const wide = way === 'down' ? 0 : pages.filter((p) => p.spread).length, print = pages.length + wide;
   return `${print} ${print === 1 ? 'page' : 'pages'}${wide ? `, ${wide} ${wide === 1 ? 'spread' : 'spreads'}` : ''}`;
 }
+/** How to turn the pages of the reader, said for a finger or for a mouse and keys. */
+export function readerHint(way: Way, flow: boolean, mouse: boolean): string {
+  const side = way === 'rtl' ? 'left' : 'right';
+  if (flow) return mouse ? 'Scroll to read. Press anywhere to hide all this.' : 'Scroll to read. A tap hides all this.';
+  return mouse ? `Press the ${side} side of the book to go on, or the ${side} arrow key. Press the middle to hide all this.` : `A tap on the ${side} goes on, and so does a swipe. A tap in the middle hides all this.`;
+}

@@ -11,7 +11,7 @@ import { markSpread } from '../model/formats';
 import { platform } from '../platform';
 import { simplify } from '../spen/ink';
 import type { Sketch, Stroke } from '../spen/ink';
-import { apply, editor, renameUnit, setPlan, toast, whenFree } from '../ui/actions';
+import { apply, editor, hooks, renameUnit, setPlan, toast, whenFree } from '../ui/actions';
 import { app } from '../ui/state';
 import { dropArt, getSketch } from '../store/db';
 import { breathe, keepArt } from './art';
@@ -58,8 +58,24 @@ export function addPanel(p: ComicPage, after: string | null, d?: 'row' | 'col'):
   if (d && k >= 0) setPlan(setPage(planOf(), p.id, { cells: splitLeaf(L.cells, k, d), ids: [...L.inCells.slice(0, k + 1), head.id, ...L.inCells.slice(k + 1)] }, now()), { blocks: next });
   else apply(next);
   goTo(head.id);
+  // On a PC what is typed next is what the new panel shows.
+  if (hooks.wideRef) planner.setState({ ask: head.id });
   platform().buzz('tick');
   return head.id;
+}
+/** The one line a panel's description stands in, to write in beside the page; null when it is in several, which are changed in the script. */
+export function describedIn(blocks: readonly Block[], id: string): Block | null {
+  const at = span(blocks, id);
+  if (!at) return null;
+  const said = [blocks[at.from], ...blocks.slice(at.from + 1, at.to).filter((b) => b.type === 'action')], full = said.filter((b) => b.text.trim());
+  return full.length > 1 ? null : full[0] ?? said[1] ?? said[0];
+}
+/** Writes a panel's description: in the line it stands in, or in a new one under a heading that has none. */
+export function describe(id: string, text: string): void {
+  const blocks = editor.getBlocks(), b = describedIn(blocks, id), words = text.replace(/\s*\n\s*/g, ' ').trim();
+  if (!b || b.text === words) return;
+  const i = blocks.indexOf(b);
+  apply(b.type === 'shot' && !b.text.trim() ? [...blocks.slice(0, i + 1), makeBlock('action', words), ...blocks.slice(i + 1)] : blocks.map((x) => (x === b ? editBlock(x, { text: words }) : x)));
 }
 /** This many empty panels on a page that has none. */
 export function startWith(p: ComicPage, n: number): void {

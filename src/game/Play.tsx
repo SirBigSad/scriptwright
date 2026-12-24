@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { homeOf, sceneNames, sceneWords, startOf, storyOf, valueFor, valueWords } from '../model/game';
 import type { GameVar, Story, Value } from '../model/game';
-import { closeSheet, editor, goToBlock, openSheet, setView } from '../ui/actions';
+import { closeSheet, editor, goToBlock, hooks, openSheet, setView } from '../ui/actions';
 import { IconClose, IconGoto, IconPen, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
 import { coverage, pick, seenIn, start } from './engine';
@@ -35,6 +35,13 @@ export default function Play({ small = false }: { small?: boolean }) {
   const game = useApp((s) => s.script?.format) === 'game';
   // Everything that was shown counts as seen, also after going back.
   useEffect(() => { const ids = seenIn(now), was = story.getState().seen; if (ids.some((x) => !was.has(x))) story.setState({ seen: new Set([...was, ...ids]) }); }, [now]);
+  // On a PC the list, the inspector and the foot go along with the scene being played. Beside the page (a split view) the caret is the writer's.
+  const scene = told.scenes.length ? now.scene : null;
+  useEffect(() => {
+    if (small || !scene || !hooks.wideRef) return;
+    const all = editor.peek(), id = homeOf(all, scene), i = all.findIndex((b) => b.id === id);
+    if (i >= 0) editor.place(i);
+  }, [scene, small]);
   // What is new is read from its first line.
   const old = before?.log.length ?? 0;
   useEffect(() => { const el = list.current; if (!el) return; const n = last.current; el.scrollTo({ top: n && old ? n.offsetTop - 12 : 0, behavior: old ? 'smooth' : 'auto' }); }, [picks, from, old]);

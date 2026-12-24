@@ -103,6 +103,7 @@
 .coach-x svg { width: 18px; height: 18px; }
 .coach-go { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-right: 8px; }
 .coach-go .btn { min-height: 44px; padding: 0 16px; }
+.coach-turned { display: block; margin-top: 4px; font-weight: 600; }
 .coach-dots { flex: 1; display: flex; gap: 5px; }
 .coach-dots i { width: 7px; height: 7px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 22%, transparent); }
 .coach-dots i.was { background: var(--sage); }

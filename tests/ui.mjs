@@ -15,6 +15,7 @@ import { checkBook } from './book.mjs';
 import { checkGame } from './game.mjs';
 import { checkNovel } from './novel.mjs';
 import { checkSafe } from './safe.mjs';
+import { checkUse } from './use.mjs';
 import { checkPlanner } from './planner.mjs';
 import { checkPrint, checkShell, checkStart } from './shell.mjs';
 
@@ -1379,11 +1380,14 @@ const run = async () => {
   eq(comic.pre, ['PAGE ONE (TWO PANELS)', 'Panel 1.', 'Panel 2. '], 'page and panel headings are counted in the writing view, the page with its number of panels');
   ok(['PAGE ONE (TWO PANELS)', 'Panel 1.', 'A lighthouse at dusk.', '1.', 'CAPTION', 'The lamp had been dark for a year.', '2.', 'MAYA', 'Not tonight.', 'Panel 2. wide'].every((t) => comic.rows.includes(t)), `the page view prints the comic script: counted headings, and numbered balloons under their speakers (${comic.rows.join(' | ')})`);
   ok(comic.pdf && /scene heading/.test(comic.note) && /Panel/.test(comic.note), 'a comic script saves as a PDF, and Export says what a Final Draft reader will see');
-  // The checker and the reports speak of pages and panels.
+  // The checker and the reports speak of pages and panels. “wide” on a panel's own line says what it shows; a panel with no words at all is empty.
+  await f.click('[data-testid=script] > .b:last-child'); await f.keyboard.press('End'); await f.keyboard.press('Enter'); await f.click('[data-testid=pill] [data-el=shot]'); await f.waitForTimeout(300);
   await F.menu(); await f.click(`${scope} [data-act=check]`); await f.waitForSelector('[data-testid=check-count]');
   const comicCheck = await f.textContent('[data-testid=sheet]');
-  ok(!/INT\. or EXT\./.test(comicCheck) && /A panel with nothing in it/.test(comicCheck), 'the checker does not ask a comic for INT. or EXT., and finds the empty panel');
+  ok(!/INT\. or EXT\./.test(comicCheck) && comicCheck.split('A panel with nothing in it').length === 2, 'the checker does not ask a comic for INT. or EXT., and finds the empty panel, not the one described on its own line');
   await F.close();
+  for (let k = 0; k < 4 && await f.$$eval('[data-testid=script] > .b', (e) => e.at(-1).textContent === ''); k++) { await f.click('[data-testid=pill] [data-act=undo]'); await f.waitForTimeout(150); }
+  eq(await f.$$eval('[data-testid=script] > .b', (e) => e.at(-1).textContent), 'wide', 'and Undo takes the empty panel out again');
   await F.menu(); await f.click(`${scope} [data-act=reports]`); await f.waitForSelector('[data-testid=report-totals]');
   ok(/1 page · 2 panels \(most on one page: 2\)/.test(await f.textContent('[data-testid=report-totals]')), 'Reports count the pages and panels of a comic');
   await f.click('[data-tab=report-scenes]');
@@ -2451,6 +2455,7 @@ const run = async () => {
   await checkBook({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
   await checkGame({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
   await checkNovel({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
+  await checkUse({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
   await checkSafe(browser, ok);
 
   // ---------- the PC workspace (only in a wide window) ----------

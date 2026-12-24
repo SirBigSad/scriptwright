@@ -1,5 +1,5 @@
 // Fountain: the plain-text screenplay format (fountain.io), in and out.
-import { makeBlock, uid } from '../model/ast';
+import { creditOf, makeBlock, uid } from '../model/ast';
 import type { Block, Script, TitlePage } from '../model/ast';
 import { SCENE_RE, speechAt } from '../model/rules';
 
@@ -118,7 +118,7 @@ export function parseFountain(text: string): FountainDoc {
 export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'> & Partial<Pick<Script, 'format'>>): string {
   const out: string[] = [];
   const tp = script.titlePage;
-  const rows: [string, string][] = [['Title', tp.title], ['Credit', tp.credit], ['Author', tp.author], ['Source', tp.source], ['Draft date', tp.draft], ['Contact', tp.contact]];
+  const rows: [string, string][] = [['Title', tp.title], ['Credit', creditOf(tp)], ['Author', tp.author], ['Source', tp.source], ['Draft date', tp.draft], ['Contact', tp.contact]];
   let any = false;
   for (const [k, raw] of rows) {
     const v = (raw || '').trim();

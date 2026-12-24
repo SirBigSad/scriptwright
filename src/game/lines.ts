@@ -4,11 +4,13 @@ import { strToU8, zipSync } from 'fflate';
 import type { Block } from '../model/ast';
 import { ifWords, lineIds, namesOf, sceneWords, storyOf } from '../model/game';
 import type { GameData, Node, Said, Test } from '../model/game';
+import { chaptersBy } from './names';
 
 export interface LineRow {
   id: string;
   /** The block it comes from. */
   block: string;
+  /** With the chapter it is in before it: "Part One. Scene 2: The gallery". */
   scene: string; sceneId: string;
   kind: 'line' | 'choice' | 'bark';
   who: string; text: string; how: string;
@@ -19,7 +21,8 @@ export interface LineRow {
 }
 const up = (s: string): string => (s ? s[0].toUpperCase() + s.slice(1) : s);
 export function lineRows(blocks: readonly Block[], game: GameData | undefined): LineRow[] {
-  const story = storyOf(blocks, game), ids = lineIds(blocks, game), N = namesOf(blocks, game), out: LineRow[] = [];
+  const story = storyOf(blocks, game), ids = lineIds(blocks, game), N = namesOf(blocks, game), out: LineRow[] = [], chapters = chaptersBy(blocks);
+  const within = (id: string, scene: string): string => { const c = chapters.get(id); return c ? `${c.replace(/[.\s]+$/, '')}. ${scene}` : scene; };
   const cond = (m: { if?: Test[]; any?: true }): string => (m.if?.length ? `Only if ${ifWords(m, N)}` : '');
   const said = (who: string, l: Said): string => (who ? `${who}: ${l.text}` : l.text);
   for (const s of story.scenes) {
@@ -28,10 +31,10 @@ export function lineRows(blocks: readonly Block[], game: GameData | undefined): 
       let before = start;
       for (const x of nodes) {
         if (x.k === 'text' && x.text) before = `(${x.text})`;
-        else if (x.k === 'say') for (const l of x.lines) { out.push({ id: ids.get(l.id)!, block: l.id, scene, sceneId: s.id, kind: 'line', who: x.who, text: l.text, how: l.how, before, when: cond(x), file: `${ids.get(l.id)}.wav` }); before = said(x.who, l); }
+        else if (x.k === 'say') for (const l of x.lines) { out.push({ id: ids.get(l.id)!, block: l.id, scene: within(l.id, scene), sceneId: s.id, kind: 'line', who: x.who, text: l.text, how: l.how, before, when: cond(x), file: `${ids.get(l.id)}.wav` }); before = said(x.who, l); }
         else if (x.k === 'group') {
           for (const c of x.choices) {
-            out.push({ id: ids.get(c.id)!, block: c.id, scene, sceneId: s.id, kind: 'choice', who: '', text: c.text, how: '', before, when: [cond(c), c.once ? 'Only once' : ''].filter(Boolean).join('. '), file: '' });
+            out.push({ id: ids.get(c.id)!, block: c.id, scene: within(c.id, scene), sceneId: s.id, kind: 'choice', who: '', text: c.text, how: '', before, when: [cond(c), c.once ? 'Only once' : ''].filter(Boolean).join('. '), file: '' });
             walk(c.body, `The player picks: ${c.text || `Choice ${c.n}`}`);
           }
           before = 'After the choices above';
@@ -40,7 +43,7 @@ export function lineRows(blocks: readonly Block[], game: GameData | undefined): 
     };
     walk(s.body, 'The scene begins');
   }
-  for (const b of story.barks) for (const x of b.list) for (const l of x.lines) out.push({ id: ids.get(l.id)!, block: l.id, scene: b.name ? `Barks: ${b.name}` : 'Barks', sceneId: b.id, kind: 'bark', who: x.who, text: l.text, how: l.how, before: x.when ? `When: ${x.when}` : '', when: cond(x), file: `${ids.get(l.id)}.wav` });
+  for (const b of story.barks) for (const x of b.list) for (const l of x.lines) out.push({ id: ids.get(l.id)!, block: l.id, scene: within(l.id, b.name ? `Barks: ${b.name}` : 'Barks'), sceneId: b.id, kind: 'bark', who: x.who, text: l.text, how: l.how, before: x.when ? `When: ${x.when}` : '', when: cond(x), file: `${ids.get(l.id)}.wav` });
   return out.filter((r) => r.text);
 }
 

@@ -85,7 +85,7 @@ function Shots({ sceneId }: { sceneId: string }) {
               <button className="btn sm danger" onClick={() => deleteShot(sceneId, s.id)}>Delete</button>
             </div>
             <button className="frame" onClick={() => openSheet('ink', inkArg({ kind: 'shot', sceneId, shotId: s.id }))} aria-label={`Draw the frame for shot ${k + 1}`} data-act="shot-draw">
-              {sk ? <InkThumb strokes={sk.strokes} w={sk.w} h={sk.h} /> : <span>Tap to draw this frame</span>}
+              {sk ? <InkThumb strokes={sk.strokes} w={sk.w} h={sk.h} /> : <span>Press to draw this frame</span>}
             </button>
             <div className="two">{field(s, 'framing', 'Framing', 'dl-framing')}{field(s, 'movement', 'Movement', 'dl-move')}</div>
             <div className="two">{field(s, 'lens', 'Lens', 'dl-lens')}{field(s, 'note', 'Note')}</div>
@@ -196,10 +196,10 @@ function Dictate() {
     <Sheet title="Dictate">
       <p className="hint">{book ? 'Speak as you would write. “New paragraph” begins one, “scene break” and “new chapter” do as they say. You can also say “comma”, “full stop”, “question mark”, “open quote” and “close quote”.' : 'Say the element, then the words: “scene heading, interior kitchen night”, “action, she pours the tea”, “character Maya”, then her line. “New line” moves on. You can also say “comma”, “full stop” and “question mark”.'}</p>
       {can
-        ? <div className="btns"><button className={`btn${on ? ' primary' : ''}`} onClick={() => void listen()} data-act="listen">{on ? 'Listening… tap to stop' : 'Start listening'}</button></div>
+        ? <div className="btns"><button className={`btn${on ? ' primary' : ''}`} onClick={() => void listen()} data-act="listen">{on ? 'Listening… press to stop' : 'Start listening'}</button></div>
         : <p className="hint" data-testid="no-listen">{platform().kind === 'windows'
-          ? 'The Windows app cannot listen by itself. Windows can: tap the box below, then press the Windows key and H together, and speak. Windows types what it hears into the box, and the words are sorted the same way. It also types straight onto the page that way.'
-          : 'This device does not let the app listen by itself. Tap the box below and use the microphone on your keyboard; the words are sorted the same way.'}</p>}
+          ? 'The Windows app cannot listen by itself. Windows can: press the box below, then press the Windows key and H together, and speak. Windows types what it hears into the box, and the words are sorted the same way. It also types straight onto the page that way.'
+          : 'This device does not let the app listen by itself. Press the box below and use the microphone on your keyboard; the words are sorted the same way.'}</p>}
       <label className="field"><span>What was said</span><textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Speak, or type here." data-testid="said" /></label>
       {lines.length > 0 && <div className="lbl">It becomes</div>}
       <div data-testid="spoken">{lines.map((l, i) => <div key={i} className="spoken"><i>{book ? (l.type === 'scene' ? 'Chapter' : l.type === 'transition' ? 'Break' : 'Paragraph') : LABEL[l.type]}</i><div className="mini" data-t={l.type}>{l.text || (book && l.type === 'transition' ? '* * *' : '')}</div></div>)}</div>

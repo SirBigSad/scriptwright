@@ -8,7 +8,7 @@
 // app wrote comes back line for line; any other Word file is read the way a PDF is: a known style
 // name first, then how far in the line starts, then what the words look like.
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { emptyTitlePage, makeBlock, uid } from '../model/ast';
+import { creditOf, emptyTitlePage, makeBlock, uid } from '../model/ast';
 import type { Block, BlockType, Script, TitlePage } from '../model/ast';
 import { frontParts } from '../features/front';
 import { comicHeader } from '../features/print';
@@ -80,7 +80,7 @@ export function writeDocx(whole: Script): Uint8Array {
   const titled = !!(tp.title.trim() || tp.author.trim());
   if (titled) {
     body.push(para('SWTitle', runsXml([{ text: tp.title.trim() || script.title }])));
-    for (const [style, text] of [['SWIssue', tp.issue ?? ''], ['SWCredit', tp.credit], ['SWAuthor', tp.author], ['SWSource', tp.source], ['SWDraft', tp.draft], ['SWContact', tp.contact]] as const)
+    for (const [style, text] of [['SWIssue', tp.issue ?? ''], ['SWCredit', creditOf(tp)], ['SWAuthor', tp.author], ['SWSource', tp.source], ['SWDraft', tp.draft], ['SWContact', tp.contact]] as const)
       for (const l of lines(text)) body.push(para(style, runsXml([{ text: l }])));
     // A comic page starts a new sheet by itself: a break as well would leave an empty one.
     if (!(P.id === 'comic' && opensPage)) body.push('<w:p><w:pPr><w:pStyle w:val="SWBreak"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>');

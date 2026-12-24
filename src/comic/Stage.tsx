@@ -96,7 +96,7 @@ export function Stage({ page, comic, sketches, panel, active, width, only = null
         })}
         {active && !draw && words && plan.panels.flatMap((p) => (laid.said.get(p.id)?.balloons ?? []).map((b) => (
           <button key={b.id} className={`cp-spot${picked?.id === b.id ? ' on' : ''}`} data-spot={b.id} aria-pressed={picked?.id === b.id} tabIndex={panel === p.id ? 0 : -1} style={pct({ x: p.r.x + b.x - b.w / 2, y: p.r.y + b.y - b.h / 2, w: b.w, h: b.h }, W, H)}
-            aria-label={`${b.kind === 'caption' ? 'Caption' : b.kind === 'sound' ? 'Sound' : 'Balloon'} ${b.no}: ${b.lines.map((l) => l.map((w) => w.t).join(' ')).join(' ')}. Drag it, or move it with the arrow keys.`}
+            aria-label={`${b.kind === 'caption' ? 'Caption' : b.kind === 'sound' ? 'Sound' : 'Balloon'}${b.no ? ` ${b.no}` : ''}: ${b.lines.map((l) => l.map((w) => w.t).join(' ')).join(' ')}. Drag it, or move it with the arrow keys.`}
             onClick={(e) => { e.stopPropagation(); goTo(p.id); planner.setState({ spot: b.id }); }}
             onPointerDown={(e) => { const s = spotOf(p.id, b.id); follow(e, (dx, dy) => says(p.id, b.id, { ...s, x: s.x + dx / p.r.w, y: s.y + dy / p.r.h, ...(s.tx !== undefined && s.ty !== undefined ? { tx: s.tx + dx / p.r.w, ty: s.ty + dy / p.r.h } : {}) })); }}
             onKeyDown={(e) => {

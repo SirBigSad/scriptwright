@@ -105,7 +105,7 @@ function PitchSheet() {
 function Readers() {
   return (
     <Sheet title="Reader’s copy">
-      <p className="hint">One file your reader opens in any browser, on a phone or a computer, with no internet and no app. They tap a line, write a note, and press Send my notes: that saves or shares a small notes file for them to send back to you.</p>
+      <p className="hint">One file your reader opens in any browser, on a phone or a computer, with no internet and no app. They press a line, write a note, and press Send my notes: that saves or shares a small notes file for them to send back to you.</p>
       <div className="btns"><button className="btn primary" onClick={() => void exportReadersCopy()} data-act="readers-save">Save the reader’s copy</button></div>
       <div className="lbl">When the notes come back</div>
       <p className="hint">Open the notes file here. Each note goes into the script as a note line under the line it is about, with the reader’s name in front. Notes never print. If a line has changed since, its note is found by the line’s words; if the line is gone, the note goes at the end and says so. Undo takes them all out again.</p>
@@ -176,7 +176,7 @@ function Strips() {
   const canEnd = (k: number) => !strips[k].day && !strips[k + 1]?.day;
   return (
     <Sheet title="Stripboard">
-      <p className="hint" data-testid="strip-count">{facts.length} {facts.length === 1 ? 'scene' : 'scenes'} · {groups.days.length} shooting {groups.days.length === 1 ? 'day' : 'days'} · {groups.loose.length} not in a day yet. Drag a strip by its dots, or tap it for buttons. A day ends at its dark strip.</p>
+      <p className="hint" data-testid="strip-count">{facts.length} {facts.length === 1 ? 'scene' : 'scenes'} · {groups.days.length} shooting {groups.days.length === 1 ? 'day' : 'days'} · {groups.loose.length} not in a day yet. Drag a strip by its dots, or press it for buttons. A day ends at its dark strip.</p>
       <div className="strip-key">{TONES.map((t) => <span key={t.id} className={`strip-tone ${t.id}`}>{t.name}</span>)}</div>
       <div className="lbl">Sort the scenes not in a day yet</div>
       <div className="btns">
@@ -211,7 +211,7 @@ function Strips() {
         })}
         {!strips.length && <p className="hint">There are no scenes yet.</p>}
       </div>
-      {at < 0 && groups.loose.length > 0 && <p className="hint">Tap the last scene of a day, then End the day after this.</p>}
+      {at < 0 && groups.loose.length > 0 && <p className="hint">Press the last scene of a day, then End the day after this.</p>}
       <div className="btns">
         <button className="btn primary" onClick={() => openSheet('days')} data-act="strip-days">Days and call sheets</button>
         {schedule && <button className="btn danger" onClick={async () => { if (await platform().ask('Put the board back in script order and take out every shooting day? What you typed for each day goes too.')) { clearSchedule(); setSel(null); } }} data-act="strip-clear">Start again</button>}
@@ -231,7 +231,7 @@ function Days() {
   if (!groups.days.length) {
     return (
       <Sheet title="Days and call sheets">
-        <p className="hint" data-testid="days-none">There are no shooting days yet. On the stripboard, tap the last scene of a day and press End the day after this.</p>
+        <p className="hint" data-testid="days-none">There are no shooting days yet. On the stripboard, press the last scene of a day and press End the day after this.</p>
         <div className="btns"><button className="btn primary" onClick={() => openSheet('strips')} data-act="days-strips">Open the stripboard</button></div>
       </Sheet>
     );
@@ -287,7 +287,7 @@ function Places() {
   const { rows, orphans } = useMemo(() => placeRows(facts, script.places), [facts, script.places]);
   return (
     <Sheet title="Locations">
-      <p className="hint">Every place named in a scene heading. Tap one to write its card: the address, who to ask, how to get in.</p>
+      <p className="hint">Every place named in a scene heading. Press one to write its card: the address, who to ask, how to get in.</p>
       <div data-testid="place-list">
         {rows.map((r) => (
           <button key={r.place} className="entry" onClick={() => openSheet('place', r.place)}>
@@ -445,7 +445,7 @@ function Research({ id }: { id: string }) {
             <button className="btn sm" onClick={() => dropSceneLink(id, l.id)} aria-label={`Remove the link ${l.title || l.url}`} data-act="link-drop">Remove</button>
           </div>
         ))}
-        {!links.length && <p className="hint">None yet. Tapping a link opens it in your browser.</p>}
+        {!links.length && <p className="hint">None yet. Pressing a link opens it in your browser.</p>}
       </div>
       <form onSubmit={(e) => { e.preventDefault(); if (addSceneLink(id, url, title)) { setUrl(''); setTitle(''); } }}>
         <label className="field"><span>Web address</span><input value={url} inputMode="url" autoCapitalize="none" placeholder="example.org/an-article" onChange={(e) => setUrl(e.target.value)} data-testid="link-url" /></label>

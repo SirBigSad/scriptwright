@@ -218,6 +218,9 @@ export interface TitlePage {
   issue?: string;
 }
 
+/** The credit line as it is printed: "Written by" with no name after it is left out. A line that says something by itself always stands. */
+export const creditOf = (tp: Pick<TitlePage, 'credit' | 'author'>): string => (!tp.author?.trim() && /(?:^|\s)by\s*:?\s*$/i.test(tp.credit) ? '' : tp.credit);
+
 export type Paper = 'letter' | 'a4';
 
 /** Parts of a Final Draft file kept so the file can be written back whole. */

@@ -41,7 +41,7 @@ const BalloonView = memo(function BalloonView({ b, thumb, number, picked }: { b:
           {l.map((w, j) => <tspan key={j} fontWeight={w.b ? 800 : undefined} fontStyle={w.i ? 'italic' : undefined}>{j ? ' ' : ''}{w.t}</tspan>)}
         </text>
       ))}
-      {number && !thumb && <g className="cp-no" transform={`translate(${-b.w / 2 + (b.kind === 'caption' ? -3 : b.w * 0.05)} ${-b.h / 2 + (b.kind === 'caption' ? -3 : b.h * 0.08)})`}><circle r="11" /><text textAnchor="middle" y="5">{b.no}</text></g>}
+      {number && !thumb && b.no > 0 && <g className="cp-no" transform={`translate(${-b.w / 2 + (b.kind === 'caption' ? -3 : b.w * 0.05)} ${-b.h / 2 + (b.kind === 'caption' ? -3 : b.h * 0.08)})`}><circle r="11" /><text textAnchor="middle" y="5">{b.no}</text></g>}
     </g>
   );
 });

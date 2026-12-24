@@ -3,6 +3,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, degrees, rgb } from 'pdf-lib';
 import type { PDFFont, PDFPage } from 'pdf-lib';
+import { creditOf } from '../model/ast';
 import type { Script } from '../model/ast';
 import { outline } from '../spen/ink';
 import type { Sketch } from '../spen/ink';
@@ -170,7 +171,8 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
     pg.drawLine({ start: { x: (W - tw) / 2, y: y - 2 }, end: { x: (W + tw) / 2, y: y - 2 }, thickness: 0.8, color: INK });
     if (tp.issue?.trim()) { y -= LINE * 2; centered(pg, tp.issue.trim(), y); }
     y -= LINE * 4;
-    if (tp.credit) { centered(pg, tp.credit, y); y -= LINE * 2; }
+    const credit = creditOf(tp);
+    if (credit) { centered(pg, credit, y); y -= LINE * 2; }
     for (const l of tp.author.split('\n').filter(Boolean)) { centered(pg, l, y); y -= LINE; }
     if (tp.source) { y -= LINE * 2; for (const l of tp.source.split('\n')) { centered(pg, l, y); y -= LINE; } }
     const foot = [...tp.draft.split('\n'), ...tp.contact.split('\n')].filter((l) => l.trim());

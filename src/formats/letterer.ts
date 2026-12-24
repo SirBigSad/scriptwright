@@ -16,7 +16,7 @@ import { toRuns } from './emphasis';
 import type { Run } from './emphasis';
 import { rtfRuns, rtfText } from './rich';
 
-/** One balloon, caption or sound: its number on the page, whose it is and how, and its words. */
+/** One balloon, caption or sound: its number on the page (0: it has none, because no speaker stands over it in the script), whose it is and how, and its words. */
 export interface LetterLine { no: number; who: string; what: string; runs: Run[] }
 export interface LetterPanel { name: string; lines: LetterLine[] }
 export interface LetterPage { head: string; chapter: string; note: string; panels: LetterPanel[] }
@@ -77,7 +77,7 @@ export function letteringDocx(script: Script): Uint8Array {
     if (p.note) { body.push(para('LSNote', runsXml([{ text: p.note }]))); return; }
     for (const x of p.panels) {
       body.push(para('LSPanel', runsXml([{ text: x.lines.length ? x.name : `${x.name}. No words.` }]), x.lines.length ? '' : '<w:keepNext w:val="0"/>'));
-      for (const l of x.lines) body.push(para('LSWho', runsXml([{ text: `${l.no}. ` }, ...labelOf(l)])), para('LSWords', runsXml(l.runs)));
+      for (const l of x.lines) body.push(para('LSWho', runsXml([...(l.no ? [{ text: `${l.no}. ` }] : []), ...labelOf(l)])), para('LSWords', runsXml(l.runs)));
     }
   });
   const font = '<w:rFonts w:ascii="Courier Prime" w:hAnsi="Courier Prime" w:cs="Courier New" w:eastAsia="Courier New"/>';
@@ -118,7 +118,7 @@ export function letteringRtf(script: Script): string {
     if (p.note) { out.push(line('\\sb60', `{\\i\\fs20 ${rtfText(p.note)}}`)); continue; }
     for (const x of p.panels) {
       out.push(line(`\\sb240${x.lines.length ? '\\keepn' : ''}`, `{\\b ${x.lines.length ? x.name : `${x.name}. No words.`}}`));
-      for (const l of x.lines) out.push(line(`\\sb120\\li${tw(0.8)}\\fi-${tw(0.4)}\\keepn\\fs20`, `${l.no}. ${rtfRuns(labelOf(l))}`), line(`\\sb0\\li${tw(0.8)}\\ri${tw(0.5)}\\fs24`, rtfRuns(l.runs)));
+      for (const l of x.lines) out.push(line(`\\sb120\\li${tw(0.8)}\\fi-${tw(0.4)}\\keepn\\fs20`, `${l.no ? `${l.no}. ` : ''}${rtfRuns(labelOf(l))}`), line(`\\sb0\\li${tw(0.8)}\\ri${tw(0.5)}\\fs24`, rtfRuns(l.runs)));
     }
   }
   return `${out.join('\n')}\n}`;

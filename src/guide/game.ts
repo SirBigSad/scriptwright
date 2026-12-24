@@ -108,7 +108,7 @@ export const GAME_GUIDE: Guide = {
     make('shot', 'You are at the end of scene 2, on an empty line. Make it a [line:shot], and type something the player can do there: `Call down to the boat`.'),
     look('Now say where it leads. Press [top:story-to|Leads to…] just by the line buttons, and choose a scene.', 'story-to', { linked: true }),
     make('action', 'Something can happen on the way. Press [key:Enter], then [line:action], and write it: `The wind takes her voice.` It stands under the choice, because it belongs to it.'),
-    make('character', 'Press [line:character], and type who speaks. `INES` is offered.'),
+    make('character', 'Press [key:Enter], then [line:character], and type who speaks: `INES`.'),
     make('dialogue', 'Press [key:Enter] and write the [line:dialogue]. It has an id of its own already.'),
     look('Look at the whole story. Open the [top:story|Branch map]: your choice is on the card of scene 2, with a line to where it leads.', 'story', { view: 'story' }),
     look('Now be the player. Press [top:map-play|Play], and pick your way to the oil store to find your own choice there. Nothing you do here changes the script.', 'map-play', { view: 'play' }),

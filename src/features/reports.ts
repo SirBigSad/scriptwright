@@ -2,7 +2,7 @@
 import type { Block, Script } from '../model/ast';
 import { eighths } from '../pagination/paginate';
 import type { PageLayout } from '../pagination/paginate';
-import { SCREENPLAY, scenesFor } from '../model/formats';
+import { SCREENPLAY, isSpread, scenesFor } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { charName, heading, scenes } from '../model/rules';
 import { plain } from '../formats/emphasis';
@@ -92,7 +92,7 @@ export function report(blocks: readonly Block[], layout: PageLayout | null, P: P
     characters: [...chars.values()].map(({ in: set, ...c }) => ({ ...c, scenes: set.size })).sort((a, b) => b.words - a.words || b.speeches - a.speeches || a.name.localeCompare(b.name)),
     places: [...places.values()].sort((a, b) => b.scenes - a.scenes || a.place.localeCompare(b.place)),
     sceneList,
-    totals: { pages: layout?.pages.length ?? 0, scenes: P.id === 'game' ? rows.filter((r) => r.n).length : rows.length, words, dialogue, action, ...(comic ? { panels: panelsAll, mostPanels } : {}) },
+    totals: { pages: layout?.pages.length ?? 0, scenes: P.id === 'game' ? rows.filter((r) => r.n).length : comic ? rows.reduce((n, r) => n + (isSpread(blocks[r.i].text) ? 2 : 1), 0) : rows.length, words, dialogue, action, ...(comic ? { panels: panelsAll, mostPanels } : {}) },
     ...(P.id === 'screenplay' ? {} : { unit: P.unit }),
   };
 }

@@ -15,9 +15,9 @@ export type Lettering = 'balloon' | 'caption' | 'sound';
 export type Voice = 'plain' | 'thought' | 'whisper' | 'burst' | 'off';
 
 export interface Said {
-  /** The speaker line: it names the balloon. */
+  /** The speaker line: it names the balloon. Words with no speaker line above them go by their own line. */
   id: string;
-  /** Its number on the page, 1, 2, 3, as the script prints it. */
+  /** Its number on the page, 1, 2, 3, as the script prints it; 0 for words with no speaker, which the script does not number. */
   no: number;
   /** MAYA, CAPTION or SFX as it was typed, without the bracket. */
   who: string;
@@ -38,7 +38,7 @@ export interface PanelRow {
   n: number;
   /** What the writer added to the heading. */
   head: string;
-  /** What the artist draws. */
+  /** What the artist draws: the words on the heading's own line first, then the lines under it. Whoever shows a description reads this. */
   text: string;
   said: Said[];
   words: number;
@@ -113,20 +113,30 @@ export function beforePages(blocks: readonly Block[]): ComicPage | null {
   if (!lines.some((b) => PRINTED.includes(b.type) && plain(b))) return null;
   return { ...readPage([makeBlock('scene', ''), ...lines], 0, ''), id: '', n: 0 };
 }
+/** Stands in for the name over words that have no speaker line. */
+export const NOT_NAMED = 'SPEAKER NOT NAMED';
+/** A panel heading's own words, without a "PANEL 3:" the writer typed out. */
+const saidOn = (head: string): string => head.replace(/^panels?(?:\s*$|\s+(?:\d+[a-z]?|[ivx]+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b\s*[.:,–—-]*\s*)/i, '');
 const PRINTED = ['shot', 'action', 'character', 'paren', 'dialogue', 'transition'];
 export const BEFORE = 'Before page one';
 function readPage(lines: readonly Block[], n: number, chapter: string): ComicPage {
   const top = lines[0];
   const page: ComicPage = { id: top.id, n: n + 1, spread: isSpread(top.text), head: plain(top), chapter, text: '', panels: [], words: 0, omitted: !!top.omitted };
-  let panel: PanelRow | null = null, said: Said | null = null, no = 0, count = 0;
+  let panel: PanelRow | null = null, said: Said | null = null, no = 0, count = 0, bracket = '';
   const texts = (a: string, b: string) => (a ? `${a}\n${b}` : b);
   for (const b of lines.slice(1)) {
     if (b.type === 'section') { said = null; continue; }
     if (b.type === 'note' || b.type === 'synopsis' || b.type === 'pageBreak' || b.type === 'transition') continue;
-    if (b.type === 'shot') { said = null; panel = { id: b.id, n: ++count, head: plain(b), text: '', said: [], words: 0 }; page.panels.push(panel); continue; }
+    if (b.type === 'shot') { said = null; bracket = ''; panel = { id: b.id, n: ++count, head: plain(b), text: saidOn(plain(b)), said: [], words: 0 }; page.panels.push(panel); continue; }
     const text = plain(b);
-    if (b.type === 'action') { said = null; if (!text) continue; if (panel) panel.text = texts(panel.text, text); else page.text = texts(page.text, text); continue; }
+    if (b.type === 'action') { said = null; bracket = ''; if (!text) continue; if (panel) panel.text = texts(panel.text, text); else page.text = texts(page.text, text); continue; }
     if (!panel) { panel = { id: null, n: 0, head: '', text: '', said: [], words: 0 }; page.panels.push(panel); }
+    // Words with no speaker above them are lettered all the same: nothing that is said may go missing.
+    if (!said && text && b.type === 'dialogue') {
+      said = { id: b.id, no: 0, who: NOT_NAMED, how: bracket, kind: 'balloon', voice: voiceOf(bracket), text: '', raw: '', words: 0, lines: [] };
+      panel.said.push(said);
+    }
+    if (b.type !== 'paren') bracket = '';
     if (b.type === 'character') {
       if (!text) { said = null; continue; }
       const up = text.toUpperCase(), how = [...up.matchAll(/\(([^)]*)\)/g)].map((m) => m[1]).join(' '), who = up.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
@@ -134,6 +144,7 @@ function readPage(lines: readonly Block[], n: number, chapter: string): ComicPag
       said = { id: b.id, no: ++no, who: kind === 'balloon' ? charName(up) || who : who, how, kind, voice: voiceOf(how), text: '', raw: '', words: 0, lines: [] };
       panel.said.push(said);
     } else if (said && b.type === 'paren') { const how = text.replace(/^\(|\)$/g, '').toUpperCase(); said.how = said.how ? `${said.how} ${how}` : how; said.voice = voiceOf(said.how); }
+    else if (b.type === 'paren') bracket = text.replace(/^\(|\)$/g, '').toUpperCase();
     else if (said && b.type === 'dialogue' && text) {
       const w = wordsOfLine(b).words;
       said.text = said.text ? `${said.text} ${text}` : text; said.raw = said.raw ? `${said.raw} ${b.text}` : b.text; said.lines.push(b.id); said.words += w;

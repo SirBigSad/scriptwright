@@ -5,6 +5,7 @@ import type { DBSchema, IDBPDatabase, IDBPTransaction } from 'idb';
 import type { Script } from '../model/ast';
 import { artIds, sketchIds } from '../model/planner';
 import { bookWords, chapters, isBreak } from '../model/book';
+import { isSpread } from '../model/formats';
 import { isBarks } from '../model/game';
 import { tidyScript } from '../model/tidy';
 import type { ScratchNote, Show } from '../features/shows';
@@ -17,7 +18,7 @@ import type { Kept, Library } from '../sync/merge';
 import { revived } from '../features/bin';
 import type { Binned } from '../features/bin';
 
-export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number; /** For the word it counts by: scenes or pages. */ format?: string; /** A game's row counted without its barks. */ v?: 2 }
+export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number; /** For the word it counts by: scenes or pages. */ format?: string; /** A game's row counted without its barks, a comic's with both pages of a spread. */ v?: 2 }
 /** A named copy of a whole script, made on purpose. They stay on the device they were made on. */
 export interface Snapshot {
   id: string; scriptId: string; name: string; at: string; script: Script;
@@ -91,12 +92,12 @@ export function metaOf(s: Script): ScriptMeta {
   let words = 0, scenes = 0;
   for (const b of s.blocks) {
     // A game's lists of barks are not places in the story: the map does not count them, and neither does this.
-    if (b.type === 'scene' && !(s.format === 'game' && isBarks(b.text))) scenes++;
+    if (b.type === 'scene' && !(s.format === 'game' && isBarks(b.text))) scenes += s.format === 'comic' && isSpread(b.text) ? 2 : 1;
     if (b.type !== 'note' && b.text.trim() && !(b.type === 'transition' && isBreak(b.text))) words += b.text.trim().split(/\s+/).length;
   }
   // A book is counted as everywhere else in it: the words of the text, and the chapters of the story (not a dedication).
   if (s.format === 'book') { words = bookWords(s.blocks); scenes = chapters(s.blocks).filter((c) => c.no > 0 || c.role.role === 'prologue' || c.role.role === 'epilogue').length; }
-  return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes, ...(s.format ? { format: s.format } : {}), ...(s.format === 'game' ? { v: 2 as const } : {}) };
+  return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes, ...(s.format ? { format: s.format } : {}), ...(s.format === 'game' || s.format === 'comic' ? { v: 2 as const } : {}) };
 }
 
 /**
@@ -130,8 +131,8 @@ export async function loadScript(id: string): Promise<Script | null> {
 /** Scripts, the one written in most recently first. */
 export async function listScripts(): Promise<ScriptMeta[]> {
   const all = await (await db()).getAll('meta');
-  // A game script's row from an earlier build counted its barks as scenes: it is counted once more.
-  for (const [k, m] of all.entries()) if (m.format === 'game' && m.v !== 2) {
+  // A game script's row from an earlier build counted its barks as scenes, a comic's a spread as one page: it is counted once more.
+  for (const [k, m] of all.entries()) if ((m.format === 'game' || m.format === 'comic') && m.v !== 2) {
     const s = await loadScript(m.id);
     if (s) { all[k] = metaOf(s); await w((async () => { await (await db()).put('meta', all[k]); })()); }
   }

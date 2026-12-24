@@ -1,6 +1,7 @@
 // A reader's copy: the script as one web page that works with no internet, where a reader taps a
 // line, writes a note, and sends back a small notes file. Opening that file adds the notes to the
 // script as note lines. Pure.
+import { creditOf } from '../model/ast';
 import type { Block, Script } from '../model/ast';
 import { autoHeads, isPrinted, profileOf } from '../model/formats';
 import type { Profile } from '../model/formats';
@@ -167,7 +168,7 @@ p.noted { border-left-color: #a8522f; background: #fbf1ea; }
 export function readersCopy(script: Script): string {
   const P = profileOf(script.format);
   const title = script.titlePage.title || script.title;
-  const by = [script.titlePage.credit, ...script.titlePage.author.split('\n')].map((l) => l.trim()).filter(Boolean);
+  const by = [creditOf(script.titlePage), ...script.titlePage.author.split('\n')].map((l) => l.trim()).filter(Boolean);
   const body = readerLines(script.blocks, P, script.game).map((l) => `<p class="${esc(l.kind)}" data-id="${esc(l.id)}">${esc(l.text)}</p>`).join('\n');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">

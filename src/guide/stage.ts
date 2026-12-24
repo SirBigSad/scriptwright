@@ -72,7 +72,7 @@ export const STAGE_GUIDE: Guide = {
     make('action', 'Press [key:Enter] for a [line:action]. Say who is on stage and what they are doing. Leave the brackets to the app.'),
     make('character', 'Press [key:Enter], choose [line:character], and type a name. The ones you have are offered.'),
     make('dialogue', 'Press [key:Enter] and let them speak. In a play, [line:dialogue] does nearly all the work.'),
-    { say: 'Now a song. Type a line of it as a speech, then press [top:lyric|Sung]. [key:Enter] gives you the next line of the song.', at: { act: 'lyric' }, done: { sung: true } },
+    { say: 'Now a song. Press [key:Enter], type who sings, and press [key:Enter] again. Type the first line of the song, then press [top:lyric|Sung].', at: { act: 'lyric' }, done: { sung: true } },
     seePages('See it printed: open [top:pages|Page view]. The first sheet is the cast page, and your scene is at the end.'),
     { say: 'This is the cast page. Press it to change it, or find it in the menu as [menu:Cast, place and time]. Everyone who speaks is on the list already.', done: { sheet: 'front' } },
     lastStep('a stage play'),

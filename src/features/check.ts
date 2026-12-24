@@ -48,14 +48,18 @@ export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY, w
         else if (P.id === 'game' && !text) say(i, 'heading', 'A scene with no name. A name makes it easy to find in the map and the lists');
       }
     } else if (b.type === 'shot' && P.id === 'comic') {
-      if (!next || next.type === 'shot' || next.type === 'scene') say(i, 'empty-panel', 'A panel with nothing in it');
+      if (!text && (!next || next.type === 'shot' || next.type === 'scene')) say(i, 'empty-panel', 'A panel with nothing in it');
     } else if (b.type === 'shot' && P.beside && VAGUE.test(text)) {
       say(i, 'vague', 'A sound nobody could make from this. Say what makes it: “a kettle boils dry”, not “kitchen noises”');
     } else if (b.type === 'character') {
       if (!charName(text)) say(i, 'cue', 'A character line with no name');
       if (!next || (next.type !== 'dialogue' && next.type !== 'paren')) say(i, 'cue', 'A character name with nothing said under it');
     } else if (b.type === 'dialogue') {
-      if (!prev || (prev.type !== 'character' && prev.type !== 'paren' && prev.type !== 'dialogue' && !(P.el.action.after && cued && prev.type === 'action'))) say(i, 'speech', 'A speech with no character name above it');
+      if (P.id === 'comic') {
+        let from = k - 1;
+        while (from >= 0 && shown[from].b.type === 'paren') from--;
+        if (from < 0 || (shown[from].b.type !== 'character' && shown[from].b.type !== 'dialogue')) say(i, 'speech', 'Words with no speaker line above them. The planner and the lettering script show them as “Speaker not named”, without a balloon number');
+      } else if (!prev || (prev.type !== 'character' && prev.type !== 'paren' && prev.type !== 'dialogue' && !(P.el.action.after && cued && prev.type === 'action'))) say(i, 'speech', 'A speech with no character name above it');
     } else if (b.type === 'paren') {
       if (!prev || (prev.type !== 'character' && prev.type !== 'dialogue')) say(i, 'paren', 'A parenthetical outside a speech');
       else if (prev.type === 'character' && (!next || next.type !== 'dialogue')) say(i, 'paren', 'A parenthetical with nothing said after it');

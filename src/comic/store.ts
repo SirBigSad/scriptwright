@@ -29,9 +29,11 @@ export interface PlannerState {
   shapes: boolean;
   /** The panel whose menu is open (the phone's; the PC has the right button). */
   menu: string | null;
+  /** A panel just made, whose description wants the keyboard (a PC). */
+  ask: string | null;
   color: string; size: number; rubber: boolean;
 }
-export const usePlanner = create<PlannerState>(() => ({ mode: 'page', draw: false, near: true, words: true, numbers: true, facing: true, art: true, only: null, marking: null, zoom: 100, spot: null, shapes: false, menu: null, color: 'ink', size: INK_SIZES[1].value, rubber: false }));
+export const usePlanner = create<PlannerState>(() => ({ mode: 'page', draw: false, near: true, words: true, numbers: true, facing: true, art: true, only: null, marking: null, zoom: 100, spot: null, shapes: false, menu: null, ask: null, color: 'ink', size: INK_SIZES[1].value, rubber: false }));
 export const planner = usePlanner;
 /** Closes the topmost thing that is open in the planner. Answers whether there was one. */
 export function stepBack(): boolean {
@@ -46,4 +48,4 @@ export function stepBack(): boolean {
 }
 hooks.plannerBack = stepBack;
 // Another script starts on one of its pages, with nothing of the last one still open.
-app.subscribe((s, was) => { if (s.script?.id !== was.script?.id) planner.setState({ mode: 'page', draw: false, spot: null, shapes: false, menu: null, only: null, marking: null }); });
+app.subscribe((s, was) => { if (s.script?.id !== was.script?.id) planner.setState({ mode: 'page', draw: false, spot: null, shapes: false, menu: null, only: null, marking: null, ask: null }); });

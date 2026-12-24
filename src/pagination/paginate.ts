@@ -336,7 +336,7 @@ function buildUnits(blocks: readonly Block[], cont: Set<string>, P: Profile, hea
         const tag = cue + ':';
         const beside = !!cue && parts.length > 1 && tag.length <= nameRoom(P);
         parts[0].lines = beside ? [] : wrap(cue ? tag : '', P.el.character.width);
-        units.push({ kind: 'talk', parts, tag: beside ? tag : undefined, num: !!P.number });
+        units.push({ kind: 'talk', parts, tag: beside ? tag : undefined, num: !!P.number && (!!cue || parts.slice(1).some((p) => p.lines.some((l) => l.trim()))) });
       } else units.push({ kind: 'talk', parts, num: !!P.number && !!cue, ...(inside ? { deep: inside } : {}) });
     } else {
       const part: Part = { id: b.id, type: b.type as Printed, lines: linesOf(b, P, heads.get(b.id)) };
@@ -348,7 +348,7 @@ function buildUnits(blocks: readonly Block[], cont: Set<string>, P: Profile, hea
         if (w) { const l = wrap(w, P.el.scene.width); part.lines = [...part.lines, ...l]; part.who = l.length; }
       }
       if (story) note(part, part);
-      units.push({ kind: b.type as Printed, parts: [part], num: !!P.number && !!P.numberShots && b.type === 'shot', ...(inside ? { deep: inside } : {}) });
+      units.push({ kind: b.type as Printed, parts: [part], num: !!P.number && !!P.numberShots && b.type === 'shot' && !!b.text.trim(), ...(inside ? { deep: inside } : {}) });
       i++;
     }
   }

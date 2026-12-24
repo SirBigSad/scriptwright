@@ -4,7 +4,7 @@
 import { lineIds, startOf, storyOf, valueFor } from '../model/game';
 import type { Choice, GameData, GameVar, Node, Said, Test, Value } from '../model/game';
 import type { Block } from '../model/ast';
-import { codeNames, known, oneLine, sceneTitle } from './names';
+import { chapterNotes, codeNames, known, oneLine, sceneTitle } from './names';
 
 /** Words as Ink shows them: every sign that means something to Ink is marked with a \ before it. */
 export function inkText(t: string): string {
@@ -16,7 +16,7 @@ export function inkText(t: string): string {
 const comment = (t: string): string => oneLine(t).replace(/\/\*/g, '/ *').replace(/\*\//g, '* /');
 
 export function writeInk(title: string, blocks: readonly Block[], game: GameData | undefined): string {
-  const story = storyOf(blocks, game), names = codeNames(story), ids = lineIds(blocks, game);
+  const story = storyOf(blocks, game), names = codeNames(story), ids = lineIds(blocks, game), notes = chapterNotes(blocks, story), chapter = (id: string): string[] => (notes.get(id) ?? []).map((t) => `// ${comment(t)}`);
   const vars = new Map(story.vars.map((v) => [v.id, v])), out: string[] = [];
   const value = (v: GameVar, x: Value): string => { const y = valueFor(v.kind, x); return typeof y === 'string' ? `"${oneLine(y).replace(/[\\"{}|#<>[\]/*~-]/g, '\\$&')}"` : String(y); };
   const test = (t: Test): string => {
@@ -71,18 +71,18 @@ export function writeInk(title: string, blocks: readonly Block[], game: GameData
     }
     put(d, [`-> ${then}`]);
   };
-  out.push(`// ${comment(title)}`, '// Made by Scriptwright. A line marked #id: keeps that id for its voice file and its translations.', '');
+  out.push(`// ${comment(title)}`, '// Made by Scriptwright. A line marked #id: keeps that id for its voice file and its translations.', ...chapter(''), '');
   for (const v of story.vars) out.push(`VAR ${names.thing.get(v.id)} = ${value(v, startOf(v))}${v.note ? ` // ${comment(v.note)}` : ''}`);
   if (story.vars.length) out.push('');
   out.push(story.scenes[0] ? `-> ${names.scene.get(story.scenes[0].id)}` : '-> END');
   for (const s of story.scenes) {
-    out.push('', `=== ${names.scene.get(s.id)} ===`, `// ${sceneTitle(s)}`);
+    out.push('', `=== ${names.scene.get(s.id)} ===`, ...chapter(s.id), `// ${comment(sceneTitle(s))}`);
     put(0, sets(s));
     lay(s.body, 0, 'END');
   }
   // Barks are never on the path: the game asks for them by the name of the knot.
   for (const b of story.barks) {
-    out.push('', `=== ${names.barks.get(b.id)} ===`, `// Barks${b.name ? `: ${comment(b.name)}` : ''}. Not part of the path: the game asks for them.`);
+    out.push('', `=== ${names.barks.get(b.id)} ===`, ...chapter(b.id), `// Barks${b.name ? `: ${comment(b.name)}` : ''}. Not part of the path: the game asks for them.`);
     for (const x of b.list) { if (x.when) out.push(`// When: ${comment(x.when)}`); when(0, x, x.lines.map((l) => said(x.who, l))); }
     out.push('-> DONE');
   }

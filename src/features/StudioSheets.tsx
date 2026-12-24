@@ -172,7 +172,7 @@ function Check() {
       <div className="btns"><button className="btn primary" onClick={() => void exportPdf({ clean: true })} data-act="check-clean">Save the clean copy as PDF</button></div>
       {format === 'game' && <Suspense fallback={null}><StoryPart /></Suspense>}
       <div className="lbl">Line by line</div>
-      <p className="hint" data-testid="check-count">{found.length ? `${found.length} ${found.length === 1 ? 'thing' : 'things'} a reader might trip on. Tap one to go to its line.` : 'Nothing found. Every heading, name, speech and transition is where a reader expects it.'}</p>
+      <p className="hint" data-testid="check-count">{found.length ? `${found.length} ${found.length === 1 ? 'thing' : 'things'} a reader might trip on. Press one to go to its line.` : 'Nothing found. Every heading, name, speech and transition is where a reader expects it.'}</p>
       <div data-testid="check-list">
         {found.slice(0, 150).map((f, k) => (
           <button key={k} className="entry" onClick={() => go(f.blockId)}>
