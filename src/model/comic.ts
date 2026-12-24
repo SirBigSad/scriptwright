@@ -1,5 +1,6 @@
 // What a comic script says, read page by page and panel by panel, and how much of it fits. One place
 // for the checker, the page planner and the guide, so they always say the same. Pure.
+import { makeBlock } from './ast';
 import type { Block } from './ast';
 import { isSpread } from './formats';
 import { toRuns } from '../formats/emphasis';
@@ -83,7 +84,7 @@ function voiceOf(how: string): Voice {
 /** What a page was last read from, by its heading. The lines are compared, so an edit on one page reads only that one again. */
 const pageOf = new WeakMap<Block, { lines: readonly Block[]; n: number; chapter: string; page: ComicPage }>();
 
-/** The whole script as comic pages. Lines before the first page heading belong to none. A page whose lines are the same is the same object as the last time: it is only ever read. */
+/** The whole script as comic pages. Lines before the first page heading belong to none: `beforePages` reads them. A page whose lines are the same is the same object as the last time: it is only ever read. */
 export function comicPages(blocks: readonly Block[]): ComicPage[] {
   const out: ComicPage[] = [];
   let n = 0, chapter = '';
@@ -106,6 +107,14 @@ export function comicPages(blocks: readonly Block[]): ComicPage[] {
   }
   return out;
 }
+/** What is written above the first page heading, read as a page (number 0) that is in no plan and no drawn book; null when there are no words there. */
+export function beforePages(blocks: readonly Block[]): ComicPage | null {
+  const i = blocks.findIndex((b) => b.type === 'scene'), lines = i < 0 ? blocks : blocks.slice(0, i);
+  if (!lines.some((b) => PRINTED.includes(b.type) && plain(b))) return null;
+  return { ...readPage([makeBlock('scene', ''), ...lines], 0, ''), id: '', n: 0 };
+}
+const PRINTED = ['shot', 'action', 'character', 'paren', 'dialogue', 'transition'];
+export const BEFORE = 'Before page one';
 function readPage(lines: readonly Block[], n: number, chapter: string): ComicPage {
   const top = lines[0];
   const page: ComicPage = { id: top.id, n: n + 1, spread: isSpread(top.text), head: plain(top), chapter, text: '', panels: [], words: 0, omitted: !!top.omitted };

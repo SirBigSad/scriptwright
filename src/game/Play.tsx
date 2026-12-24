@@ -2,9 +2,9 @@
 // worked out from the script as it stands now and the choices made so far (engine.ts), so a line that
 // is changed beside it is changed here at once, and going back is only taking the last choice away.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { sceneNames, sceneWords, startOf, storyOf, valueFor, valueWords } from '../model/game';
+import { homeOf, sceneNames, sceneWords, startOf, storyOf, valueFor, valueWords } from '../model/game';
 import type { GameVar, Story, Value } from '../model/game';
-import { closeSheet, goToBlock, openSheet, setView } from '../ui/actions';
+import { closeSheet, editor, goToBlock, openSheet, setView } from '../ui/actions';
 import { IconClose, IconGoto, IconPen, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
 import { coverage, pick, seenIn, start } from './engine';
@@ -64,7 +64,7 @@ export default function Play({ small = false }: { small?: boolean }) {
         <span className="sm-count gp-where" title={here ? sceneWords({ ...here, barks: false }) : ''}>{here ? sceneWords({ ...here, barks: false }) : ''}</span>
         <button className={`tool word${aside === 'things' ? ' on' : ''}`} aria-pressed={aside === 'things'} onClick={() => story.setState({ aside: aside === 'things' ? null : 'things' })} title="What the game remembers now" data-act="play-things"><IconGoto /><span>Remembers</span></button>
         <button className={`tool word${aside === 'seen' ? ' on' : ''}`} aria-pressed={aside === 'seen'} onClick={() => story.setState({ aside: aside === 'seen' ? null : 'seen' })} title="What you have seen so far" data-act="play-seen"><b>{cover.endings[0]}/{cover.endings[1]}</b><span>{cover.endings[1] === 1 ? 'ending' : 'endings'}</span></button>
-        <button className="tool word" onClick={() => goToBlock(now.spot)} title="Go to this place in the script" data-act="play-write"><IconPen /><span>Write here</span></button>
+        <button className="tool word" onClick={() => goToBlock(homeOf(editor.peek(), now.spot))} title="Go to this place in the script" data-act="play-write"><IconPen /><span>Write here</span></button>
       </header>
       <div className="gp-body">
         <div className="gp-scroll" ref={list}>
@@ -78,7 +78,7 @@ export default function Play({ small = false }: { small?: boolean }) {
               <div className={`gp-end${now.halt === 'end' ? '' : ' bad'}`} data-testid="play-end">
                 <h2>{now.halt === 'end' ? (end?.k === 'end' && end.text) || 'The end' : HALT[now.halt][0]}</h2>
                 <p>{now.halt === 'end' ? `You have seen ${cover.endings[0]} of ${cover.endings[1]} ${cover.endings[1] === 1 ? 'ending' : 'endings'}, and picked ${cover.choices[0]} of ${cover.choices[1]} choices.` : HALT[now.halt][1]}</p>
-                <div className="btns">{now.halt === 'end' ? <button className="btn primary" onClick={again} data-act="play-end-again">Play again</button> : <button className="btn primary" onClick={() => goToBlock(now.spot)} data-act="play-mend">Go to that place</button>}{before && <button className="btn" onClick={back}>Back to the last choice</button>}{from && <button className="btn" onClick={() => playFrom()}>From the very start</button>}</div>
+                <div className="btns">{now.halt === 'end' ? <button className="btn primary" onClick={again} data-act="play-end-again">Play again</button> : <button className="btn primary" onClick={() => goToBlock(homeOf(editor.peek(), now.spot))} data-act="play-mend">Go to that place</button>}{before && <button className="btn" onClick={back}>Back to the last choice</button>}{from && <button className="btn" onClick={() => playFrom()}>From the very start</button>}</div>
               </div>
             )}
           </div>

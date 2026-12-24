@@ -12,23 +12,31 @@ export async function exportGame(kind: GameFile): Promise<void> {
   const s = app.getState().script;
   if (!s) return;
   const blocks = editor.getBlocks(), name = safeName(s.title);
+  let more = '';
   try {
     let r: Awaited<ReturnType<ReturnType<typeof platform>['saveFile']>>;
     if (kind === 'ink') r = await platform().saveFile(`${name}.ink`, 'text/plain', (await import('./ink')).writeInk(s.title, blocks, s.game));
     else if (kind === 'yarn') r = await platform().saveFile(`${name}.yarn`, 'text/plain', (await import('./yarn')).writeYarn(s.title, blocks, s.game));
     else {
-      const { lineRows, linesCsv, linesXlsx, parts } = await import('./lines'), rows = lineRows(blocks, s.game);
+      const { cutLines, lineRows, linesCsv, linesXlsx, parts } = await import('./lines'), rows = lineRows(blocks, s.game);
       if (!rows.length) { toast('There are no lines yet.'); return; }
       if (kind === 'csv') r = await platform().saveFile(`${name} lines.csv`, 'text/csv', linesCsv(rows));
-      else if (kind === 'xlsx') r = await platform().saveBytes(`${name} lines.xlsx`, EXCEL, linesXlsx(s.title, rows));
-      else {
+      else if (kind === 'xlsx') {
+        const n = cutLines(rows);
+        if (n) more = ` ${n} ${n === 1 ? 'line is' : 'lines are'} longer than an Excel cell can hold and ${n === 1 ? 'was' : 'were'} cut there. The CSV file has every word.`;
+        r = await platform().saveBytes(`${name} lines.xlsx`, EXCEL, linesXlsx(s.title, rows));
+      } else {
         const list = parts(rows);
         if (!list.length) { toast('Nobody says anything yet, so there is nothing to record.'); return; }
         const { voiceDocx, voicePdf } = await import('./voice');
-        r = kind === 'voice-pdf' ? await platform().saveBytes(`${name} recording script.pdf`, 'application/pdf', await voicePdf(s.title, list, await loadPdfFonts(), s.paper)) : await platform().saveBytes(`${name} recording script.docx`, WORD, voiceDocx(s.title, list, s.paper));
+        if (kind === 'voice-pdf') {
+          const { bytes, odd } = await voicePdf(s.title, list, await loadPdfFonts(), s.paper);
+          if (odd) more = ` ${odd} ${odd === 1 ? 'letter has' : 'letters have'} no shape in the app’s font and ${odd === 1 ? 'is' : 'are'} printed as “?”.`;
+          r = await platform().saveBytes(`${name} recording script.pdf`, 'application/pdf', bytes);
+        } else r = await platform().saveBytes(`${name} recording script.docx`, WORD, voiceDocx(s.title, list, s.paper));
       }
     }
-    if (r === 'saved') toast(SAID[kind]);
+    if (r === 'saved' || (more && r !== 'cancelled')) toast(`${SAID[kind]}${more}`);
     if (r !== 'cancelled') { closeSheet(); platform().buzz('confirm'); }
   } catch (e) { console.error(e); toast('The file could not be made.'); }
 }

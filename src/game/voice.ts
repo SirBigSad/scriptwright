@@ -17,42 +17,56 @@ const example = (p: Part): string => { const r = p.scenes[0]?.rows[0]; return r 
 const count = (p: Part): string => `${p.lines} ${p.lines === 1 ? 'line' : 'lines'}, ${p.words} ${p.words === 1 ? 'word' : 'words'}`;
 const how = (r: LineRow): string => (r.how ? `(${r.how})` : '');
 
-export async function voicePdf(title: string, list: readonly Part[], fonts: PdfFonts, paper: Paper): Promise<Uint8Array> {
+/** Lines cut to so many, the last one ending with "…" when there was more. */
+export function shorten(lines: readonly string[], most: number, width: number): string[] {
+  if (lines.length <= most) return [...lines];
+  // The font has no … of its own: it is printed as three dots, which have to fit too.
+  const last = lines[most - 1], room = Math.max(1, width - 3);
+  return [...lines.slice(0, most - 1), `${(last.length > room ? last.slice(0, room).replace(/[\ud800-\udbff]$|\s+\S*$/, '') : last).trimEnd()}…`];
+}
+const cutTo = (t: string, most: number): string => (t.length > most ? shorten([t, ''], 1, most)[0] : t);
+
+/** `odd`: letters the font cannot draw, printed as "?". */
+export async function voicePdf(title: string, list: readonly Part[], fonts: PdfFonts, paper: Paper): Promise<{ bytes: Uint8Array; odd: number }> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit); doc.setTitle(`${title}: recording script`); doc.setCreator('Scriptwright'); doc.setProducer('Scriptwright');
   const regular = await doc.embedFont(fonts.regular, { subset: true }), bold = await doc.embedFont(fonts.bold, { subset: true }), italic = await doc.embedFont(fonts.italic, { subset: true });
   const W = PAPER[paper].w * IN, H = PAPER[paper].h * IN, L = 0.9 * IN, R = W - 0.75 * IN, INK = rgb(0, 0, 0), SOFT = rgb(0.36, 0.36, 0.36), RULE = rgb(0.72, 0.72, 0.72);
   const TX = L + 1.45 * IN, WORDS = 12, SMALL = 9;
   const wide = (size: number, w = R - TX): number => Math.floor(w / (size * 0.6));
-  let pg: PDFPage | null = null, y = 0, no = 0;
-  const put = (t: string, x: number, at: number, size: number, font: PDFFont, color = INK) => { const s = safe(font, t); if (s.trim()) pg!.drawText(s, { x, y: at, size, font, color }); };
+  let pg: PDFPage | null = null, y = 0, no = 0, odd = 0;
+  const asks = (t: string): number => t.split('?').length - 1;
+  const put = (t: string, x: number, at: number, size: number, font: PDFFont, color = INK, counted = true) => { const s = safe(font, t); if (counted) odd += asks(s) - asks(t); if (s.trim()) pg!.drawText(s, { x, y: at, size, font, color }); };
   const page = (p: Part) => {
     pg = doc.addPage([W, H]); no++;
-    put(title.slice(0, 50), L, H - 0.55 * IN, SMALL, regular, SOFT);
-    const right = `${p.who}  ${no}`; put(right, R - right.length * SMALL * 0.6, H - 0.55 * IN, SMALL, regular, SOFT);
+    put(cutTo(title, 50), L, H - 0.55 * IN, SMALL, regular, SOFT, doc.getPageCount() === 1);
+    const right = `${cutTo(p.who, 34)}  ${no}`; put(right, R - right.length * SMALL * 0.6, H - 0.55 * IN, SMALL, regular, SOFT, false);
     y = H - 0.95 * IN;
   };
+  /** Room for one more line, on a new page when this one is full. */
+  const down = (p: Part, high: number) => { if (y - high < 0.6 * IN) page(p); y -= high; };
   for (const p of list) {
     no = 0; page(p);
-    y -= 14; put(p.who, L, y, 20, bold); y -= 18; put(count(p), L, y, 10, regular, SOFT);
+    wrapText(p.who, wide(20, R - L)).forEach((l, k) => { y -= k ? 22 : 14; put(l, L, y, 20, bold); }); y -= 18; put(count(p), L, y, 10, regular, SOFT);
     for (const l of wrapText(`${intro}${example(p)}`, wide(10, R - L))) { y -= 13; put(l, L, y, 10, regular, SOFT); }
     y -= 10;
     for (const s of p.scenes) {
       s.rows.forEach((r, k) => {
-        const before = wrapText(r.before, wide(SMALL)).slice(0, 3), only = r.when ? wrapText(`${r.when}.`, wide(SMALL)).slice(0, 2) : [];
-        const said = how(r) ? wrapText(how(r), wide(10)) : [], words = r.text.split('\n').flatMap((t) => wrapText(t, wide(WORDS)));
+        // What comes before only gives the actor their bearings, so it may be shortened. The conditions may not.
+        const before = shorten(wrapText(r.before, wide(SMALL)), 3, wide(SMALL)), only = r.when ? wrapText(`${r.when}.`, wide(SMALL)) : [];
+        const said = how(r) ? wrapText(how(r), wide(10)) : [], words = r.text.split('\n').flatMap((t) => wrapText(t, wide(WORDS))), name = k ? [] : wrapText(s.name, wide(11, R - L));
         const high = (before.length + only.length) * 12 + said.length * 13 + words.length * 17 + 40, first = k === 0;
-        if (y - high - (first ? 34 : 0) < 0.6 * IN) page(p);
-        if (first) { y -= 24; put(wrapText(s.name, wide(11, R - L))[0], L, y, 11, bold); y -= 6; pg!.drawLine({ start: { x: L, y }, end: { x: R, y }, thickness: 1, color: INK }); y -= 4; }
+        // Something longer than a page begins where it stands and goes on over the page.
+        if (y - Math.min(high, 5 * IN) - (first ? 21 + name.length * 13 : 0) < 0.6 * IN) page(p);
+        if (first) { y -= 11; for (const l of name) { y -= 13; put(l, L, y, 11, bold); } y -= 6; pg!.drawLine({ start: { x: L, y }, end: { x: R, y }, thickness: 1, color: INK }); y -= 4; }
         else { pg!.drawLine({ start: { x: L, y }, end: { x: R, y }, thickness: 0.5, color: RULE }); y -= 2; }
-        const top = y;
-        for (const l of only) { y -= 12; put(l, TX, y, SMALL, italic, SOFT); }
-        for (const l of before) { y -= 12; put(l, TX, y, SMALL, italic, SOFT); }
-        for (const l of said) { y -= 13; put(l, TX, y, 10, regular); }
-        for (const l of words) { if (y - 17 < 0.6 * IN) page(p); y -= 17; put(l, TX, y, WORDS, bold); }
-        put(r.id, L, Math.min(top, H) - 12, 9.5, bold);
+        put(r.id, L, y - 12, 9.5, bold);
+        for (const l of only) { down(p, 12); put(l, TX, y, SMALL, italic, SOFT); }
+        for (const l of before) { down(p, 12); put(l, TX, y, SMALL, italic, SOFT); }
+        for (const l of said) { down(p, 13); put(l, TX, y, 10, regular); }
+        for (const l of words) { down(p, 17); put(l, TX, y, WORDS, bold); }
         // Room to note the takes: which were recorded, and which is the one.
-        y -= 17; put('Takes', TX, y + 2, 8, regular, SOFT);
+        down(p, 17); put('Takes', TX, y + 2, 8, regular, SOFT);
         for (let t = 0; t < TAKES; t++) { pg!.drawRectangle({ x: TX + 34 + t * 24, y: y - 1, width: 12, height: 11, borderColor: RULE, borderWidth: 0.8 }); put(String(t + 1), TX + 37.6 + t * 24, y + 1.5, 7, regular, SOFT); }
         put('Notes', TX + 160, y + 2, 8, regular, SOFT);
         pg!.drawLine({ start: { x: TX + 190, y: y - 1 }, end: { x: R, y: y - 1 }, thickness: 0.5, color: RULE });
@@ -61,7 +75,7 @@ export async function voicePdf(title: string, list: readonly Part[], fonts: PdfF
     }
   }
   if (!list.length) doc.addPage([W, H]);
-  return doc.save({ useObjectStreams: false });
+  return { bytes: await doc.save({ useObjectStreams: false }), odd };
 }
 
 /** The same as a Word file: a table for each scene, with an empty column for the takes. */

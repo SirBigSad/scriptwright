@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { editBlock, makeBlock as B } from './ast';
 import type { Block } from './ast';
 import { bookCues, dictateProse, sentences } from './aloud';
-import { MATTER, bookHeads, bookWords, changeBook, chapterNumbers, chapters, countWord, isBreak, joinChapter, pace, placeFor, roleOf, splitChapter, tidyBook } from './book';
+import { MATTER, bookHeads, bookWords, changeBook, chapterNumbers, chapters, countWord, fillMatter, isBreak, joinChapter, pace, placeFor, roleOf, splitChapter, tidyBook } from './book';
 import { allCurly, checkBook, oneSpace, quotesIn } from './bookcheck';
 import { becomes, cutAt, headingOf, marked, paragraphs, proseBlocks, smarten } from './prose';
 
@@ -128,4 +128,9 @@ describe('a book read aloud and spoken', () => {
     expect(dictateProse('she waited comma alone full stop new paragraph open quote well close quote he said full stop scene break new chapter it rained')).toEqual([
       { type: 'action', text: 'She waited, alone.' }, { type: 'action', text: '“Well” he said.' }, { type: 'transition', text: '' }, { type: 'scene', text: '' }, { type: 'action', text: 'It rained' }]);
   });
+});
+
+it('a writer’s name goes into the copyright page as it is, whatever signs it has', () => {
+  expect(fillMatter('Copyright © {year} {author}', '2026', "A$$ap $& $' $` Lee")).toBe("Copyright © 2026 A$$ap $& $' $` Lee");
+  expect([fillMatter('Copyright © {year} {author}', '2026', ''), fillMatter('For ', '2026', '')]).toEqual(['Copyright © 2026', 'For ']);
 });

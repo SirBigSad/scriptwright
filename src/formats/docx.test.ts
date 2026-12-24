@@ -113,6 +113,13 @@ describe('Word files (.docx)', () => {
     const back = readDocx(docx(p('INT. A - DAY') + `<w:tbl><w:tr>${cell(p('JO'), p('Left.'))}${cell(p('SAM'), p('(loud)'), p('Right.'))}</w:tr></w:tbl>` + p('After.')));
     expect(read(back.blocks)).toEqual(['scene|INT. A - DAY', 'character|JO|L', 'dialogue|Left.|L', 'character|SAM|R', 'paren|(loud)|R', 'dialogue|Right.|R', 'action|After.']);
   });
+  it('a table inside a cell stays with that cell, and a footnote is a note that parts no speech from its name', () => {
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', cell = (...ps: string[]) => `<w:tc>${ps.join('')}</w:tc>`, two = (a: string, b: string) => `<w:tbl><w:tr>${a}${b}</w:tr></w:tbl>`;
+    const back = readDocx(docx(p('INT. A - DAY') + two(cell(p('JO'), two(cell(p('Left.')), cell(p('More.')))), cell(p('SAM'), p('Right.')))));
+    expect(read(back.blocks)).toEqual(['scene|INT. A - DAY', 'character|JO|L', 'dialogue|Left.|L', 'dialogue|More.|L', 'character|SAM|R', 'dialogue|Right.|R']);
+    const noted = readDocx(zipSync({ 'word/document.xml': strToU8(`<w:document ${W}><w:body>${p('INT. A - DAY')}<w:p><w:r><w:t>MAYA</w:t><w:footnoteReference w:id="1"/></w:r></w:p>${p('Not again.')}</w:body></w:document>`), 'word/footnotes.xml': strToU8(`<w:footnotes ${W}><w:footnote w:id="1">${p('Said twice')}</w:footnote></w:footnotes>`) }));
+    expect(read(noted.blocks)).toEqual(['scene|INT. A - DAY', 'character|MAYA', 'note|Said twice', 'dialogue|Not again.']);
+  });
   it('says plainly when the file is not a Word file', () => {
     expect(() => readDocx(strToU8('just some text'))).toThrow('could not be opened');
     expect(() => readDocx(zipSync({ 'hello.txt': strToU8('hi') }))).toThrow('not a Word document');

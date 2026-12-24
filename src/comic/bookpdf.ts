@@ -6,7 +6,7 @@ import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, ReadingDirection, TextRenderingMode, clip, degrees, endPath, popGraphicsState, pushGraphicsState, rectangle, rgb, setLineWidth, setStrokingColor, setTextRenderingMode } from 'pdf-lib';
 import type { PDFFont, PDFImage, PDFPage, RGB } from 'pdf-lib';
 import type { Script } from '../model/ast';
-import { comicPages, pageName } from '../model/comic';
+import { BEFORE, beforePages, comicPages, pageName } from '../model/comic';
 import type { ComicPage } from '../model/comic';
 import { profileOf } from '../model/formats';
 import { PAGE_H, PAGE_W, STEP_NAMES, fitIn, openings, stepOf, wayOf } from '../model/planner';
@@ -34,7 +34,7 @@ export interface BookNeeds {
   tell?: (n: number, of: number) => void;
   signal?: AbortSignal;
 }
-export interface BookPdf { bytes: Uint8Array; sheets: number; /** Letters the font cannot draw. */ odd: number; /** Pictures that are not on this device. */ away: number }
+export interface BookPdf { bytes: Uint8Array; sheets: number; /** Letters the font cannot draw. */ odd: number; /** Pictures that are not on this device. */ away: number; /** Words stand above the first page heading, and are not in this file: they belong to no page that can be drawn. */ early: boolean }
 export class Stopped extends Error { constructor() { super('stopped'); } }
 
 const IN = 72, INK = rgb(0.1, 0.09, 0.08), SOFT = rgb(0.45, 0.42, 0.39), PAPER_C = rgb(1, 1, 1), EMPTY = rgb(0.945, 0.94, 0.93), HAIR = rgb(0.78, 0.76, 0.73);
@@ -232,40 +232,47 @@ export async function bookPdf(script: Script, need: BookNeeds, opts: BookOptions
   async function pack(): Promise<number> {
     const H = PAPER[script.paper].w * IN, W = PAPER[script.paper].h * IN, M = 34, SIZE = 9.5, CH = SIZE * 0.6, LEAD = 11.4, TOP = 62;
     const face = { regular: new Letters(await doc.embedFont(need.fonts.regular, { subset: true })), bold: new Letters(await doc.embedFont(need.fonts.bold, { subset: true })), italic: new Letters(await doc.embedFont(need.fonts.italic, { subset: true })), boldItalic: new Letters(await doc.embedFont(need.fonts.boldItalic, { subset: true })) };
-    const P = profileOf('comic', script.pageSet), parts: Line[][] = [];
-    for (const l of printable({ ...script, blocks: script.blocks }, P)) { if (l.kind === 'section') continue; if (l.kind === 'scene') parts.push([]); parts[parts.length - 1]?.push(l); }
+    const P = profileOf('comic', script.pageSet), parts: Line[][] = [], early: Line[] = [];
+    for (const l of printable({ ...script, blocks: script.blocks }, P)) { if (l.kind === 'section') continue; if (l.kind === 'scene') parts.push([]); (parts[parts.length - 1] ?? early).push(l); }
     let n = 0;
+    /** A sheet with its heading, and some rows of the script at the left. */
+    const sheet = (part: readonly Row[], right: string): PDFPage => {
+      const pg = doc.addPage([W, H]);
+      pg.drawText(fitTo(type, type.fit(title), W - 2 * M - 220, 9), { x: M, y: H - 36, size: 9, font: type.font, color: SOFT });
+      pg.drawText(right, { x: W - M - type.width(right, 9), y: H - 36, size: 9, font: type.font, color: INK });
+      pg.drawLine({ start: { x: M, y: H - 44 }, end: { x: W - M, y: H - 44 }, thickness: 0.5, color: HAIR });
+      part.forEach((r, row) => {
+        let x = M + r.x * CH;
+        for (const u of r.runs) {
+          const f = face[u.bold && u.italic ? 'boldItalic' : u.bold ? 'bold' : u.italic ? 'italic' : 'regular'], t = f.fit(u.text), y = H - TOP - (row + 0.8) * LEAD;
+          if (t.trim()) { pg.drawText(t, { x, y, size: SIZE, font: f.font, color: INK }); if (u.underline) pg.drawLine({ start: { x, y: y - 1.5 }, end: { x: x + t.trimEnd().length * CH, y: y - 1.5 }, thickness: 0.6, color: INK }); }
+          x += t.length * CH;
+        }
+      });
+      n++;
+      return pg;
+    };
+    // What stands above the first page heading comes first, with no rough beside it: it is on no page.
+    if (early.length) cutRows(flow(early, Math.floor((W - 2 * M) / CH)), Math.floor((H - TOP - M) / LEAD)).forEach((part, s) => sheet(part, `${BEFORE}${s ? ', continued' : ''}`));
     for (let i = 0; i < pages.length; i++) {
       const p = pages[i], { L, art, sketches } = await drawn(p), wide = L.plan.w > PAGE_W, roomH = H - TOP - M, k = Math.min(roomH / L.plan.h, (wide ? 400 : 330) / L.plan.w), rw = L.plan.w * k, cols = Math.floor((W - 2 * M - rw - 26) / CH);
       const rows = flow(p.omitted ? [{ kind: 'action', runs: [{ text: `${pageName(p)} is left out of the book.` }] }] : parts[i] ?? [], cols), per = Math.floor(roomH / LEAD);
       const cuts = cutRows(rows, per);
       cuts.forEach((part, s) => {
-        const pg = doc.addPage([W, H]), name = `${pageName(p)}${s ? ', continued' : ''}`, step = stepOf(comic, p.id), right = `${name}${step === 'script' ? '' : `, ${STEP_NAMES[step].toLowerCase()}`}`;
-        pg.drawText(fitTo(type, type.fit(title), W - 2 * M - 220, 9), { x: M, y: H - 36, size: 9, font: type.font, color: SOFT });
-        pg.drawText(right, { x: W - M - type.width(right, 9), y: H - 36, size: 9, font: type.font, color: INK });
-        pg.drawLine({ start: { x: M, y: H - 44 }, end: { x: W - M, y: H - 44 }, thickness: 0.5, color: HAIR });
-        part.forEach((r, row) => {
-          let x = M + r.x * CH;
-          for (const u of r.runs) {
-            const f = face[u.bold && u.italic ? 'boldItalic' : u.bold ? 'bold' : u.italic ? 'italic' : 'regular'], t = f.fit(u.text), y = H - TOP - (row + 0.8) * LEAD;
-            if (t.trim()) { pg.drawText(t, { x, y, size: SIZE, font: f.font, color: INK }); if (u.underline) pg.drawLine({ start: { x, y: y - 1.5 }, end: { x: x + t.trimEnd().length * CH, y: y - 1.5 }, thickness: 0.6, color: INK }); }
-            x += t.length * CH;
-          }
-        });
-        const x = W - M - rw, top = H - TOP + 4;
+        const name = `${pageName(p)}${s ? ', continued' : ''}`, step = stepOf(comic, p.id), right = `${name}${step === 'script' ? '' : `, ${STEP_NAMES[step].toLowerCase()}`}`;
+        const pg = sheet(part, right), x = W - M - rw, top = H - TOP + 4;
         drawPage(pg, L, script, sketches, art, { x, top, k }, look, type);
         pg.drawRectangle({ x, y: top - L.plan.h * k, width: rw, height: L.plan.h * k, borderColor: HAIR, borderWidth: 0.6 });
-        n++;
       });
       await breath();
     }
     type.odd += Object.values(face).reduce((t, f) => t + f.odd, 0);
     return n;
   }
-  if (!pages.length) throw new Error('empty');
+  if (!sheets) throw new Error('empty');
   const bytes = await doc.save({ useObjectStreams: false, objectsPerTick: 60 });
   if (need.signal?.aborted) throw new Stopped();
-  return { bytes, sheets, odd: type.odd, away };
+  return { bytes, sheets, odd: type.odd, away, early: opts.kind !== 'pack' && !!beforePages(script.blocks) };
 }
 /** As much of a line as fits. */
 function fitTo(type: Letters, t: string, w: number, size: number): string {

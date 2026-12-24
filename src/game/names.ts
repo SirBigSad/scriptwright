@@ -28,4 +28,4 @@ export function codeNames(story: Story): CodeNames {
 export const known = (tests: readonly Test[] | undefined, vars: ReadonlyMap<string, GameVar>): Test[] => (tests ?? []).filter((t) => t.seen || vars.has(t.var));
 /** One line: no line breaks, no doubled spaces. */
 export const oneLine = (t: string): string => t.replace(/\s+/g, ' ').trim();
-export const sceneTitle = (s: Pick<StoryScene, 'n' | 'name'>): string => `Scene ${s.n}${s.name ? `: ${oneLine(s.name)}` : ''}`;
+export const sceneTitle = (s: Pick<StoryScene, 'n' | 'name'>): string => !s.n ? oneLine(s.name) : `Scene ${s.n}${s.name ? `: ${oneLine(s.name)}` : ''}`;

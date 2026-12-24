@@ -3,7 +3,7 @@
 // are in src/model/book.ts; the makers of pages and files are in src/book/, fetched only when asked for.
 import { emptyTitlePage, makeBlock, newScript, now } from '../model/ast';
 import type { Block } from '../model/ast';
-import { MATTER, changeBook, joinChapter, langOf, placeFor } from '../model/book';
+import { MATTER, changeBook, fillMatter, joinChapter, langOf, placeFor } from '../model/book';
 import type { BookData } from '../model/book';
 import { profileOf } from '../model/formats';
 import { isZip, platform } from '../platform';
@@ -70,8 +70,7 @@ export function addMatter(name: string): void {
   const m = MATTER.find((x) => x.name === name), s = app.getState().script;
   if (!m || !s) return;
   const blocks = editor.getBlocks(), before = placeFor(blocks, name), i = before ? blocks.findIndex((b) => b.id === before) : blocks.length;
-  const fill = (t: string) => t.replace('{year}', now().slice(0, 4)).replace('{author}', s.titlePage.author?.trim() ?? '').trimEnd() + (/ $/.test(t) && !/\{/.test(t) ? ' ' : '');
-  const lines: Block[] = m.start.map((t) => makeBlock('action', fill(t)));
+  const lines: Block[] = m.start.map((t) => makeBlock('action', fillMatter(t, now().slice(0, 4), s.titlePage.author?.trim() ?? '')));
   apply([...blocks.slice(0, i), makeBlock('scene', name), ...lines, ...blocks.slice(i)]);
   closeSheet();
   goToBlock(lines[0].id);

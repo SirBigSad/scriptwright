@@ -1,16 +1,19 @@
 // Playing a story, what is certainly wrong with one, how long it is, and the lists of its lines.
+import { readFileSync } from 'node:fs';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { describe, expect, it } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
 import { Compiler } from 'inkjs/full';
 import type { Block, BlockType } from '../model/ast';
-import { lineIds, setLine, storyOf } from '../model/game';
+import { OPENING, OPENING_NAME, homeOf, lineIds, setLine, storyOf } from '../model/game';
 import type { GameData, GameLine, GameVar } from '../model/game';
 import { coverage, pick, seenIn, start } from './engine';
 import { lengthOf, warnings } from './flow';
 import { writeInk } from './ink';
-import { COLUMNS, lineRows, linesCsv, linesXlsx, parts, plainCell } from './lines';
+import { CELL_MOST, COLUMNS, cutLines, lineRows, linesCsv, linesXlsx, parts, plainCell } from './lines';
+import { cardsOf, drawMap } from './layout';
 import { codeNames } from './names';
-import { voiceDocx } from './voice';
+import { shorten, voiceDocx, voicePdf } from './voice';
 import { writeYarn } from './yarn';
 
 const T = '2026-01-01T00:00:00.000Z';
@@ -142,5 +145,56 @@ describe('files', () => {
     const doc = strFromU8(unzipSync(voiceDocx('N', p, 'a4'))['word/document.xml']);
     expect(doc).toContain('Hm.');
     expect(doc).toContain(lineIds(blocks, g).get('d3')!);
+  });
+});
+
+describe('words above the first scene heading', () => {
+  const blocks = [B('note', 'A note.'), B('character', 'KAY', 'k0'), B('dialogue', 'Spoken first.', 'd0'), B('scene', 'Barks: road'), B('character', 'KAY'), B('dialogue', 'Hm.'), B('scene', 'Door', 'sc'), B('dialogue', 'Later.', 'd9'), B('transition', '', 'e9')], g = game({ e9: { to: 'end' } });
+  it('are in every file, with the ids they always had', () => {
+    const rows = lineRows(blocks, g);
+    expect(rows[0]).toMatchObject({ id: lineIds(blocks, g).get('d0'), scene: OPENING_NAME, text: 'Spoken first.' });
+    expect(linesCsv(rows)).toContain('Spoken first.');
+    expect(parts(rows).find((p) => p.who === 'KAY')!.scenes[0].name).toBe(OPENING_NAME);
+    for (const f of [writeInk('T', blocks, g), writeYarn('T', blocks, g)]) { expect(f).toContain(lineIds(blocks, g).get('d0')); expect(f).toContain('before_the_first_scene'); }
+  });
+  it('open the story, are no fault, and are not counted as a scene', () => {
+    expect(warnings(blocks, g)).toEqual([]);
+    expect(lengthOf(blocks, g)).toMatchObject({ scenes: 1, endings: 1, lines: 3 });
+    const story = storyOf(blocks, g), s = start(story);
+    expect([s.halt, s.log.length]).toEqual(['end', 5]);
+    expect(coverage(story, new Set(seenIn(s)))).toMatchObject({ scenes: [1, 1], lines: [2, 2], left: [] });
+    expect([homeOf(blocks, OPENING), homeOf(blocks, 'sc')]).toEqual(['k0', 'sc']);
+    const map = drawMap(cardsOf(blocks, g));
+    expect(map.at.get(OPENING)).toMatchObject({ start: true, reached: true });
+    expect(map.lines).toMatchObject([{ from: OPENING, to: 'sc' }]);
+  });
+  it('and without any, nothing is added: an empty line, a note or a part is no story', () => {
+    const rest = blocks.slice(3);
+    for (const more of [[], [B('action', '  ')], [B('note', 'x'), B('section', 'Part One')], [B('character', 'KAY')]]) expect(writeInk('T', [...more, ...rest], g)).toBe(writeInk('T', rest, g));
+  });
+});
+
+describe('long lines', () => {
+  it('an Excel cell is cut at what Excel holds, before the signs are marked and never inside a letter', () => {
+    const row = (text: string) => ({ ...lineRows([B('scene', 'A'), B('dialogue', 'x')], undefined)[0], text });
+    const cell = (text: string) => /<t xml:space="preserve">([^<]*)<\/t><\/is><\/c><c r="E2"/.exec(strFromU8(unzipSync(linesXlsx('T', [row(text)]))['xl/worksheets/sheet1.xml']))![1].replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+    const signs = '&<'.repeat(16383);
+    expect(cell(signs)).toBe(signs); expect(cutLines([row(signs)])).toBe(0);
+    expect(cell(`${signs}aaa`)).toBe(`${signs}a`); expect(cutLines([row(`${signs}aaa`), row('b')])).toBe(1);
+    const face = `${'a'.repeat(CELL_MOST - 1)}🙂`;
+    expect(cell(face)).toBe('a'.repeat(CELL_MOST - 1)); expect(linesCsv([row(face)])).toContain(face);
+  });
+  it('the recording script keeps every condition and the whole name of a scene, and says what it could not draw', async () => {
+    const F = (n: string) => new Uint8Array(readFileSync(`public/fonts/CourierPrime-${n}.ttf`)), fonts = { regular: F('Regular'), bold: F('Bold'), italic: F('Italic'), boldItalic: F('BoldItalic') };
+    const vars = Array.from({ length: 9 }, (_, k) => V(`v${k}`, `Has the rusty key number ${k}`, 'flag', false)), name = `The cellar ${'under the old mill '.repeat(8)}at last`;
+    const blocks = [B('scene', name), B('action', 'The rain comes down. '.repeat(40)), B('character', 'KAY', 'k'), B('dialogue', 'Hello 東京. Why?')], rows = lineRows(blocks, game({ k: { if: vars.map((v) => ({ var: v.id, op: 'is' as const, value: true })) } }, vars));
+    const { bytes, odd } = await voicePdf('T', parts(rows), fonts, 'letter');
+    expect(odd).toBe(2);
+    const doc = await pdfjs.getDocument({ data: bytes.slice(), useSystemFonts: false }).promise, text = (await (await doc.getPage(1)).getTextContent()).items.map((x) => ('str' in x ? x.str : '')).join(' ').replace(/\s+/g, ' ');
+    expect(text).toContain(rows[0].when); expect(text).toContain(`Scene 1: ${name}`); expect(text).toMatch(/The rain comes down[^)]*\.\.\. Hello \?\?\. Why\?/);
+    expect(shorten(['one two', 'three four', 'five'], 2, 10)).toEqual(['one two', 'three…']); expect(shorten(['a', 'b'], 2, 10)).toEqual(['a', 'b']);
+    // A condition longer than a page goes on over the page.
+    const long = await voicePdf('T', parts([{ ...rows[0], when: 'Only if this holds and '.repeat(400) }]), fonts, 'letter');
+    expect((await pdfjs.getDocument({ data: long.bytes.slice(), useSystemFonts: false }).promise).numPages).toBeGreaterThan(2);
   });
 });

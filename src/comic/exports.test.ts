@@ -8,7 +8,9 @@ import { sampleComic } from '../guide/samples';
 import { cleanRuns, letterPages, letteringDocx, letteringRtf } from '../formats/letterer';
 import { makeBlock as B, newScript } from '../model/ast';
 import type { Block, Script } from '../model/ast';
+import { checkFormat } from '../features/check';
 import { comicPages } from '../model/comic';
+import { profileOf } from '../model/formats';
 import type { Way } from '../model/planner';
 import { COMIC_H, COMIC_W, Stopped, bookPdf, cutRows } from './bookpdf';
 import type { BookNeeds, BookOptions } from './bookpdf';
@@ -113,5 +115,23 @@ describe('the rough book as a PDF', () => {
     const r = (keep: boolean) => ({ x: 0, runs: [{ text: 'x' }], keep });
     expect(cutRows([r(false), r(false), r(false), r(true), r(false)], 4).map((x) => x.length)).toEqual([3, 2]);
     expect(cutRows([], 4)).toEqual([[]]);
+  });
+});
+
+describe('words above the first page heading', () => {
+  const early = [B('character', 'MINA'), B('dialogue', 'Spoken first.'), B('action', 'A dark sea.')], rest = [B('scene', ''), B('shot', ''), B('character', 'OTTO'), B('dialogue', 'Later.')];
+  it('are lettered first, and change nothing where there are none', () => {
+    const p = letterPages([...early, ...rest]);
+    expect(p.map((x) => x.head)).toEqual(['BEFORE PAGE ONE', 'PAGE ONE']); expect(p[0].panels[0].lines[0]).toMatchObject({ no: 1, who: 'MINA', runs: [{ text: 'Spoken first.' }] });
+    expect(letterPages([B('action', ' '), B('section', 'One'), ...rest]).map((x) => x.head)).toEqual(['PAGE ONE']);
+    const s = comic([...early, ...rest]); expect(letteringRtf(s)).toContain('Spoken first.'); expect(strFromU8(unzipSync(letteringDocx(s))['word/document.xml'])).toContain('Spoken first.');
+  });
+  it('stand on a sheet of their own in the artist’s pack; the drawn book says it has not got them', async () => {
+    const s = comic([...early, ...rest]), pack = await make({ s, rows: new Map() }, { kind: 'pack' }), { pages } = await open(pack.bytes);
+    expect(pack).toMatchObject({ sheets: 2, early: false }); expect(pages[0].text).toMatch(/Before page one.*Spoken first\..*A dark sea\./); expect(pages[1].text).toMatch(/PAGE ONE/);
+    for (const kind of ['single', 'facing', 'sheet'] as const) expect((await make({ s, rows: new Map() }, { kind })).early).toBe(true);
+    expect((await make({ s: comic(rest), rows: new Map() })).early).toBe(false);
+    expect(checkFormat(s.blocks, profileOf('comic')).filter((x) => x.kind === 'early').map((x) => x.blockId)).toEqual([early[0].id]);
+    expect(checkFormat(rest, profileOf('comic')).some((x) => x.kind === 'early')).toBe(false);
   });
 });

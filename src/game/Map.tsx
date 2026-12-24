@@ -2,6 +2,7 @@
 // Drag a dot to a scene to link it, or to an empty place for a new scene. On a small phone the same
 // story is a list. The scene the caret is in is the one that is chosen, here and in the script.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { OPENING, RUNS_ON, homeOf, sceneWords } from '../model/game';
 import { sceneOf } from '../model/rules';
 import { editor, goToBlock, openSheet, undo } from '../ui/actions';
 import { IconUndo } from '../ui/icons';
@@ -18,6 +19,8 @@ export interface WideStory { onMenu: (e: React.MouseEvent, menu: { title: string
 const Ico = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 export const PLAY = 'M8 5.5v13l10-6.5z', PLUS = 'M12 5v14M5 12h14', MINUS = 'M5 12h14', FIT = 'M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4', TIDY = 'M4 6h6v5H4zM14 4h6v5h-6zM14 15h6v5h-6zM10 8.5h2a2 2 0 0 1 2 2v5a2 2 0 0 0 0 2', THINGS = 'M7 4h10v17l-5-4-5 4z', WRITE = 'M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z', CARD = 'M4 5h16v14H4zM8 10h8M8 14h5';
 
+/** To a scene, or to the first line of what stands before them all. */
+const goHome = (id: string) => goToBlock(homeOf(editor.peek(), id));
 /** The story as it stands. Beside the writing it waits for a pause, so a letter never waits for the map. */
 export function useTold(small: boolean): { told: Told; drawing: Drawing } {
   const blocks = useApp((s) => s.blocks), game = useApp((s) => s.script?.game);
@@ -33,13 +36,13 @@ export function useTold(small: boolean): { told: Told; drawing: Drawing } {
 }
 const ways = (n: number) => (n === 1 ? '1 way on' : `${n} ways on`);
 export const exitSays = (x: Exit, name: (id: string) => string): string => (x.kind === 'end' ? `Ending${x.text ? `: ${x.text}` : ''}` : x.kind === 'go' ? (x.to ? `→ ${name(x.to)}` : x.to === null ? `→ a scene that is gone${x.text ? ` (${x.text})` : ''}` : '→ nowhere yet') : x.text || 'A choice with no words');
-const cardSays = (c: Card): string => (c.barks !== undefined ? `Barks: ${c.name}, ${c.barks} ${c.barks === 1 ? 'line' : 'lines'}` : `Scene ${c.n}${c.name ? `, ${c.name}` : ''}. ${ways(c.all.length)}${c.reached ? '' : '. Nobody gets here yet'}${c.warns ? `. ${c.warns} to look at` : ''}`);
+const cardSays = (c: Card): string => (c.barks !== undefined ? `Barks: ${c.name}, ${c.barks} ${c.barks === 1 ? 'line' : 'lines'}` : `${c.n ? `Scene ${c.n}${c.name ? `, ${c.name}` : ''}` : c.name}. ${ways(c.all.length)}${c.reached ? '' : '. Nobody gets here yet'}${c.warns ? `. ${c.warns} to look at` : ''}`);
 
 export default function StoryMap({ wide, small = false }: { wide?: WideStory; small?: boolean }) {
-  const { told, drawing } = useTold(small), caret = useApp((s) => s.caret.i), scenes = useApp((s) => s.scenes), here = scenes[sceneOf(scenes, caret)]?.id ?? null;
+  const { told, drawing } = useTold(small), caret = useApp((s) => s.caret.i), scenes = useApp((s) => s.scenes), at = scenes[sceneOf(scenes, caret)]?.id, here = at ?? (drawing.at.has(OPENING) ? OPENING : null);
   const chosen = useStory((s) => s.list), list = !small && (chosen ?? (!wide && window.innerWidth < 400));
   if (useApp((s) => s.script?.format) !== 'game') return null;
-  const place = (id: string) => { const i = editor.peek().findIndex((b) => b.id === id); if (i >= 0) editor.place(i); };
+  const place = (id: string) => { const all = editor.peek(), i = all.findIndex((b) => b.id === homeOf(all, id)); if (i >= 0) editor.place(i); };
   const props = { told, drawing, here, wide, small, place };
   if (!told.cards.length && !told.barks.length) return (
     <div className="gs-none"><h2>No scenes yet</h2><p>A story for a game is made of scenes, and choices that lead from one to the next. Make the first scene, and watch the map grow as you write.</p>
@@ -58,7 +61,7 @@ function Top({ told, moved, list, wide }: { told: Told; moved: boolean; list: bo
   return (
     <header className="sm-top">
       <div className="seg" role="group" aria-label="How to show the story"><button className={list ? '' : 'on'} aria-pressed={!list} onClick={() => story.setState({ list: false })} data-act="map-map">Map</button><button className={list ? 'on' : ''} aria-pressed={list} onClick={() => story.setState({ list: true })} data-act="map-list">List</button></div>
-      <span className="sm-count" data-testid="map-count">{told.cards.length} {told.cards.length === 1 ? 'scene' : 'scenes'}{wide ? `, ${ends} ${ends === 1 ? 'ending' : 'endings'}` : ''}</span>
+      <span className="sm-count" data-testid="map-count">{told.cards.filter((c) => c.n).length} {told.cards.filter((c) => c.n).length === 1 ? 'scene' : 'scenes'}{wide ? `, ${ends} ${ends === 1 ? 'ending' : 'endings'}` : ''}</span>
       <span className="gap" />
       {!wide && <button className="tool" aria-label="Undo" disabled={!canUndo} onClick={undo} data-act="map-undo"><IconUndo /></button>}
       <button className={`tool word${bad ? ' warn' : ''}`} onClick={() => openSheet('story')} title="Check the story" data-act="map-check">{bad ? <><b>{bad}</b><span>to look at</span></> : <span>Nothing wrong</span>}</button>
@@ -174,7 +177,7 @@ function Canvas({ told, drawing, here, wide, small, place }: Props) {
     else if (d.kind === 'card') setHeld({ id: d.id, x: Math.max(0, p.x - d.dx), y: Math.max(0, p.y - d.dy) });
     else {
       const from = drawing.cards.find((c) => c.exits.some((x) => x.id === d.id))!, k = from.exits.findIndex((x) => x.id === d.id);
-      const over = drawing.cards.find((c) => c.barks === undefined && p.x >= c.x - 12 && p.x <= c.x + CARD_W + 12 && p.y >= c.y - 12 && p.y <= c.y + c.h + 12);
+      const over = drawing.cards.find((c) => c.barks === undefined && c.id !== OPENING && p.x >= c.x - 12 && p.x <= c.x + CARD_W + 12 && p.y >= c.y - 12 && p.y <= c.y + c.h + 12);
       setPull({ id: d.id, x1: from.x + CARD_W, y1: from.y + 58 + k * 26 + 13, x2: p.x, y2: p.y, over: over?.id ?? null });
     }
   };
@@ -211,9 +214,9 @@ function Canvas({ told, drawing, here, wide, small, place }: Props) {
     const k = e.key.toLowerCase();
     if (k === 'f') { e.preventDefault(); story.setState({ zoom: 0 }); }
     else if (!c) return;
-    else if (e.key === 'Enter') { e.preventDefault(); goToBlock(c.id); }
+    else if (e.key === 'Enter') { e.preventDefault(); goHome(c.id); }
     else if (k === 'p' && c.barks === undefined) { e.preventDefault(); playFrom(c.id); }
-    else if (k === 'n' && c.barks === undefined) { e.preventDefault(); addChoice(c.id); }
+    else if (k === 'n' && c.barks === undefined && c.n) { e.preventDefault(); addChoice(c.id); }
   };
   const cards = held ? drawing.cards.map((c) => (c.id === held.id ? { ...c, x: held.x, y: held.y } : c)) : drawing.cards;
   const inView = (a: number, b: number, c: number, d: number) => !many || !view || (c >= view[0] && a <= view[2] && d >= view[1] && b <= view[3]);
@@ -246,17 +249,17 @@ function Canvas({ told, drawing, here, wide, small, place }: Props) {
     </div>
   );
 }
-const nameOf = (d: Drawing, id: string): string => { const c = d.at.get(id); return c ? `Scene ${c.n}${c.name ? `: ${c.name}` : ''}` : 'a scene that is gone'; };
+const nameOf = (d: Drawing, id: string): string => { const c = d.at.get(id); return c ? sceneWords({ ...c, barks: false }) : 'a scene that is gone'; };
 
 /** What can be done with the chosen scene, under the thumb. */
 function Bar({ c }: { c: Card }) {
   const barks = c.barks !== undefined;
   return (
     <div className="sm-bar" role="toolbar" aria-label={cardSays(c)} data-testid="map-bar">
-      <button onClick={() => goToBlock(c.id)} data-act="map-write"><Ico d={WRITE} /><span>Write</span></button>
+      <button onClick={() => goHome(c.id)} data-act="map-write"><Ico d={WRITE} /><span>Write</span></button>
       {!barks && <button onClick={() => playFrom(c.id)} data-act="map-from"><Ico d={PLAY} /><span>Play from here</span></button>}
-      {!barks && <button onClick={() => addChoice(c.id)} data-act="map-choice"><Ico d={PLUS} /><span>Choice</span></button>}
-      <button onClick={() => openSheet('scene', c.id)} data-act="map-card"><Ico d={CARD} /><span>Card</span></button>
+      {!barks && c.n && <button onClick={() => addChoice(c.id)} data-act="map-choice"><Ico d={PLUS} /><span>Choice</span></button>}
+      {(barks || c.n) && <button onClick={() => openSheet('scene', c.id)} data-act="map-card"><Ico d={CARD} /><span>Card</span></button>}
     </div>
   );
 }
@@ -265,17 +268,17 @@ function CardBox({ c, on, tab, over, lifted, small, place, name }: { c: Placed; 
   const barks = c.barks !== undefined;
   return (
     <div className={`sm-card${on ? ' on here' : ''}${c.reached ? '' : ' alone'}${over ? ' over' : ''}${lifted ? ' lifted' : ''}${barks ? ' barks' : ''}${c.ends ? ' ends' : ''}`} style={{ left: c.x, top: c.y, width: CARD_W, height: c.h }} data-card-id={c.id} role="button" tabIndex={tab ? 0 : -1} aria-label={cardSays(c)} aria-pressed={on}
-      onClick={() => { if (small) goToBlock(c.id); else place(c.id); }} onDoubleClick={() => goToBlock(c.id)}>
+      onClick={() => { if (small) goHome(c.id); else place(c.id); }} onDoubleClick={() => goHome(c.id)}>
       <span className="sm-head">
-        <span className="sm-name">{barks ? null : <i>{c.n}</i>}<b>{c.name || (barks ? 'Barks' : 'No name yet')}</b>{c.warns > 0 && <em title={`${c.warns} to look at`}>{c.warns}</em>}</span>
+        <span className="sm-name">{barks || !c.n ? null : <i>{c.n}</i>}<b>{c.name || (barks ? 'Barks' : 'No name yet')}</b>{c.warns > 0 && <em title={`${c.warns} to look at`}>{c.warns}</em>}</span>
         <small>{c.start ? `Starts here. ${c.words}` : c.words || (barks ? '' : 'Nothing written yet')}</small>
       </span>
       {c.exits.map((x) => (
         <span key={x.id} className={`sm-row ${x.kind}${x.to === null ? ' gone' : ''}${x.open ? ' open' : ''}`} style={{ paddingLeft: 10 + x.deep * 12 }}>
-          <button className="sm-exit" tabIndex={-1} data-exit={x.id} onClick={(e) => { e.stopPropagation(); if (small) goToBlock(x.id); else { place(x.id); openSheet('line', x.id); } }} title={exitSays(x, name)}>
+          <button className="sm-exit" tabIndex={-1} data-exit={x.id} onClick={(e) => { e.stopPropagation(); if (x.id === RUNS_ON) place(x.to!); else if (small) goHome(x.id); else { place(x.id); openSheet('line', x.id); } }} title={exitSays(x, name)}>
             <i>{x.kind === 'choice' ? x.n : x.kind === 'end' ? '■' : '→'}</i><span>{x.kind === 'end' ? x.text || 'Ending' : x.kind === 'go' ? (x.to ? name(x.to) : x.to === null ? 'A scene that is gone' : 'Nowhere yet') : x.text || 'No words yet'}</span>{x.if && <u title="Only sometimes">if</u>}{x.once && <u title="Only once">1×</u>}
           </button>
-          {x.kind !== 'end' && <span className={`sm-port${x.to ? ' full' : ''}`} data-port={x.id} title={x.to ? 'Drag it to another scene to lead there' : 'Drag it to a scene, or to an empty place for a new one'} />}
+          {x.kind !== 'end' && x.id !== RUNS_ON && <span className={`sm-port${x.to ? ' full' : ''}`} data-port={x.id} title={x.to ? 'Drag it to another scene to lead there' : 'Drag it to a scene, or to an empty place for a new one'} />}
         </span>
       ))}
       {c.more > 0 && <span className="sm-row more">and {c.more} more</span>}
@@ -295,19 +298,19 @@ function List({ told, drawing, here, wide, place }: Props) {
         const bad = warn(c.id), barks = c.barks !== undefined, n = into.get(c.id) ?? 0;
         return (
           <article key={c.id} className={`sl-scene${c.id === here ? ' here' : ''}`} data-card-id={c.id} onContextMenu={(e) => { const m = wide && cardMenu(c.id); if (m) wide!.onMenu(e, m); }}>
-            <header><button className="sl-name" onClick={() => goToBlock(c.id)} title="Write this scene">{!barks && <i>{c.n}</i>}<span><b>{c.name || (barks ? 'Barks' : 'No name yet')}</b><small>{barks ? `${c.barks} ${c.barks === 1 ? 'bark' : 'barks'}, outside the path` : c.start ? 'The story starts here' : !c.reached ? 'Nobody gets here yet' : n === 1 ? '1 way leads here' : `${n} ways lead here`}</small></span></button>
-              {!barks && <button className="icon-btn" aria-label={`Play from scene ${c.n}`} title="Play from here" onClick={() => playFrom(c.id)} data-act="list-play"><Ico d={PLAY} /></button>}</header>
+            <header><button className="sl-name" onClick={() => goHome(c.id)} title="Write this scene">{!barks && c.n && <i>{c.n}</i>}<span><b>{c.name || (barks ? 'Barks' : 'No name yet')}</b><small>{barks ? `${c.barks} ${c.barks === 1 ? 'bark' : 'barks'}, outside the path` : c.start ? 'The story starts here' : !c.reached ? 'Nobody gets here yet' : n === 1 ? '1 way leads here' : `${n} ways lead here`}</small></span></button>
+              {!barks && <button className="icon-btn" aria-label={c.n ? `Play from scene ${c.n}` : 'Play from the start'} title="Play from here" onClick={() => playFrom(c.id)} data-act="list-play"><Ico d={PLAY} /></button>}</header>
             {c.all.map((x) => {
               const to = x.to;
               return (
                 <div key={x.id} className={`sl-exit ${x.kind}`} style={{ marginLeft: x.deep * 16 }}>
-                  <button onClick={() => { place(x.id); openSheet('line', x.id); }} data-exit={x.id}><i>{x.kind === 'choice' ? x.n : x.kind === 'end' ? '■' : '→'}</i><span>{x.kind === 'end' ? x.text || 'Ending' : x.kind === 'go' ? 'Goes on to' : x.text || 'A choice with no words'}{x.if && <u>if</u>}{x.once && <u>once</u>}</span></button>
+                  <button onClick={() => { if (x.id === RUNS_ON) { go(x.to!); return; } place(x.id); openSheet('line', x.id); }} data-exit={x.id}><i>{x.kind === 'choice' ? x.n : x.kind === 'end' ? '■' : '→'}</i><span>{x.kind === 'end' ? x.text || 'Ending' : x.kind === 'go' ? 'Goes on to' : x.text || 'A choice with no words'}{x.if && <u>if</u>}{x.once && <u>once</u>}</span></button>
                   {to ? <button className="sl-to" onClick={() => go(to)} aria-label={`Go to ${nameOf(drawing, to)}`}>→ {drawing.at.get(to)?.name || `Scene ${drawing.at.get(to)?.n}`}</button> : x.kind !== 'end' && (to === null || x.open) ? <button className="sl-to bad" onClick={() => openSheet('line', `${x.id}|to`)}>{to === null ? 'Its scene is gone' : 'Leads to…'}</button> : null}
                 </div>
               );
             })}
             {bad.length > 0 && <button className="sl-bad" onClick={() => openSheet('story')}>{bad[0].what}{bad.length > 1 ? ` And ${bad.length - 1} more.` : ''}</button>}
-            {!barks && <button className="sl-add" onClick={() => addChoice(c.id)} data-act="list-choice">Add a choice</button>}
+            {!barks && c.n && <button className="sl-add" onClick={() => addChoice(c.id)} data-act="list-choice">Add a choice</button>}
           </article>
         );
       })}

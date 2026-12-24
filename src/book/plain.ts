@@ -13,7 +13,7 @@ const mdText = (t: string): string => t.replace(/[\\`*_[\]<>]/g, '\\$&');
 const mdRuns = (runs: readonly Run[]): string => runs.map((r) => {
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(r.text)!, s = r.bold && r.italic ? '***' : r.bold ? '**' : r.italic || r.underline ? '*' : '';
   return m[2] ? `${m[1]}${s}${mdText(m[2])}${s}${m[3]}` : r.text;
-}).join('').replace(/^(\s*)([#+>~-]|\d+[.)])(?=\s|$)/, '$1\\$2');
+}).join('').replace(/^(\s*)([#+>~-])(?=\s|$)/, '$1\\$2').replace(/^(\s*\d+)([.)])(?=\s|$)/, '$1\\$2'); // "1986. It was" begins a list; 1986\. does not
 
 export function bookMarkdown(script: Script): string {
   const t = titleWords(script), out: string[] = [`# ${mdText(t.title)}`, ...(t.subtitle ? [`*${mdText(t.subtitle)}*`] : []), ...(t.author ? [`by ${mdText(t.author)}`] : [])];

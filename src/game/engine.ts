@@ -1,7 +1,7 @@
 // Plays a story: what is shown, which choices there are, what the game remembers. Every step gives a
 // new state and changes none, so going back is keeping the old one. The exported Ink does exactly the
 // same (src/game/agree.test.ts plays both side by side). Pure.
-import { startOf, valueFor } from '../model/game';
+import { OPENING, startOf, valueFor } from '../model/game';
 import type { Choice, Effect, GameVar, Node, Said, Story, Test, Value } from '../model/game';
 
 export type Shown =
@@ -110,7 +110,7 @@ export function coverage(story: Story, seen: ReadonlySet<string>): { lines: [num
   const out = { lines: [0, 0] as [number, number], choices: [0, 0] as [number, number], endings: [0, 0] as [number, number], scenes: [0, 0] as [number, number], left: [] as string[] };
   const one = (k: 'lines' | 'choices' | 'endings' | 'scenes', id: string) => { out[k][1]++; if (seen.has(id)) out[k][0]++; else if (k !== 'lines') out.left.push(id); };
   const walk = (nodes: readonly Node[]) => { for (const x of nodes) { if (x.k === 'say' || (x.k === 'text' && x.text)) one('lines', x.id); if (x.k === 'end') one('endings', x.id); if (x.k === 'group') for (const c of x.choices) { one('choices', c.id); walk(c.body); } } };
-  for (const s of story.scenes) { one('scenes', s.id); walk(s.body); }
+  for (const s of story.scenes) { if (s.id !== OPENING) one('scenes', s.id); walk(s.body); }
   return out;
 }
 /** What a playing has shown, by line. */

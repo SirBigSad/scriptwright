@@ -56,14 +56,20 @@ export function linesCsv(rows: readonly LineRow[]): string {
   return `\ufeff${[COLUMNS as readonly string[], ...rows.map(rowCells)].map((r) => r.map(cell).join(',')).join('\r\n')}\r\n`;
 }
 
-/** Text safe inside a spreadsheet's XML: signs marked, control characters gone, and _x0041_ kept as the words it is. */
-const xml = (t: string): string => t.replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_')
-  .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
-  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').slice(0, 32000);
+/** The most letters one cell of a workbook can hold: Excel's own limit. */
+export const CELL_MOST = 32767;
+/** Without the characters no spreadsheet may hold: control characters and half letters. */
+const clean = (t: string): string => t.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
+/** Text safe inside a spreadsheet's XML: signs marked, and _x0041_ kept as the words it is. */
+const xml = (t: string): string => clean(t).replace(/_(?=x[0-9A-Fa-f]{4}_)/g, '_x005F_').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** What fits in one cell, cut before anything is marked, never through the middle of a letter. */
+const fits = (t: string): string => { const s = clean(t); return s.length > CELL_MOST ? s.slice(0, CELL_MOST).replace(/[\ud800-\udbff]$/, '') : s; };
+/** How many lines have words that are cut in the workbook. The CSV file has them whole. */
+export const cutLines = (rows: readonly LineRow[]): number => rows.filter((r) => rowCells(r).some((t) => clean(t).length > CELL_MOST)).length;
 /** An Excel workbook with one sheet. Every cell is stored as words, so nothing in it can ever run as a formula and nothing is changed. */
 export function linesXlsx(title: string, rows: readonly LineRow[]): Uint8Array {
   const NS = 'http://schemas.openxmlformats.org', col = (k: number): string => String.fromCharCode(65 + k), last = `${col(COLUMNS.length - 1)}${rows.length + 1}`;
-  const line = (cells: readonly string[], r: number, style: number): string => `<row r="${r}">${cells.map((t, k) => (t || r === 1 ? `<c r="${col(k)}${r}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xml(t)}</t></is></c>` : `<c r="${col(k)}${r}" s="${style}"/>`)).join('')}</row>`;
+  const line = (cells: readonly string[], r: number, style: number): string => `<row r="${r}">${cells.map((t, k) => (t || r === 1 ? `<c r="${col(k)}${r}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xml(fits(t))}</t></is></c>` : `<c r="${col(k)}${r}" s="${style}"/>`)).join('')}</row>`;
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
   const files: Record<string, string> = {
     '[Content_Types].xml': `${head}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`,
