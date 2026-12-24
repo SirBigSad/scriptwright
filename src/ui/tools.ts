@@ -12,9 +12,9 @@ import { sceneOf } from '../model/rules';
 import { platform } from '../platform';
 import { simplify } from '../spen/ink';
 import type { Sketch, Stroke } from '../spen/ink';
-import { getSketches, listScratch, listScripts, listShows, loadScript, putScratch, putShow, putSketch, saveScript } from '../store/db';
+import { getSketches, listScratch, listScripts, listShows, loadScript, putScratch, putShow, saveScript } from '../store/db';
 import { newScript } from '../model/ast';
-import { closeSheet, editor, goToBlock, hooks, openScript, saveNow, setSceneMeta, setView, toast, updateScript } from './actions';
+import { closeSheet, editor, goToBlock, hooks, keepSketch, openScript, saveNow, setSceneMeta, setView, toast, updateScript } from './actions';
 import { bookCues, dictateProse } from '../model/aloud';
 import { autoHeads, profileOf } from '../model/formats';
 import { app } from './state';
@@ -27,18 +27,16 @@ export async function loadSketches(ids: readonly (string | undefined)[]): Promis
   const want = ids.filter((x): x is string => !!x && !have[x]);
   if (!want.length) return;
   const got = await getSketches(want);
-  if (got.size) app.setState({ sketches: { ...app.getState().sketches, ...Object.fromEntries(got) } });
+  // One that was drawn on in the meantime is newer than what was read.
+  if (got.size) app.setState({ sketches: { ...Object.fromEntries(got), ...app.getState().sketches } });
 }
-/** Saves a drawing. An id that is not known yet makes a new sketch. Answers the sketch, or null when there is nothing drawn. */
-export async function saveSketch(id: string | undefined, w: number, h: number, strokes: Stroke[]): Promise<Sketch | null> {
+/** Keeps a drawing: on the screen at once, on the device a moment later. An id that is not known yet makes a new sketch. Answers the sketch, or null when there is nothing drawn. */
+export function saveSketch(id: string | undefined, w: number, h: number, strokes: Stroke[]): Sketch | null {
   const old = id ? app.getState().sketches[id] : undefined;
   if (!strokes.length && !old) return null;
   const tidy = strokes.map((s) => ({ ...s, pts: simplify(s.pts) }));
   const sk: Sketch = { id: old?.id ?? id ?? uid(), w, h, strokes: tidy, rev: (old?.rev ?? 0) + 1, updatedAt: now(), ...(strokes.length ? {} : { deleted: true }) };
-  await putSketch(sk);
-  const all = { ...app.getState().sketches };
-  if (sk.deleted) delete all[sk.id]; else all[sk.id] = sk;
-  app.setState({ sketches: all });
+  void keepSketch(sk);
   return sk.deleted ? null : sk;
 }
 
@@ -65,7 +63,7 @@ export function sketchIdOf(t: InkTarget): string | undefined {
 export async function saveInk(t: InkTarget, strokes: Stroke[]): Promise<void> {
   const st = app.getState();
   const size = INK_SIZE[t.kind];
-  const sk = await saveSketch(sketchIdOf(t), size.w, size.h, strokes);
+  const sk = saveSketch(sketchIdOf(t), size.w, size.h, strokes);
   if (t.kind === 'pin' && st.script) {
     const rest = st.script.pins.filter((p) => p.blockId !== t.blockId);
     const old = st.script.pins.find((p) => p.blockId === t.blockId);
@@ -124,7 +122,7 @@ export async function editScratch(id: string, text: string): Promise<void> {
 export async function deleteScratch(id: string): Promise<void> {
   const n = app.getState().scratch.find((x) => x.id === id);
   if (!n) return;
-  if (n.sketchId) await saveSketch(n.sketchId, 1, 1, []);
+  if (n.sketchId) saveSketch(n.sketchId, 1, 1, []);
   await writeScratch({ id: n.id, text: '', createdAt: n.createdAt, rev: n.rev, updatedAt: n.updatedAt, deleted: true });
 }
 /** Puts a scratchpad note into the script as a note at the caret. The scratchpad keeps its copy. */
@@ -321,8 +319,7 @@ export function showOfScript(): Show | undefined {
 hooks.stopRead = stopRead;
 hooks.bootTools = async () => {
   const [all, scratch] = await Promise.all([listShows(), listScratch()]);
-  const st = app.getState();
-  // Drawings already on screen are read again too: a sync may have changed them.
-  const drawn = await getSketches(Object.keys(st.sketches));
-  app.setState({ shows: all, scratch, showId: all.some((s) => s.id === st.showId) ? st.showId : all[0]?.id ?? null, sketches: Object.fromEntries(drawn) });
+  const { showId } = app.getState();
+  // The drawings in memory are looked after by refreshFromStore.
+  app.setState({ shows: all, scratch, showId: all.some((s) => s.id === showId) ? showId : all[0]?.id ?? null });
 };

@@ -104,7 +104,7 @@ export class EditorCore {
    * layouts and drawings (src/ui/actions.ts, setPlan). Never changed in place. The editor only carries it.
    */
   side: unknown = undefined;
-  onSide: (side: unknown) => void = () => {};
+  onSide: (side: unknown, was: unknown) => void = () => {};
   /**
    * Set for a game script (src/ui/story.ts). `next`: the kind of line Enter makes after this one, where
    * it depends on the story and not only on the kind; `on` says to go on even from an empty line.
@@ -311,7 +311,7 @@ export class EditorCore {
   amendSide(side: unknown): void { this.flush(); this.side = side; this.cur = this.state(); }
   private restore(st: State): void {
     this.sideJoin = '';
-    if (st.side !== this.side) { this.side = st.side; this.onSide(st.side); }
+    if (st.side !== this.side) { const was = this.side; this.side = st.side; this.onSide(st.side, was); }
     // Only what stands beside the words changed: the page and the caret stay as they are.
     if (st.blocks.length === this.blocks.length && st.blocks.every((b, i) => b === this.blocks[i])) { this.cur = this.state(); this.lastKind = ''; return; }
     const was = this.blocks;

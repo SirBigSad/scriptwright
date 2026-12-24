@@ -6,6 +6,9 @@ import { isFdx, parseFdx, writeFdx } from '../formats/fdx';
 import { parseFountain, writeFountain } from '../formats/fountain';
 import { emptyTitlePage, makeBlock, newScript, now, setDevice, setRevision, uid } from '../model/ast';
 import type { Beat, Block, BlockType, Front, PageSet, Paper, SceneMeta, SceneTake, Script, TitlePage } from '../model/ast';
+import { noteGone, settleCards, stepCard } from '../features/cards';
+import type { CardStep, Gone } from '../features/cards';
+import type { Sketch } from '../spen/ink';
 import { GUIDED, profileOf, scenesFor, tidyFormat, writtenOut } from '../model/formats';
 import type { FormatId } from '../model/formats';
 import { carryPlan, orNone } from '../model/planner';
@@ -100,13 +103,54 @@ function relayoutSoon(ms = 180): void {
 // ---------- saving ----------
 let saveTimer = 0;
 let saving: Promise<void> = Promise.resolve();
+/** Whether the script itself still has to be written (a drawing can fail on its own). */
+let owing = false;
+/** Headings with a card that are gone from the open script: where their cards belong (features/cards.ts). */
+const gone: Gone = new Map();
+/** The open script as it is stored: no card is lost with its heading. */
+export const asStored = (s: Script): Script => settleCards(s, gone, now());
+
+// Drawings lie in rows of their own. One that could not be written stays here and is tried again
+// with every save; "saved" is not said before it is on the device.
+const inkOwed = new Map<string, { row: Sketch; failed: boolean }>();
+const inkFailed = () => [...inkOwed.values()].some((x) => x.failed);
+/** Puts a drawing on the screen and on the device. Never throws; answers whether it was written. */
+export function keepSketch(row: Sketch): Promise<boolean> {
+  const sketches = { ...app.getState().sketches };
+  if (row.deleted) delete sketches[row.id]; else sketches[row.id] = row;
+  app.setState({ sketches });
+  return writeInk(row);
+}
+function writeInk(row: Sketch): Promise<boolean> {
+  const mine = { row, failed: false };
+  inkOwed.set(row.id, mine);
+  return putSketch(row).then(
+    () => { if (inkOwed.get(row.id) === mine) inkOwed.delete(row.id); return true; },
+    (e) => {
+      console.error(e);
+      // A newer state of the same drawing is on its way already.
+      if (inkOwed.get(row.id) !== mine) return false;
+      mine.failed = true;
+      app.setState({ saveState: 'failed' });
+      toast('The drawing could not be saved. It is still on the screen; it will try again.');
+      return false;
+    },
+  );
+}
 
 /** Writes the open script to storage now. Never throws: a failed save shows and is tried again on the next change. */
 export function saveNow(): Promise<void> {
   window.clearTimeout(saveTimer);
   const st = app.getState();
   // While a sync is merging, the stored script is the truth: nothing from the editor is written over it.
-  if (!st.script || st.saveState === 'saved' || st.syncing) return saving;
+  if (!st.script || (st.saveState === 'saved' && !inkFailed()) || st.syncing) return saving;
+  const ink = [...inkOwed.values()].filter((x) => x.failed).map((x) => writeInk(x.row));
+  if (!owing) {
+    // Only drawings were left: the script itself is on the device.
+    app.setState({ saveState: 'saved' });
+    return saving = Promise.all([saving, ...ink]).then(() => {});
+  }
+  owing = false;
   const next: Script = { ...st.script, blocks: editor.getBlocks().slice(), rev: st.script.rev + 1, updatedAt: now() };
   // Sync follows the side that reordered scenes last: note when the order of the scenes both versions have changed.
   const was = st.script.blocks.filter((b) => b.type === 'scene').map((b) => b.id), is = next.blocks.filter((b) => b.type === 'scene').map((b) => b.id);
@@ -114,24 +158,27 @@ export function saveNow(): Promise<void> {
   if (was.filter((x) => inIs.has(x)).join() !== is.filter((x) => inWas.has(x)).join()) next.orderAt = next.updatedAt;
   app.setState({ script: next, saveState: 'saved' });
   try { hooks.wrote(st.script.blocks, next.blocks); } catch (e) { console.error(e); }
-  saving = saving.then(() => saveScript(next)).then(
+  noteGone(gone, st.script.blocks, next.blocks, next.scenes);
+  const row = asStored(next);
+  saving = Promise.all([saving, ...ink]).then(() => saveScript(row)).then(
     async (stored) => {
       const open = app.getState().script;
       if (open && open.id === stored.id && open.marks !== stored.marks) app.setState({ script: { ...open, marks: stored.marks } });
       app.setState({ list: await listScripts() });
     },
-    (e) => { console.error(e); app.setState({ saveState: 'failed' }); toast('Could not save. Your writing is still here; it will try again.'); },
+    (e) => { console.error(e); owing = true; app.setState({ saveState: 'failed' }); toast('Could not save. Your writing is still here; it will try again.'); },
   );
   return saving;
 }
 function dirty(): void {
+  owing = true;
   app.setState({ saveState: 'dirty' });
   window.clearTimeout(saveTimer);
   saveTimer = window.setTimeout(() => void saveNow(), 700);
 }
 
 editor.onChange = (kind: ChangeKind) => {
-  if (kind === 'load') { inkWas.clear(); relayout(); return; }
+  if (kind === 'load') { inkWas.clear(); gone.clear(); relayout(); return; }
   dirty();
   // What is being written shows at once; the pages are counted again when typing pauses.
   app.setState({ blocks: editor.peek(), canUndo: editor.canUndo(), canRedo: editor.canRedo() });
@@ -150,10 +197,19 @@ function settleView(): void {
   const v = st.settings.view, f = profileOf(st.script?.format).id;
   if ((v === 'planner' && f !== 'comic') || ((v === 'story' || v === 'play') && f !== 'game')) setSettings({ view: 'write' });
 }
-/** Opens a script on the page. Answers false, and changes nothing, when what is open now could not be saved first. */
+/** What is open is on the page already, with everything typed since it was last stored: only what lies over it is closed. */
+const isOpen = (id: string): boolean => app.getState().script?.id === id;
+const uncover = (): void => app.setState({ sheet: null, sheetArg: null, drawer: false });
+/**
+ * Opens a script on the page. Answers false, and changes nothing, when what is open now could not be
+ * saved first. `script` was read a moment ago: the script that is open is never put back to such a
+ * copy, or what was typed since would be gone.
+ */
 async function show(script: Script): Promise<boolean> {
-  await saveNow();
+  // Something may be typed while the save is on its way.
+  do await saveNow(); while (app.getState().saveState === 'dirty' && !app.getState().syncing);
   if (app.getState().saveState === 'failed') { toast('What is open could not be saved, so it stays open. Make some room on this device and try again.'); return false; }
+  if (isOpen(script.id)) { uncover(); return true; }
   setRevision(script.revisions.active);
   app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, coach: null, cardSel: [], caret: { i: 0, o: 0 } });
   setSettings({ lastScript: script.id, welcome: false });
@@ -170,6 +226,7 @@ function offerGuide(format: FormatId): void {
 }
 
 export async function openScript(id: string): Promise<void> {
+  if (isOpen(id)) { uncover(); return; }
   const s = await loadScript(id);
   if (!s) { toast('That script could not be opened.'); return; }
   await show(s);
@@ -202,6 +259,7 @@ export async function removeScript(id: string): Promise<void> {
   const st = app.getState();
   if (st.script?.id === id) {
     window.clearTimeout(saveTimer);
+    owing = false;
     app.setState({ saveState: 'saved' });
   }
   // Not gone yet: it waits in the bin for 30 days (Settings, Bin). The note lets the delete sync.
@@ -231,20 +289,27 @@ export async function refreshFromStore(always = false): Promise<void> {
   if (fresh && st.script) {
     if (always ? st.saveState !== 'saved' || JSON.stringify(fresh) !== JSON.stringify({ ...st.script, blocks: editor.peek() }) : fresh.rev !== st.script.rev || fresh.updatedAt !== st.script.updatedAt) {
       window.clearTimeout(saveTimer);
+      owing = false;
       setRevision(fresh.revisions.active);
-      app.setState({ script: fresh, blocks: fresh.blocks, loadToken: st.loadToken + 1, saveState: 'saved' });
+      app.setState({ script: fresh, blocks: fresh.blocks, loadToken: st.loadToken + 1, saveState: inkFailed() ? 'failed' : 'saved' });
       settleView();
     }
   } else {
     window.clearTimeout(saveTimer);
+    owing = false;
     app.setState({ saveState: 'saved' });
     if (list[0]) await openScript(list[0].id); else await createScript('Untitled');
   }
   // Drawings already on a screen may have been changed on another device: the ones in memory follow.
-  const held = Object.keys(app.getState().sketches);
-  if (held.length) {
-    const rows = await getSketches(held), all = { ...app.getState().sketches };
-    for (const id of held) { const row = rows.get(id); if (!row) delete all[id]; else if (!all[id] || row.rev !== all[id].rev || row.updatedAt > all[id].updatedAt) all[id] = row; }
+  // One that was drawn on, or read in, while they were being looked up stays as it is.
+  const held = app.getState().sketches, ids = Object.keys(held);
+  if (ids.length) {
+    const rows = await getSketches(ids), all = { ...app.getState().sketches };
+    for (const id of ids) {
+      if (all[id] !== held[id] || inkOwed.has(id)) continue;
+      const row = rows.get(id);
+      if (!row) delete all[id]; else if (row.rev !== all[id].rev || row.updatedAt !== all[id].updatedAt) all[id] = row;
+    }
     app.setState({ sketches: all });
   }
   await hooks.bootTools();
@@ -263,16 +328,14 @@ export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' 
   relayout();
 }
 // ---------- the page planner: layouts and drawings, undone in one row with the words ----------
-export interface Side { comic?: ComicPlan; ink: Record<string, Drawing>; /** What a game script holds beside its lines (model/game.ts). */ game?: GameData }
+export interface Side { comic?: ComicPlan; ink: Record<string, Drawing>; /** What a game script holds beside its lines (model/game.ts). */ game?: GameData; /** The scene cards that changed together with the words, step by step. */ cards?: readonly CardStep[] }
 export const sideOf = (s: Pick<Script, 'comic' | 'game'>): Side => ({ comic: s.comic, ink: {}, game: s.game });
 /** How each drawing was before it was first changed here, for undoing to a step from before that. */
 const inkWas = new Map<string, Drawing>();
 function putInk(id: string, d: Drawing): void {
   const all = app.getState().sketches, old = all[id];
   if (old && old.strokes === d.strokes && old.w === d.w && old.h === d.h) return;
-  const row = { id, w: d.w, h: d.h, strokes: d.strokes, rev: (old?.rev ?? 0) + 1, updatedAt: now() };
-  app.setState({ sketches: { ...all, [id]: row } });
-  putSketch(row).catch((e) => { console.error(e); app.setState({ saveState: 'failed' }); toast('The drawing could not be saved. It is still on the screen.'); });
+  void keepSketch({ id, w: d.w, h: d.h, strokes: d.strokes, rev: (old?.rev ?? 0) + 1, updatedAt: now() });
 }
 function showPlan(comic: ComicPlan | undefined): void {
   const s = app.getState().script;
@@ -320,12 +383,34 @@ export function setPlan(comic: ComicPlan | undefined, more: { ink?: Record<strin
   if (moves) editor.setAll(more.blocks!, 'structure');
   else { dirty(); app.setState({ canUndo: editor.canUndo(), canRedo: editor.canRedo() }); }
 }
-editor.onSide = (x) => {
-  const side = x as Side | undefined, s = app.getState().script;
-  // Takes are not undone, so what the planner holds for their lines stays with them.
-  const comic = side?.comic, now = s?.comic, held = new Set(Object.values(s?.scenes ?? {}).flatMap((m) => (m.takes ?? []).flatMap((t) => [t.id, ...t.blocks.slice(1).map((b) => b.id)])));
+/** Lines, the cards of scenes, and what stands beside them, all changed together as one step of undo. A card that is undefined goes. */
+export function changeTogether(blocks: Block[], more: { cards: Record<string, SceneMeta | undefined>; comic?: ComicPlan; game?: GameData }): void {
+  editor.flush();
+  const s = app.getState().script;
+  if (!s) return;
+  const side = editor.side as Side | undefined, scenes = { ...s.scenes };
+  const steps = Object.entries(more.cards).map(([id, card]): CardStep => ({ id, was: s.scenes[id], now: card }));
+  for (const c of steps) if (c.now) scenes[c.id] = c.now; else delete scenes[c.id];
+  const comic = 'comic' in more ? more.comic : s.comic, game = orNoGame('game' in more ? more.game : s.game);
+  editor.side = { ink: {}, ...side, comic, game, cards: [...(side?.cards ?? []), ...steps] } as Side;
+  app.setState({ script: { ...s, scenes } });
+  showPlan(comic);
+  showGame(game);
+  editor.setAll(blocks, 'structure');
+}
+editor.onSide = (x, y) => {
+  const side = x as Side | undefined, open = app.getState().script, scenes = { ...open?.scenes };
+  // Cards that changed in the same step as the words go back (or come again) with them.
+  const had = (y as Side | undefined)?.cards ?? [], want = side?.cards ?? [];
+  const put = (id: string, from: SceneMeta | undefined, to: SceneMeta | undefined) => { const c = stepCard(scenes[id], from, to, now()); if (c) scenes[id] = c; else delete scenes[id]; };
+  for (const c of had.filter((z) => !want.includes(z)).reverse()) put(c.id, c.now, c.was);
+  for (const c of want.filter((z) => !had.includes(z))) put(c.id, c.was, c.now);
+  const s = open && { ...open, scenes };
+  if (s) app.setState({ script: s });
+  // A take kept by itself is not undone, so what the planner holds for the lines of takes stays with them.
+  const comic = side?.comic, plans = s?.comic, held = new Set(Object.values(s?.scenes ?? {}).flatMap((m) => (m.takes ?? []).flatMap((t) => [t.id, ...t.blocks.slice(1).map((b) => b.id)])));
   const keep = <T,>(from: Record<string, T> | undefined, to: Record<string, T> | undefined): Record<string, T> => ({ ...Object.fromEntries(Object.entries(from ?? {}).filter(([id]) => held.has(id))), ...to });
-  const plan = held.size && now ? orNone({ ...comic, pages: keep(now.pages, comic?.pages), panels: keep(now.panels, comic?.panels) }) : comic;
+  const plan = held.size && plans ? orNone({ ...comic, pages: keep(plans.pages, comic?.pages), panels: keep(plans.panels, comic?.panels) }) : comic;
   // The same for what a game script holds for the lines of a take.
   const g = side?.game, story = held.size && s?.game ? orNoGame({ vars: [], ...g, lines: keep(s.game.lines, g?.lines), ids: keep(s.game.ids, g?.ids) }) : g;
   editor.side = { ink: {}, ...side, comic: plan, game: story };
@@ -387,6 +472,7 @@ export function scriptFromFile(file: PickedFile): Script {
 /** `asScript`: a text or Word file is read as a script without asking whether it is a book. Answers the id of the script it made, if it made one. */
 export async function importFile(file: PickedFile, asScript = false): Promise<string | null> {
   if (file.unread) { toast(`“${file.name}” could not be read.`); platform().buzz('reject'); return null; }
+  await whenFree();
   // A backup is not one script: it is merged into everything here (src/ui/syncing.ts).
   if (!file.bytes && (await hooks.backupFile(file.text))) return null;
   // A reader's notes go into the script they were written on (src/ui/desk.ts).
@@ -398,6 +484,7 @@ export async function importFile(file: PickedFile, asScript = false): Promise<st
   try {
     const word = isZip(file.bytes);
     const s = file.bytes ? (word ? await hooks.docxFile(file) : await hooks.pdfFile(file)) : scriptFromFile(file);
+    await whenFree();
     await saveScript(s);
     const open = await show(s);
     app.setState({ list: await listScripts() });
@@ -413,8 +500,12 @@ export async function importFile(file: PickedFile, asScript = false): Promise<st
 }
 
 // ---------- a file the device opened the app with ----------
-/** Ends when a file may be opened: the app has started, is in sight and unlocked, and no sync is running. */
-function whenFree(): Promise<void> {
+/**
+ * Ends when the open script may be changed again: the app has started, is in sight and unlocked, and no
+ * sync is running (what is changed during one is not kept). Anything that changes the script after
+ * waiting for something (a file, a picture) waits for this first, and then looks whether its script is still open.
+ */
+export function whenFree(): Promise<void> {
   const free = () => { const s = app.getState(); return s.ready && !s.locked && !s.syncing && document.visibilityState === 'visible'; };
   return new Promise((done) => {
     // A moment later, so that coming back into sight can lock the app first.
@@ -590,8 +681,9 @@ export function deleteUnit(id: string): void {
   const s = app.getState().script;
   // A link to it remembers what it was called.
   if (s?.game) { const g = namedLinks(editor.getBlocks(), s.game); if (g !== s.game) amendGame(g); }
-  apply(structure.removeUnit(editor.getBlocks(), id));
-  if (s?.scenes[id]) { const scenes = { ...s.scenes }; delete scenes[id]; updateScript({ scenes }); }
+  const next = structure.removeUnit(editor.getBlocks(), id);
+  // Its card goes with it, and comes back with it.
+  if (s?.scenes[id]) changeTogether(next, { cards: { [id]: undefined } }); else apply(next);
   closeSheet();
   toast('Removed. Undo brings it back.');
 }
@@ -709,18 +801,18 @@ export function switchTake(sceneId: string, takeId: string): void {
   const blocks = editor.getBlocks();
   const r = s.scenes[sceneId] && takes.switchToTake(s.scenes[sceneId], structure.sceneBlocks(blocks, sceneId), takeId);
   if (!r) return;
-  updateScript({ scenes: { ...s.scenes, [sceneId]: r.meta } });
-  const next = structure.replaceScene(blocks, sceneId, r.blocks);
-  if (s.comic) {
-    // The version that is left takes its layout along; the one that comes back brings its own.
-    const was = r.meta.takes!.find((t) => !s.scenes[sceneId].takes!.some((x) => x.id === t.id))!;
-    const plan = withTake(s.comic, sceneId, structure.sceneBlocks(blocks, sceneId), was)!, pages = { ...plan.pages };
+  // The version that is left takes along what stands beside its lines; the one that comes back brings
+  // its own. A script made into another format may hold a plan and story links both.
+  const scene = structure.sceneBlocks(blocks, sceneId), was = r.meta.takes!.find((t) => !s.scenes[sceneId].takes!.some((x) => x.id === t.id))!;
+  let comic = s.comic, game = s.game;
+  if (comic) {
+    const plan = withTake(comic, sceneId, scene, was)!, pages = { ...plan.pages };
     if (pages[takeId]) { pages[sceneId] = pages[takeId]; delete pages[takeId]; } else delete pages[sceneId];
-    setPlan({ ...plan, pages }, { blocks: next });
-  } else if (s.format === 'game') {
-    const scene = structure.sceneBlocks(blocks, sceneId), was = r.meta.takes!.find((t) => !s.scenes[sceneId].takes!.some((x) => x.id === t.id));
-    setGame(was ? carryGame(s.game, scene, sameLines(scene, was), true) : s.game, { blocks: next });
-  } else apply(next);
+    comic = { ...plan, pages };
+  }
+  if (game || s.format === 'game') game = carryGame(game, scene, sameLines(scene, was), true);
+  // One step: Undo gives back the lines, and the list of takes as it was.
+  changeTogether(structure.replaceScene(blocks, sceneId, r.blocks), { cards: { [sceneId]: r.meta }, comic, game });
   toast('Switched. The version you left is kept as a take.');
   platform().buzz('confirm');
 }

@@ -46,10 +46,12 @@ export function markLate(was: Script | undefined, next: Script): Script {
 export function mergeMarks(out: Script, mine: Script, theirs: Script): Marks | undefined {
   const marks: Marks = {};
   for (const k of LATE) {
-    const all = [mine.marks?.[k], theirs.marks?.[k]].filter((x): x is string => !!x);
-    if (!all.length) continue;
-    if (holds(out, k)) marks[k] = all.map((x) => born(x)!).sort()[0];
-    else { const g = all.filter(isGone).sort()[0]; if (g) marks[k] = g; }
+    const all = [mine.marks?.[k], theirs.marks?.[k]].filter((x): x is string => !!x), first = all.map((x) => born(x)!).sort()[0];
+    if (holds(out, k)) { if (first) marks[k] = first; continue; }
+    const g = all.filter(isGone).sort()[0];
+    // Each side took out a different piece, and nothing is left of the part: that is a removal too,
+    // though neither side had marked one.
+    if (g) marks[k] = g; else if (first || holds(mine, k) || holds(theirs, k)) marks[k] = `-${first ?? [mine.updatedAt, theirs.updatedAt].sort()[0]}`;
   }
   return Object.keys(marks).length ? marks : undefined;
 }

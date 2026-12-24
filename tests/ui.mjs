@@ -14,6 +14,7 @@ import { checkDesk, checkGuides } from './guides.mjs';
 import { checkBook } from './book.mjs';
 import { checkGame } from './game.mjs';
 import { checkNovel } from './novel.mjs';
+import { checkSafe } from './safe.mjs';
 import { checkPlanner } from './planner.mjs';
 import { checkPrint, checkShell, checkStart } from './shell.mjs';
 
@@ -2450,6 +2451,7 @@ const run = async () => {
   await checkBook({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
   await checkGame({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
   await checkNovel({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
+  await checkSafe(browser, ok);
 
   // ---------- the PC workspace (only in a wide window) ----------
   if (wide) {

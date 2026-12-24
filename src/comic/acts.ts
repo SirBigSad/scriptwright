@@ -10,10 +10,10 @@ import type { Cell, ComicPlan, Drawing, Gutter, Plan, Rect, Spot, Step, Way } fr
 import { markSpread } from '../model/formats';
 import { platform } from '../platform';
 import { simplify } from '../spen/ink';
-import type { Stroke } from '../spen/ink';
-import { apply, editor, renameUnit, setPlan, toast } from '../ui/actions';
+import type { Sketch, Stroke } from '../spen/ink';
+import { apply, editor, renameUnit, setPlan, toast, whenFree } from '../ui/actions';
 import { app } from '../ui/state';
-import { dropArt } from '../store/db';
+import { dropArt, getSketch } from '../store/db';
 import { breathe, keepArt } from './art';
 import { WAYS } from './say';
 import { planner } from './store';
@@ -149,7 +149,12 @@ export async function addArt(p: ComicPage, files: readonly File[], tell: (n: num
     await breathe();
     try { got.push({ id: pages[from + k].id, art: await keepArt(script, list[k]) }); } catch { bad++; }
   }
+  // A sync may have begun while the pictures were read: what is changed during one is not kept.
+  await whenFree();
   if (app.getState().script?.id !== script) { await dropArt(got.map((x) => x.art.id)); return; }
+  // Or it took a page away.
+  const here = new Set(pagesNow().map((x) => x.id)), left = got.filter((x) => !here.has(x.id));
+  if (left.length) { got.splice(0, got.length, ...got.filter((x) => here.has(x.id))); await dropArt(left.map((x) => x.art.id)); }
   if (got.length) {
     let plan = planOf();
     const at = now(), was = got.map((x) => plan?.pages[x.id]?.art?.id).filter((x): x is string => !!x);
@@ -160,7 +165,7 @@ export async function addArt(p: ComicPage, files: readonly File[], tell: (n: num
     planner.setState({ art: true });
     platform().buzz('confirm');
   }
-  const more = list.length - of;
+  const more = list.length - of + left.length;
   toast([got.length === 1 && of === 1 ? `The picture is on ${pageName(p).toLowerCase()}.` : `${got.length} ${got.length === 1 ? 'picture' : 'pictures'} added${stopped() ? ', then stopped' : ''}, one to a page.`, bad ? `${bad} could not be read.` : '', more > 0 ? `${more} had no page to go on.` : ''].filter(Boolean).join(' '));
 }
 export function takeArt(p: ComicPage): void {
@@ -201,9 +206,26 @@ export function drawingFor(id: string, r: { w: number; h: number }): Drawing {
 /** Keeps what was drawn, as one step. A drawing shared with a copy (a take, a duplicated page) is copied first. */
 export function saveDrawing(id: string, d: Drawing): void {
   const plan = planOf(), old = plan?.panels[id]?.sketchId;
+  // Its drawing is not in memory, so what was drawn now was drawn on an empty panel: it goes on top of the one that is stored, never in its place.
+  if (old && !drawingOf(old)) { if (d.strokes.length) void drawOn(id, old, d); return; }
   if (!d.strokes.length) { if (old) setPlan(setPanel(plan, id, { sketchId: undefined }, now())); return; }
   const sketchId = old && usersOf(plan, old) < 2 ? old : uid();
   setPlan(setPanel(plan, id, { sketchId }, now()), { ink: { [sketchId]: d } });
+}
+let drawing: Promise<void> = Promise.resolve();
+/** One after another: the first brings the stored drawing into memory, the next ones find it there. */
+function drawOn(id: string, old: string, d: Drawing): Promise<void> {
+  const script = app.getState().script?.id;
+  drawing = drawing.then(async () => {
+    const row = drawingOf(old) ?? await getSketch(old).catch((e) => { console.error(e); return undefined; });
+    if (app.getState().script?.id !== script) return;
+    if (row && !drawingOf(old)) app.setState({ sketches: { ...app.getState().sketches, [old]: row as Sketch } });
+    const plan = planOf(), now_ = plan?.panels[id]?.sketchId, under = drawingOf(now_);
+    const sketchId = under && now_ && usersOf(plan, now_) < 2 ? now_ : uid(), below = under ? rebase(under, d).strokes : [], had = new Set(below.map((x) => JSON.stringify(x)));
+    // Nothing stored under that name, or it could not be read: this one gets a name of its own.
+    setPlan(setPanel(plan, id, { sketchId }, now()), { ink: { [sketchId]: { w: d.w, h: d.h, strokes: [...below, ...d.strokes.filter((x) => !had.has(JSON.stringify(x)))] } } });
+  }).catch((e) => console.error(e));
+  return drawing;
 }
 export const finish = (s: Stroke): Stroke => ({ ...s, pts: simplify(s.pts) });
 export function clearDrawing(id: string): void { setPlan(setPanel(planOf(), id, { sketchId: undefined }, now())); toast('The drawing is off this panel. Undo brings it back.'); }

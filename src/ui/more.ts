@@ -10,24 +10,30 @@ import { beatCards, outlineLines, report, reportText, sceneCards } from '../feat
 import { addWords, backupDue, dayOf, wordCount } from '../features/stats';
 import type { Days } from '../features/stats';
 import { todayData } from '../features/today';
+import { drawingsOf } from '../features/cards';
+import type { Drawing } from '../model/planner';
+import { sketchIds } from '../model/planner';
+import type { Sketch } from '../spen/ink';
 import { now, setRevision, uid } from '../model/ast';
 import type { CharCard, Plot, Script } from '../model/ast';
 import { platform } from '../platform';
-import { deleteSnapshot, getSetting, listSnapshots, listVersions, putSetting, putSnapshot, sweepArt } from '../store/db';
+import { deleteSnapshot, getSetting, getSketchRows, getSketches, listSnapshots, listVersions, putSetting, putSnapshot, snapshotInk, sweepArt } from '../store/db';
 import type { Snapshot } from '../store/db';
-import { amendGame, apply, closeSheet, editor, hooks, loadPdfFonts, openSheet, safeName, saveNow, setPlan, setSceneMeta, setSettings, toast, updateScript } from './actions';
+import { amendGame, apply, asStored, closeSheet, editor, hooks, keepSketch, loadPdfFonts, openSheet, safeName, saveNow, setPlan, setSceneMeta, setSettings, toast, updateScript, whenFree } from './actions';
 import { NEWS } from './news';
 import { app } from './state';
 
 // ---------- snapshots ----------
 const clock = () => new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-/** Keeps the whole script as it is now, under a name. */
+/** Keeps the whole script as it is now, with its drawings, under a name. */
 export async function takeSnapshot(name: string, quiet = false): Promise<void> {
   await saveNow();
   const s = app.getState().script;
   if (!s) return;
-  await putSnapshot({ id: uid(), scriptId: s.id, name: name.trim() || `Snapshot, ${clock()}`, at: now(), script: { ...s, blocks: editor.getBlocks().slice() } });
+  const script = asStored({ ...s, blocks: editor.getBlocks().slice() }), ids = drawingsOf(script), held = app.getState().sketches, at = now();
+  const rows = await getSketches(ids.filter((id) => !held[id]));
+  await putSnapshot({ id: uid(), scriptId: s.id, name: name.trim() || `Snapshot, ${clock()}`, at, script }, ids.flatMap((id) => held[id] ?? rows.get(id) ?? []));
   if (!quiet) { toast('Snapshot kept.'); platform().buzz('confirm'); }
 }
 /** The snapshots of the open script, and the saves the app kept by itself. */
@@ -38,19 +44,40 @@ export async function loadSnapshots(): Promise<{ snaps: Snapshot[]; saves: { rev
 export const dropSnapshot = (id: string) => deleteSnapshot(id);
 
 let uncounted = false;
-/** Makes an older copy the script again. The script as it is now is kept as a snapshot first, and undo works. */
-export async function goBackTo(copy: Script, label: string): Promise<void> {
+/**
+ * Makes an older copy the script again. The script as it is now is kept as a snapshot first, and
+ * undo works. `kept`: when the copy was made and, for a snapshot, its drawings. The saves the app
+ * keeps by itself, and snapshots from older builds, have none: then what was drawn since stays, and
+ * the message says so.
+ */
+export async function goBackTo(copy: Script, label: string, kept: Pick<Snapshot, 'at' | 'ink'> = { at: copy.updatedAt }): Promise<void> {
+  if (app.getState().script?.id !== copy.id) return;
   await takeSnapshot(`Before going back to “${label}”`, true);
+  const ids = drawingsOf(copy), then = await snapshotInk(kept.ink ?? {}), stored = await getSketchRows(ids);
+  await whenFree();
+  if (app.getState().script?.id !== copy.id) return;
+  const held = app.getState().sketches, is = (id: string): Sketch | undefined => held[id] ?? stored.get(id);
+  const differs = (id: string) => { const a = is(id), b = then.get(id); return !!b && (!a || !!a.deleted || a.rev !== b.rev || a.updatedAt !== b.updatedAt); };
+  const whole = kept.ink ? Object.keys(kept.ink).every((id) => then.has(id)) : ids.every((id) => { const a = is(id); return !!a && !a.deleted && a.updatedAt <= kept.at; });
+  const panels = new Set(sketchIds(copy.comic)), ink: Record<string, Drawing> = {}, back: Record<string, Sketch> = {};
+  for (const id of ids.filter(differs)) {
+    const b = then.get(id)!, rev = Math.max(is(id)?.rev ?? 0, b.rev);
+    if (!panels.has(id)) { void keepSketch({ ...b, rev: rev + 1, updatedAt: now() }); continue; }
+    ink[id] = { w: b.w, h: b.h, strokes: b.strokes.slice() };
+    // Undo has to know how it was a moment ago.
+    if (!held[id]) { const a = stored.get(id); back[id] = a && !a.deleted ? a : { ...b, rev }; }
+  }
+  if (Object.keys(back).length) app.setState({ sketches: { ...app.getState().sketches, ...back } });
   const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch, pageSet, front, comic, game, book } = copy;
   // Going back is not a day's writing (or un-writing).
   uncounted = true;
   setRevision(revisions.active);
   updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch, pageSet, front, book });
-  setPlan(comic, { blocks: copy.blocks.slice() });
+  setPlan(comic, { blocks: copy.blocks.slice(), ink });
   // Where the choices of a game script lead goes back with its lines.
   if (game || app.getState().script?.game) { amendGame(game); updateScript({}); }
   closeSheet();
-  toast('Everything is as it was then. How it was a moment ago is kept as a snapshot.');
+  toast(`${whole ? 'Everything is as it was then.' : 'All but the drawings is as it was then; the drawings are as they are now.'} How it was a moment ago is kept as a snapshot.`);
   platform().buzz('confirm');
 }
 

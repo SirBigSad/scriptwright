@@ -157,6 +157,10 @@
   - Licences: the terms of the hyphenation patterns allow shipping (en-gb, fr, de MIT; es MIT; pt BSD; en-us its own permissive notice). Credits and licences lists all parts for the app, Windows and Android. Libraries that AndroidX brings along by itself are not listed one by one.
   - First start on a PC: a band over the example script asks what to write, with every format and Open a file.
   - Left out: recent files and a taskbar jump list.
+- **Ten faults that could lose writing** (after an independent review; What's new unchanged).
+  - Fixed: opening the script that is already open; joining chapters, and headings typed away or turned into another kind (takes, links, pictures and items on the card now move along); going back to a snapshot (drawings come back too); pictures, covers and files read while a sync runs; drawings that could not be written (tried again, not called saved); drawings read in during a start; drawing on a panel whose drawing was not in memory; Undo after switching takes; a script that holds both a comic plan and game links; choices taken off on two devices; a kept comic page put back with its layout and drawings.
+  - Limits: the three last saves and snapshots from older builds hold no drawings, and the app says so. A snapshot's drawings take room on the device for as long as a snapshot names them, each state once.
+  - Tests: `src/features/cards.test.ts`, `src/store/snapshots.test.ts`, `src/sync/removed.test.ts`, and `tests/safe.mjs` in a browser (19 cases, also run by `tests/ui.mjs`; 18 of them fail on the code before). Not tested by itself: typing while a backup is being opened, which is now held still like a sync.
 
 ## Next
 

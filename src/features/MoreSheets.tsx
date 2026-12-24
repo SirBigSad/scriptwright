@@ -40,7 +40,7 @@ function Snapshots() {
   const doc = wordsOf(profileOf(useApp((s) => s.script?.format))).doc;
   return (
     <Sheet title="Snapshots">
-      <p className="hint">A snapshot is a copy of the whole {doc} as it is now. Keep one before a big change; you can go back to it any time. Each {doc} holds up to 40, on this device.</p>
+      <p className="hint">A snapshot is a copy of the whole {doc} as it is now, with its drawings. Keep one before a big change; you can go back to it any time. Each {doc} holds up to 40, on this device.</p>
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); void takeSnapshot(name).then(() => { setName(''); load(); }); }}>
         <input value={name} placeholder="A name, like “Before the new ending”" onChange={(e) => setName(e.target.value)} aria-label="Name of the snapshot" data-testid="snap-name" />
         <button className="btn primary" type="submit" data-act="snap-keep">Keep a snapshot</button>
@@ -52,7 +52,7 @@ function Snapshots() {
           <div key={s.id} className="entry flat">
             <b>{s.name}</b><small>{when(s.at)} · {size(s.script)}</small>
             <div className="btns">
-              <button className="btn sm" onClick={async () => { if (await platform().ask(`Go back to “${s.name}”? The ${doc} as it is now is kept as a snapshot first.`)) void goBackTo(s.script, s.name); }} data-act="snap-back">Go back to this</button>
+              <button className="btn sm" onClick={async () => { if (await platform().ask(`Go back to “${s.name}”? The ${doc} as it is now is kept as a snapshot first.`)) void goBackTo(s.script, s.name, s); }} data-act="snap-back">Go back to this</button>
               <button className="btn sm danger" onClick={async () => { if (await platform().ask(`Delete the snapshot “${s.name}”?`)) void dropSnapshot(s.id).then(load); }} data-act="snap-delete">Delete</button>
             </div>
           </div>
@@ -63,7 +63,7 @@ function Snapshots() {
       {data?.saves.map((v) => (
         <div key={v.rev} className="entry flat">
           <b>Saved {when(v.savedAt)}</b><small>{size(v.script)}</small>
-          <div className="btns"><button className="btn sm" onClick={async () => { if (await platform().ask(`Go back to this save? The ${doc} as it is now is kept as a snapshot first.`)) void goBackTo(v.script, `the save of ${when(v.savedAt)}`); }} data-act="save-back">Go back to this</button></div>
+          <div className="btns"><button className="btn sm" onClick={async () => { if (await platform().ask(`Go back to this save? The ${doc} as it is now is kept as a snapshot first.`)) void goBackTo(v.script, `the save of ${when(v.savedAt)}`, { at: v.savedAt }); }} data-act="save-back">Go back to this</button></div>
         </div>
       ))}
     </Sheet>

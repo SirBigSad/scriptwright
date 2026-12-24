@@ -1,7 +1,7 @@
 // What each command does. The names and keys are in commandList.ts; the compiler holds the two together.
 import { platform } from '../platform';
 import { app as store } from '../ui/state';
-import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setGame, setPageChoice, setPlan, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
+import { addNote, addSceneAfter, amendGame, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setGame, setPageChoice, setPlan, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
 import { joinWithPrevious, markWords, splitHere } from '../ui/book';
 import { lockNow } from '../ui/kit';
 import { addBookmark } from '../ui/studio';
@@ -114,7 +114,8 @@ export function copyScene(id: string): void {
   // It is a new page: how far the other one has come, and its picture, stay with the other one.
   if (next?.pages[r.id]) next = setPage(next, r.id, { step: undefined, art: undefined }, next.pages[r.id].updatedAt);
   const game = store.getState().script?.game, story = carryGame(game, from, new Map(Array.from({ length: k - i }, (_, n) => [from[i + n].id, r.blocks[k + n].id] as const)));
-  if (next !== plan) setPlan(next, { blocks: r.blocks }); else if (story !== game) setGame(story, { blocks: r.blocks }); else apply(r.blocks);
+  // A script that was made into another format may hold both: each goes along.
+  if (next !== plan) { setPlan(next, { blocks: r.blocks }); if (story !== game) amendGame(story); } else if (story !== game) setGame(story, { blocks: r.blocks }); else apply(r.blocks);
   if (m) setSceneMeta(r.id, { synopsis: m.synopsis, color: m.color, status: m.status, beatId: m.beatId, plots: m.plots?.slice() });
   toast('Copied. The copy is right after it.');
 }

@@ -2,7 +2,7 @@
 // printed book, the e-book.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FACES, ORNAMENTS, SIZES, TRIMS, langOf, usualSize } from '../model/book';
-import { closeSheet, openSheet, setPaper, toast } from '../ui/actions';
+import { closeSheet, openSheet, setPaper, toast, whenFree } from '../ui/actions';
 import { platform } from '../platform';
 import { wideNow } from '../wide/load';
 import { setBook } from '../ui/book';
@@ -122,7 +122,15 @@ function Cover() {
     if (!/^image\//.test(f.type)) { toast('That is not a picture.'); return; }
     if (f.size > HEAVY) { toast('That picture is over 40 MB. Save a smaller copy of it first.'); return; }
     setBusy(true);
-    try { const art = await keepArt(script.id, f, COVER); if (id) await dropArt([id]); setBook({ cover: art.id }); } catch { toast('That picture could not be read. A JPEG or PNG works.'); } finally { setBusy(false); }
+    try {
+      const art = await keepArt(script.id, f, COVER);
+      // While it was read, a sync may have begun, or another script been opened.
+      await whenFree();
+      const open = useApp.getState().script, was = open?.book?.cover;
+      if (open?.id !== script.id) { await dropArt([art.id]); return; }
+      setBook({ cover: art.id });
+      if (was) await dropArt([was]);
+    } catch { toast('That picture could not be read. A JPEG or PNG works.'); } finally { setBusy(false); }
   };
   const have = id && pic?.id === id ? pic : null;
   return (

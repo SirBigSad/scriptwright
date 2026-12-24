@@ -3,7 +3,8 @@
 // are in src/model/book.ts; the makers of pages and files are in src/book/, fetched only when asked for.
 import { emptyTitlePage, makeBlock, newScript, now } from '../model/ast';
 import type { Block } from '../model/ast';
-import { MATTER, changeBook, joinChapter, langOf, placeFor } from '../model/book';
+import { joinCards } from '../features/cards';
+import { MATTER, changeBook, chapterName, chapters, joinChapter, langOf, placeFor } from '../model/book';
 import type { BookData } from '../model/book';
 import { profileOf } from '../model/formats';
 import { isZip, platform } from '../platform';
@@ -12,7 +13,7 @@ import type { Way } from '../book/read';
 import { useNovel } from '../book/store';
 import { emphasise } from '../wide/lines';
 import type { Mark } from '../wide/lines';
-import { apply, closeSheet, editor, goToBlock, hooks, openMade, openSheet, setSceneMeta, toast, updateScript } from './actions';
+import { apply, changeTogether, closeSheet, editor, goToBlock, hooks, openMade, openSheet, toast, updateScript } from './actions';
 import { app } from './state';
 
 export const isBookOpen = (): boolean => profileOf(app.getState().script?.format).id === 'book';
@@ -54,13 +55,20 @@ export function splitHere(): void {
   toast('A new chapter begins here. Give it a title, or go on without one.');
   platform().buzz('click');
 }
-/** The chapter goes on from the one before it: its heading is taken out. Its card's words are kept with the other one's. */
+/** The chapter goes on from the one before it: its heading is taken out. Everything on its card goes onto the other one's; Undo parts both again. */
 export function joinWithPrevious(id: string): void {
-  const st = app.getState(), r = joinChapter(editor.getBlocks(), id);
+  const blocks = editor.getBlocks(), r = joinChapter(blocks, id), s = app.getState().script;
   if (!r) { toast('This is the first chapter here, so there is nothing before it to join.'); platform().buzz('reject'); return; }
-  const mine = st.script?.scenes[id], theirs = st.script?.scenes[r.into];
-  apply(r.blocks);
-  if (mine?.synopsis && !theirs?.synopsis?.includes(mine.synopsis)) setSceneMeta(r.into, { synopsis: [theirs?.synopsis, mine.synopsis].filter(Boolean).join(' ') });
+  const card = s?.scenes[id], c = chapters(blocks).find((x) => x.id === id);
+  if (card) changeTogether(r.blocks, { cards: { [id]: undefined, [r.into]: joinCards({ id: r.into, card: s.scenes[r.into] }, { name: c ? chapterName(c) : r.title, card }, now()) } });
+  else apply(r.blocks);
+  // What was drawn beside its heading, or marked there, moves to the nearest line that has nothing of the kind.
+  const from = blocks.findIndex((b) => b.id === id), near = [...r.blocks.slice(from), ...r.blocks.slice(0, from).reverse()];
+  const move = <T extends { blockId: string; rev: number; updatedAt: string }>(list: readonly T[]): T[] => list.map((p) => {
+    const to = p.blockId === id ? near.find((b) => !list.some((x) => x.blockId === b.id)) : undefined;
+    return to ? { ...p, blockId: to.id, rev: p.rev + 1, updatedAt: now() } : p;
+  });
+  if (s && [...s.pins, ...s.bookmarks].some((p) => p.blockId === id)) updateScript({ pins: move(s.pins), bookmarks: move(s.bookmarks) });
   closeSheet();
   toast(r.title ? `Joined. The title “${r.title}” is gone; Undo brings it back.` : 'Joined with the chapter before.');
   platform().buzz('click');

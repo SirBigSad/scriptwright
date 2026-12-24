@@ -131,6 +131,8 @@ export interface AppState {
   /** Sync: whether a token is stored, what it is doing, and the last thing it had to say. */
   hasToken: boolean;
   syncing: boolean;
+  /** `syncing` stands for a backup, or the old app's scripts, being put together with what is here. */
+  mergingFile: boolean;
   syncNote: string | null;
   /** How many kept copies (versions that lost a merge) there are. */
   keptCount: number;
@@ -175,7 +177,7 @@ export interface AppState {
 export const useApp = create<AppState>(() => ({
   ready: false, settings: DEFAULT_SETTINGS, script: null, loadToken: 0, blocks: [], layout: null, scenes: [],
   caret: { i: 0, o: 0 }, list: [], sheet: null, sheetArg: null, boardTab: 'cards', cardSel: [], shows: [], showId: null, seriesTab: 'episodes', scratch: [], sketches: {}, refOpen: false, refTab: 'scratch',
-  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockBroken: false, autoSaid: null, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, coach: null, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
+  reading: null, readState: 'off', watch: null, hasToken: false, syncing: false, mergingFile: false, syncNote: null, keptCount: 0, lockedFile: null, days: {}, diaryCount: 0, hasPin: false, locked: false, lockBroken: false, autoSaid: null, lockWait: 0, canFinger: false, binCount: 0, autoLocked: false, remindWhy: null, sprint: null, sprints: [], shortcuts: [], tryResults: {}, coach: null, drawer: false, toast: null, saveState: 'saved', writing: 0, canUndo: false, canRedo: false,
 }));
 
 export const app = useApp;

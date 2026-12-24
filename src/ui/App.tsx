@@ -124,7 +124,7 @@ function Shell() {
   const view = useApp((s) => s.settings.view);
   const drawer = useApp((s) => s.drawer);
   const toast = useApp((s) => s.toast);
-  const syncing = useApp((s) => s.syncing);
+  const syncing = useApp((s) => s.syncing), mergingFile = useApp((s) => s.mergingFile);
   const refOpen = useApp((s) => s.refOpen);
   const zoom = useApp((s) => s.settings.pc.zoom);
   const readState = useApp((s) => s.readState);
@@ -169,7 +169,7 @@ function Shell() {
       )}
       <Sheets />
       {wide && <wide.Over />}
-      {syncing && <div className="busy" role="status" data-testid="syncing"><div><b>Syncing…</b><span>Reading the repo, merging, and sending what changed.</span></div></div>}
+      {syncing && <div className="busy" role="status" data-testid="syncing"><div><b>{mergingFile ? 'One moment…' : 'Syncing…'}</b><span>{mergingFile ? 'Putting what came in together with what is here.' : 'Reading the repo, merging, and sending what changed.'}</span></div></div>}
       {toast && !locked && <div className="toast" role="status" data-testid="toast">{toast}</div>}
     </div>
     {locked && <LockScreen />}
