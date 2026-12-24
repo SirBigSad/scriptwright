@@ -235,6 +235,8 @@ export interface ReadPara {
   auto?: string; how?: string;
   /** The cell of a two-column table row it stood in. */
   cell?: { group: string; side: 'L' | 'R' };
+  /** A footnote or an endnote. It comes right after the paragraph that names it. */
+  note?: true;
 }
 
 const GAME_STYLE = 'SWGame';
@@ -267,6 +269,41 @@ function inherited<K extends keyof StyleInfo>(styles: Map<string, StyleInfo>, id
   return undefined;
 }
 
+/** Struck out by "track changes", or settings: nothing in here is part of the text. */
+const GONE = /^(?:del|moveFrom|pPr|rPr|sectPr|sdtPr|sdtEndPr|tblPr|tblGrid|trPr|tcPr)$/;
+/** The same thing written twice, for new and for old versions of Word: only one of them is read. */
+const oneOf = (n: XmlNode): XmlNode | undefined => sub(n, 'Choice') ?? sub(n, 'Fallback');
+const nodes = (n: XmlNode): XmlNode[] => (local(n.name) === 'AlternateContent' ? [oneOf(n)].filter((x) => !!x) : n.children.filter((c): c is XmlNode => typeof c !== 'string' && !GONE.test(local(c.name))));
+/** The nearest elements of a name, however deep they are wrapped (content controls, custom XML). It does not look inside those named in `not`. */
+function near(n: XmlNode, name: string, not = ''): XmlNode[] {
+  return nodes(n).flatMap((c) => (local(c.name) === name ? [c] : local(c.name) === not ? [] : near(c, name, not)));
+}
+/** The text boxes that hang on a paragraph, and the notes it names. */
+const boxesOf = (p: XmlNode): XmlNode[] => near(p, 'txbxContent', 'p');
+const notesOf = (p: XmlNode): string[] => nodes(p).flatMap((c) => { const k = local(c.name); return k === 'footnoteReference' || k === 'endnoteReference' ? [`${k.slice(0, -9)} ${attr(c, 'id')}`] : k === 'p' || k === 'txbxContent' ? [] : notesOf(c); });
+/** Every word of a part of the file, paragraph by paragraph, found without a thought for what it is: what was read is measured against this. */
+function wordsOf(root: XmlNode): number {
+  let n = 0;
+  const all = (p: XmlNode): void => {
+    let text = '';
+    const walk = (x: XmlNode) => {
+      for (const c of nodes(x)) {
+        const k = local(c.name);
+        if (k === 'p') all(c);
+        else if (k === 't') text += c.children.filter((s) => typeof s === 'string').join('');
+        else if (k === 'tab' || k === 'cr' || (k === 'br' && attr(c, 'type') !== 'page')) text += ' ';
+        else if (k === 'noBreakHyphen') text += '-';
+        else walk(c);
+      }
+    };
+    walk(p);
+    n += countWords(text);
+  };
+  all(root);
+  return n;
+}
+export const countWords = (t: string): number => t.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+
 function readPara(p: XmlNode, styles: Map<string, StyleInfo>): ReadPara {
   const pPr = sub(p, 'pPr');
   const style = attr(sub(pPr, 'pStyle'), 'val') ?? '';
@@ -280,11 +317,10 @@ function readPara(p: XmlNode, styles: Map<string, StyleInfo>): ReadPara {
   const set: Pick<ReadPara, 'auto' | 'how'> = {};
   const caps = !!inherited(styles, style, 'caps');
   const walk = (n: XmlNode) => {
-    for (const c of n.children) {
-      if (typeof c === 'string') continue;
+    // Words struck out by "track changes" are not part of the script any more, and a text box is read by itself.
+    for (const c of nodes(n)) {
       const name = local(c.name);
-      // Words struck out by "track changes" are not part of the script any more.
-      if (name === 'del' || name === 'moveFrom' || name === 'pPr') continue;
+      if (name === 'txbxContent' || name === 'p') continue;
       if (name !== 'r') { walk(c); continue; }
       const rPr = sub(c, 'rPr');
       // What the style already does is not emphasis: only what this run adds.
@@ -301,6 +337,7 @@ function readPara(p: XmlNode, styles: Map<string, StyleInfo>): ReadPara {
         else if (tn === 'tab') run.text += '\t';
         else if (tn === 'br' || tn === 'cr') { if (attr(t, 'type') === 'page') pageBreak = true; else run.text += '\n'; }
         else if (tn === 'noBreakHyphen') run.text += '-';
+        else if (tn === 'ruby') run.text += near(t, 'rubyBase').flatMap((x) => near(x, 't')).map((x) => x.children.join('')).join('');
       }
       // A balloon's number, a counted heading and the bracket beside a name: the app made or moved them.
       const by = attr(sub(rPr, 'rStyle'), 'val');
@@ -352,14 +389,18 @@ export interface DocxRead { blocks: Block[]; titlePage: Partial<TitlePage>; /** 
 
 /** Every paragraph of a Word file in reading order. Throws with a plain message when it is not one. */
 export const readParas = (bytes: Uint8Array): ReadPara[] => openDocx(bytes).paras;
-function openDocx(bytes: Uint8Array): { paras: ReadPara[]; styles: Map<string, StyleInfo> } {
+/** `lost`: words of the file that are in none of the paragraphs. `apart`: what stands outside the text, at the top and foot of the pages and in comments. */
+export interface WordFile { paras: ReadPara[]; styles: Map<string, StyleInfo>; lost: number; apart: string[] }
+const PARTS = /^word\/(?:document|styles|footnotes|endnotes|comments|header\d*|footer\d*)\.xml$/;
+export function openDocx(bytes: Uint8Array): WordFile {
   let files: Record<string, Uint8Array>;
   // The size is read from the zip's own list before anything is unpacked.
-  let tooBig = false;
+  let tooBig = false, size = 0;
   try {
     files = unzipSync(bytes, { filter: (f) => {
-      if (f.name !== 'word/document.xml' && f.name !== 'word/styles.xml') return false;
-      if (f.originalSize > DOCX_MAX_BYTES) { tooBig = true; return false; }
+      if (!PARTS.test(f.name)) return false;
+      size += f.originalSize;
+      if (size > DOCX_MAX_BYTES) { tooBig = true; return false; }
       return true;
     } });
   } catch { throw new Error('That Word file could not be opened.'); }
@@ -376,24 +417,46 @@ function openDocx(bytes: Uint8Array): { paras: ReadPara[]; styles: Map<string, S
   // Every paragraph in reading order. A table row of two cells is taken as two speeches side by side.
   const paras: ReadPara[] = [];
   const push = (r: ReadPara) => { if (paras.length >= DOCX_MAX_PARAS) throw new Error(TOO_LONG); paras.push(r); };
-  const take = (n: XmlNode) => {
-    for (const c of n.children) {
-      if (typeof c === 'string') continue;
+  const part = (name: string): XmlNode | null => {
+    const f = files[`word/${name}.xml`];
+    if (!f) return null;
+    try { return parseXml(strFromU8(f)); } catch { throw new Error('That Word file could not be read.'); }
+  };
+  // Footnotes and endnotes by their number. The first two are the lines Word draws above them.
+  const notes = new Map<string, XmlNode>();
+  for (const kind of ['footnote', 'endnote']) for (const n of subs(part(`${kind}s`) ?? { name: '', attrs: {}, children: [], start: 0, end: 0 }, kind)) if (!/eparator|Notice/.test(attr(n, 'type') ?? '')) notes.set(`${kind} ${attr(n, 'id')}`, n);
+  let all = wordsOf(bodyNode);
+  const note = (id: string) => { const n = notes.get(id); if (!n) return; notes.delete(id); all += wordsOf(n); take(n, { note: true }); };
+  /** `as`: the cell or the note it all stands in. */
+  const take = (n: XmlNode, as: Pick<ReadPara, 'cell' | 'note'> = {}) => {
+    for (const c of nodes(n)) {
       const name = local(c.name);
-      if (name === 'p') push(readPara(c, styles));
-      else if (name === 'tbl') {
-        for (const row of subs(c, 'tr')) {
-          const cells = subs(row, 'tc');
-          const group = cells.length === 2 ? uid() : '';
-          cells.forEach((cell, k) => {
-            for (const p of subs(cell, 'p')) { const r = readPara(p, styles); if (group) r.cell = { group, side: k === 0 ? 'L' : 'R' }; push(r); }
-          });
+      if (name === 'p') {
+        push({ ...readPara(c, styles), ...as });
+        for (const b of boxesOf(c)) take(b, as);
+        for (const id of notesOf(c)) note(id);
+      } else if (name === 'tbl') {
+        for (const row of near(c, 'tr', 'tbl')) {
+          const cells = near(row, 'tc', 'tbl');
+          // Two speeches side by side. A table inside a cell belongs to that cell.
+          const group = cells.length === 2 && !as.cell && !as.note ? uid() : '';
+          cells.forEach((cell, k) => take(cell, group ? { cell: { group, side: k === 0 ? 'L' : 'R' } } : as));
         }
-      } else if (name === 'sdt' || name === 'sdtContent' || name === 'ins' || name === 'moveTo') take(c);
+      } else take(c, as);
     }
   };
   take(bodyNode);
-  return { paras, styles };
+  // A note that no paragraph names is kept too, at the end, but for one whose place in the text was struck out.
+  const src = strFromU8(main);
+  for (const id of [...notes.keys()]) { const [kind, n] = id.split(' '); if (![...src.matchAll(new RegExp(`<w:${kind}Reference\\b[^>]*>`, 'g'))].some((m) => new RegExp(`w:id=["']${n}["']`).test(m[0]))) note(id); }
+  const apart: string[] = [];
+  for (const name of Object.keys(files).filter((f) => /(?:header|footer)\d*\.xml$|comments\.xml$/.test(f)).sort()) {
+    let root: XmlNode;
+    try { root = parseXml(strFromU8(files[name])); } catch { continue; }
+    // The number of the page alone is not worth naming.
+    for (const p of near(root, 'p')) { const t = readPara(p, styles).text.replace(/\s+/g, ' ').trim(); if (/\p{L}/u.test(t) && !apart.includes(t)) apart.push(t); }
+  }
+  return { paras, styles, lost: Math.max(0, all - paras.reduce((n, p) => n + countWords(p.text), 0)), apart };
 }
 
 /** Reads a .docx file's bytes into blocks. Throws with a plain message when it is not a Word file. */
@@ -406,7 +469,7 @@ export function readDocx(bytes: Uint8Array): DocxRead {
   // The left edge of the writing in a file from elsewhere: the smallest indent a fair share of the lines start at.
   const count = new Map<number, number>();
   let total = 0;
-  for (const p of paras) if (p.text.trim().length >= 4 && !p.cell && p.jc !== 'center' && p.jc !== 'right') { const k = Math.round(p.left / 72) * 72; count.set(k, (count.get(k) ?? 0) + 1); total++; }
+  for (const p of paras) if (p.text.trim().length >= 4 && !p.cell && !p.note && p.jc !== 'center' && p.jc !== 'right') { const k = Math.round(p.left / 72) * 72; count.set(k, (count.get(k) ?? 0) + 1); total++; }
   const edge = [...count.entries()].filter(([, n]) => n >= Math.max(1, total * 0.04)).sort((a, b) => a[0] - b[0])[0]?.[0] ?? 0;
   // With no indents and no styles to go by, only the words are left to tell the lines apart.
   const flat = !own && count.size <= 1 && !paras.some((p) => byName(p.styleName));
@@ -415,11 +478,11 @@ export function readDocx(bytes: Uint8Array): DocxRead {
     if (type !== 'pageBreak' && !text) return;
     blocks.push(makeBlock(type, text, p.cell && (type === 'character' || type === 'paren' || type === 'dialogue') ? { dualGroup: p.cell.group, dualSide: p.cell.side } : {}));
   };
-  const lastType = () => blocks[blocks.length - 1]?.type;
+  const lastType = () => blocks.findLast((b) => b.type !== 'note')?.type;
 
   // For each paragraph, the next one after it with words in it (worked out once, from the end).
   const nextWords: number[] = new Array<number>(paras.length).fill(-1);
-  for (let i = paras.length - 1, at = -1; i >= 0; i--) { nextWords[i] = at; if (paras[i].text.trim()) at = i; }
+  for (let i = paras.length - 1, at = -1; i >= 0; i--) { nextWords[i] = at; if (paras[i].text.trim() && !paras[i].note) at = i; }
 
   for (let i = 0; i < paras.length; i++) {
     const p = paras[i];
@@ -437,6 +500,8 @@ export function readDocx(bytes: Uint8Array): DocxRead {
       continue;
     }
     if (!t) continue;
+    // A footnote stays beside the text: it is not printed as a line of the script.
+    if (p.note) { add('note', p); continue; }
     // ----- a file this app wrote: the style says exactly what the line is -----
     if (own) {
       const ti = (TITLE_STYLES as readonly string[]).indexOf(p.style);

@@ -2,7 +2,7 @@
 // The warnings, the length and the way through all read this one net. Only what is certain is said:
 // where a condition may or may not hold, both ways are taken to be possible. Pure.
 import type { Block } from '../model/ast';
-import { namesOf, sceneNames, sceneWords, startOf, storyOf, usesOf, valueFor, valueWords } from '../model/game';
+import { OPENING, namesOf, sceneNames, sceneWords, startOf, storyOf, usesOf, valueFor, valueWords } from '../model/game';
 import type { Choice, GameData, GameVar, Node, Story, StoryScene, Test, Value } from '../model/game';
 
 /** A place in the net: a line, a choice, a scene's heading. `STOP`, `END` and `GONE` are where a story stops. */
@@ -195,7 +195,7 @@ export function warnings(blocks: readonly Block[], game: GameData | undefined): 
   const order = new Map(blocks.map((b, i) => [b.id, i]));
   const outs = canStop(net), told = new Set<string>();
   for (const s of story.scenes) {
-    if (!got.has(s.id) || outs.has(s.id) || told.has(s.id)) continue;
+    if (s.id === OPENING || !got.has(s.id) || outs.has(s.id) || told.has(s.id)) continue;
     const ring = reached(net, s.id);
     for (const t of story.scenes) if (ring.has(t.id)) told.add(t.id);
     const many = story.scenes.filter((t) => ring.has(t.id));
@@ -222,7 +222,7 @@ export interface Length {
 }
 export function lengthOf(blocks: readonly Block[], game: GameData | undefined): Length {
   const net = netOf(blocks, game), { story, at } = net, who = new Map<string, { name: string; lines: number; words: number }>();
-  const out: Length = { scenes: story.scenes.length, endings: 0, choices: 0, barks: 0, lines: 0, words: 0, who: [], shortest: null, longest: null };
+  const out: Length = { scenes: story.scenes.filter((s) => s.id !== OPENING).length, endings: 0, choices: 0, barks: 0, lines: 0, words: 0, who: [], shortest: null, longest: null };
   const said = (name: string, lines: readonly { text: string }[]) => {
     const r = who.get(name || 'NO NAME') ?? { name: name || 'NO NAME', lines: 0, words: 0 };
     for (const l of lines) { const n = count(l.text); r.lines++; r.words += n; out.lines++; out.words += n; }

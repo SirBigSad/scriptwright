@@ -46,8 +46,8 @@ export async function exportBook(opts: BookOptions): Promise<void> {
     }, opts);
     const done = await platform().saveBytes(`${safeName(s.title)} ${FILE[opts.kind]}.pdf`, 'application/pdf', r.bytes);
     if (done === 'cancelled') return;
-    const said = [`PDF saved: ${r.sheets} ${r.sheets === 1 ? 'sheet' : 'sheets'}.`, r.odd ? `${r.odd} ${r.odd === 1 ? 'letter has' : 'letters have'} no shape in the app’s font and ${r.odd === 1 ? 'is' : 'are'} printed as “?”.` : '', r.away ? `${r.away} ${r.away === 1 ? 'picture is' : 'pictures are'} not on this device; the rough is there instead.` : ''].filter(Boolean).join(' ');
-    if (done === 'saved' || r.odd || r.away) toast(said);
+    const said = [`PDF saved: ${r.sheets} ${r.sheets === 1 ? 'sheet' : 'sheets'}.`, r.odd ? `${r.odd} ${r.odd === 1 ? 'letter has' : 'letters have'} no shape in the app’s font and ${r.odd === 1 ? 'is' : 'are'} printed as “?”.` : '', r.away ? `${r.away} ${r.away === 1 ? 'picture is' : 'pictures are'} not on this device; the rough is there instead.` : '', r.early ? 'What you wrote above page one is not in it: it belongs to no page yet.' : ''].filter(Boolean).join(' ');
+    if (done === 'saved' || r.odd || r.away || r.early) toast(said);
     closeSheet(); platform().buzz('confirm');
   } catch (e) {
     if (stop.signal.aborted) toast('Stopped. No file was made.');

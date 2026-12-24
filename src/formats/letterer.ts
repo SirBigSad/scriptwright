@@ -4,7 +4,7 @@
 // asked for (docx.ts brings the zip maker with it).
 import { strToU8, zipSync } from 'fflate';
 import type { Script } from '../model/ast';
-import { comicPages } from '../model/comic';
+import { BEFORE, beforePages, comicPages } from '../model/comic';
 import type { ComicPage, Said } from '../model/comic';
 import { numberWord } from '../model/formats';
 import { wayOf } from '../model/planner';
@@ -47,7 +47,9 @@ function whatOf(s: Said): string {
 const headOf = (p: ComicPage): string => (p.spread ? `PAGES ${numberWord(p.n)} AND ${numberWord(p.n + 1)}` : `PAGE ${numberWord(p.n)}`);
 export function letterPages(blocks: Script['blocks']): LetterPage[] {
   let chapter = '';
-  return comicPages(blocks).map((p) => {
+  // Words above the first page heading are lettered too: they stand first, under a heading of their own.
+  const early = beforePages(blocks);
+  return [...(early?.panels.some((x) => x.said.some((s) => cleanRuns(s.raw).length)) ? [early] : []), ...comicPages(blocks)].map((p) => {
     const mine = p.chapter && p.chapter !== chapter ? p.chapter.replace(/\s+/g, ' ') : '';
     chapter = p.chapter;
     if (p.omitted) return { head: headOf(p), chapter: mine, note: 'Left out of the book.', panels: [] };
@@ -55,7 +57,7 @@ export function letterPages(blocks: Script['blocks']): LetterPage[] {
       name: x.id ? `Panel ${x.n}` : 'Before the first panel',
       lines: x.said.map((s) => ({ no: s.no, who: s.kind === 'balloon' ? s.who.replace(/\s*\([^)]*\)/g, '').trim() || s.who : '', what: whatOf(s), runs: cleanRuns(s.raw) })).filter((l) => l.runs.length),
     })).filter((x) => x.lines.length || x.name !== 'Before the first panel');
-    return { head: headOf(p), chapter: mine, note: panels.some((x) => x.lines.length) ? '' : 'Nothing to letter on this page.', panels };
+    return { head: p.n ? headOf(p) : BEFORE.toUpperCase(), chapter: mine, note: panels.some((x) => x.lines.length) ? '' : 'Nothing to letter on this page.', panels };
   });
 }
 const DIRECTION: Record<Way, string> = {

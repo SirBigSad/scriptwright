@@ -3,7 +3,7 @@ import type { Block } from '../model/ast';
 import { checkBook } from '../model/bookcheck';
 import { SCREENPLAY, label } from '../model/formats';
 import type { Profile } from '../model/formats';
-import { comicPages, habits } from '../model/comic';
+import { beforePages, comicPages, habits } from '../model/comic';
 import type { Way } from '../model/planner';
 import { charName, heading } from '../model/rules';
 
@@ -70,6 +70,7 @@ export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY, w
   if (P.id === 'comic') {
     // How much fits on a page: habits, said once each, in script order with the rest.
     const at = new Map(blocks.map((b, i) => [b.id, i]));
+    if (beforePages(blocks)) say(blocks.findIndex((b) => b.type !== 'note' && b.type !== 'synopsis' && b.type !== 'section' && !!b.text.trim()), 'early', 'Words above the first page heading belong to no page, so the planner and the drawn book leave them out. Put a page heading over them');
     for (const p of comicPages(blocks)) for (const h of habits(p, way)) out.push({ blockId: h.id, i: at.get(h.id) ?? 0, kind: `habit-${h.kind}`, what: h.what, habit: true });
     out.sort((a, b) => a.i - b.i);
   }

@@ -9,6 +9,8 @@ import { storyOf } from '../model/game';
 import type { GameData } from '../model/game';
 import { pick, start } from './engine';
 import type { State } from './engine';
+import { makeBlock as B } from '../model/ast';
+import { emptyGame, setLine, setVar } from '../model/game';
 import { choiceText, writeInk } from './ink';
 import { dice, madeUp } from './madeup';
 import { writeYarn } from './yarn';
@@ -75,4 +77,45 @@ describe('the play-through, Ink and Yarn agree', () => {
     expect(picks).toBeGreaterThan(500);
     expect(yarns).toBe(picks);
   }, 60000);
+  const AT = '2026-01-01T00:00:00.000Z';
+  /** The same first choices in all three, and what was said. */
+  const same = (blocks: Block[], game: GameData, picks = 0): string[] => {
+    const a = ours(blocks, game), text = writeInk('T', blocks, game);
+    if (a.state().halt === 'loop') { compileInk(text); return a.said; }
+    const b = ink(text), c = yarn(writeYarn('T', blocks, game));
+    for (let n = 0; ; n++) {
+      for (const x of [b, c]) { expect(x.said, text).toEqual(a.said); expect(x.choices(), text).toEqual(a.choices()); }
+      if (n >= picks || !a.choices().length) return a.said;
+      const i = n % a.choices().length;
+      a.pick(i);
+      if (a.state().halt === 'loop') return a.said;
+      b.pick(i); c.pick(i);
+    }
+  };
+  it('what stands above the first scene heading opens the story, and then the first scene follows', () => {
+    const blocks = [B('character', 'KAY'), B('dialogue', 'Spoken first.'), B('shot', 'Look'), B('action', 'A light.'), B('shot', 'Skip it'), B('scene', 'A'), B('action', 'Later.'), B('scene', 'B'), B('action', 'Last.')];
+    expect(same(blocks, emptyGame(), 1)).toEqual(['KAY: Spoken first.', 'A light.', 'Later.']);
+    const to = setLine(emptyGame(), blocks[2].id, { to: blocks[7].id }, AT);
+    expect(same(blocks, to, 1)).toEqual(['KAY: Spoken first.', 'A light.', 'Last.']);
+    // An ending up there is an ending.
+    const ends = [B('action', 'Only this.'), B('transition', 'Over'), B('scene', 'A'), B('action', 'Never.')];
+    expect(same(ends, setLine(emptyGame(), ends[1].id, { to: 'end' }, AT))).toEqual(['Only this.']);
+    expect(same([B('action', 'No scene at all.')], emptyGame())).toEqual(['No scene at all.']);
+    for (let seed = 500; seed < 580; seed++) {
+      const { blocks: rest, game } = madeUp(seed), all = [B('action', 'Above it all.'), B('shot', 'One'), B('dialogue', 'Hm.'), B('shot', 'Two'), ...rest];
+      same(all, game, 3);
+    }
+  });
+  it('lines that begin like one of the languages’ own words stay lines', () => {
+    for (const w of ['INCLUDED in the price: one towel.', 'INCLUDES a towel', 'INCLUDING you', 'INCLUDE me', 'return to the ship', 'return', 'returning', 'LISTEN to me.', 'VARIOUS voices = x', 'CONSTANT noise', 'EXTERNALS()', 'TODOS los dias', 'elsewhere:', '/* so */', '/*/', '//'])
+      for (const type of ['action', 'dialogue', 'shot'] as const) same([B('scene', 'A'), B(type, w)], emptyGame());
+  });
+  it('/* in a remembered text, its note or the name of a lost scene opens no comment', () => {
+    for (const w of ['n/a /* none', '/*/ x */', 'http://a.b/*', 'a // b']) {
+      const blocks = [B('scene', 'A'), B('action', 'Hello there.'), B('action', 'And this.'), B('transition', '')];
+      let g = setVar(emptyGame(), { id: 'v', name: w, kind: 'text', start: w, note: w, rev: 1, updatedAt: AT });
+      g = setLine(g, blocks[2].id, { if: [{ var: 'v', op: 'is', value: w }] }, AT);
+      expect(same(blocks, setLine(g, blocks[3].id, { to: 'gone', name: w }, AT))).toEqual(['Hello there.', 'And this.']);
+    }
+  });
 });

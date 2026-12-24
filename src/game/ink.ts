@@ -9,14 +9,16 @@ import { codeNames, known, oneLine, sceneTitle } from './names';
 /** Words as Ink shows them: every sign that means something to Ink is marked with a \ before it. */
 export function inkText(t: string): string {
   const s = oneLine(t).replace(/\/(?=[/*])/g, '/\u0001').replace(/[\\{}|#~<>[\]]/g, '\\$&').replace(/\u0001([/*])/g, '\\$1');
-  return s.replace(/->/g, '-\\>').replace(/^(?=[-*+=~]|(?:TODO|VAR|CONST|LIST|INCLUDE|EXTERNAL|else)\b)/, '\\');
+  // Ink takes INCLUDE for its own word also at the start of a longer one (INCLUDED), and warns of a line that begins with "return" unless something, here nothing at all, stands before it.
+  return s.replace(/->/g, '-\\>').replace(/^(?=[-*+=~]|INCLUDE|(?:TODO|VAR|CONST|LIST|EXTERNAL|else)\b)/, '\\').replace(/^(?=return)/, '{""}');
 }
-const comment = (t: string): string => oneLine(t).replace(/\*\//g, '* /');
+/** For notes and TODO lines. Ink looks for the beginning of a long comment everywhere, also there. */
+const comment = (t: string): string => oneLine(t).replace(/\/\*/g, '/ *').replace(/\*\//g, '* /');
 
 export function writeInk(title: string, blocks: readonly Block[], game: GameData | undefined): string {
   const story = storyOf(blocks, game), names = codeNames(story), ids = lineIds(blocks, game);
   const vars = new Map(story.vars.map((v) => [v.id, v])), out: string[] = [];
-  const value = (v: GameVar, x: Value): string => { const y = valueFor(v.kind, x); return typeof y === 'string' ? `"${oneLine(y).replace(/[\\"{}|#<>[\]/~-]/g, '\\$&')}"` : String(y); };
+  const value = (v: GameVar, x: Value): string => { const y = valueFor(v.kind, x); return typeof y === 'string' ? `"${oneLine(y).replace(/[\\"{}|#<>[\]/*~-]/g, '\\$&')}"` : String(y); };
   const test = (t: Test): string => {
     if (t.seen) { const k = names.scene.get(t.seen); return k ? `${k} ${t.value === false ? '==' : '>'} 0` : t.value === false ? 'true' : 'false'; }
     const v = vars.get(t.var)!, a = names.thing.get(v.id)!;

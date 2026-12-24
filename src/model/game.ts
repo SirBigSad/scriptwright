@@ -107,7 +107,7 @@ export function sceneNames(blocks: readonly Block[]): SceneName[] {
   return out;
 }
 /** "Scene 4: The lighthouse", "Barks: On the road". */
-export const sceneWords = (s: Pick<SceneName, 'n' | 'name' | 'barks'>): string => { const a = s.barks ? 'Barks' : `Scene ${s.n}`; return s.name ? `${a}: ${s.name}` : a; };
+export const sceneWords = (s: Pick<SceneName, 'n' | 'name' | 'barks'>): string => { if (!s.n && !s.barks) return s.name; const a = s.barks ? 'Barks' : `Scene ${s.n}`; return s.name ? `${a}: ${s.name}` : a; };
 const GONE = 'A SCENE THAT IS GONE';
 
 /** What a go-to line says, from its link: "GO TO SCENE 4: THE CELLAR", "ENDING", "ALL PATHS MEET HERE". */
@@ -218,6 +218,18 @@ export interface Story { scenes: StoryScene[]; barks: { id: string; name: string
 
 /** A go-to line that was typed but leads nowhere yet: "→ The cellar", "GO TO: Scene 4". */
 export const GO = /^\s*(?:→|->|=>|GO(?:ES)?\s+TO\b)\s*:?\s*/i;
+/**
+ * Lines written above the first scene heading are a scene of their own: the story opens with them and
+ * then goes on to the first scene. It has no heading, so no block has its id; `homeOf` finds its first
+ * line. `RUNS_ON` is that step to the first scene, which no line of the script says.
+ */
+export const OPENING = 'opening.scene', RUNS_ON = 'opening.on', OPENING_NAME = 'Before the first scene';
+const TOLD = ['action', 'character', 'paren', 'dialogue', 'shot', 'transition'];
+/** The block to go to for a scene of the story. */
+export function homeOf(blocks: readonly Block[], id: string): string {
+  if (id !== OPENING && id !== RUNS_ON) return id;
+  return blocks.find((b) => b.type === 'scene' || (TOLD.includes(b.type) && plain(b.text)))?.id ?? id;
+}
 /** The story as scenes, lines and choices, ready to be played, checked, drawn and written out. Notes and omitted scenes are not in it. */
 export function storyOf(blocks: readonly Block[], game: GameData | undefined): Story {
   const names = sceneNames(blocks), live = new Set(names.filter((s) => !s.omitted && !s.barks).map((s) => s.id));
@@ -225,9 +237,11 @@ export function storyOf(blocks: readonly Block[], game: GameData | undefined): S
   const line = (id: string): GameLine | undefined => game?.lines[id];
   const marks = (id: string): Marks => { const l = line(id); return { id, ...(l?.if?.length ? { if: l.if, ...(l.any ? { any: true as const } : {}) } : {}), ...(l?.set?.length ? { set: l.set } : {}) }; };
   const linkOf = (l: GameLine | undefined): string | null | undefined => (l?.to && l.to !== 'end' && l.to !== 'join' ? (live.has(l.to) ? l.to : null) : undefined);
-  names.forEach((s, k) => {
+  const opens = blocks.slice(0, names[0]?.i).some((b) => TOLD.includes(b.type) && plain(b.text));
+  const parts: SceneName[] = opens ? [{ id: OPENING, n: '', name: OPENING_NAME, barks: false, omitted: false, i: -1 }, ...names] : names;
+  parts.forEach((s, k) => {
     if (s.omitted) return;
-    const to = names[k + 1]?.i ?? blocks.length, list = blocks.slice(s.i + 1, to).filter((b) => ['action', 'character', 'paren', 'dialogue', 'shot', 'transition'].includes(b.type));
+    const to = parts[k + 1]?.i ?? blocks.length, list = blocks.slice(s.i + 1, to).filter((b) => TOLD.includes(b.type));
     let i = 0;
     /** A name and what is said under it. */
     const say = (): { id: string; who: string; lines: Said[] } | null => {
@@ -293,8 +307,14 @@ export function storyOf(blocks: readonly Block[], game: GameData | undefined): S
       }
       return out;
     };
-    const m = marks(s.id);
-    scenes.push({ id: s.id, n: s.n, name: s.name, ...(m.set ? { set: m.set } : {}), body: read(0) });
+    const m = marks(s.id), body = read(0);
+    if (s.id === OPENING) {
+      // Only a name with nothing said, or the like: nothing to tell.
+      if (!body.length) return;
+      const next = names.find((x) => live.has(x.id));
+      if (next && !body.some((x) => !('if' in x && x.if) && (x.k === 'end' || (x.k === 'go' && x.to !== undefined)))) body.push({ k: 'go', id: RUNS_ON, to: next.id, name: '' });
+    }
+    scenes.push({ id: s.id, n: s.n, name: s.name, ...(m.set ? { set: m.set } : {}), body });
   });
   return { scenes, barks, vars: game?.vars ?? [], at: new Map(scenes.map((s) => [s.id, s])) };
 }

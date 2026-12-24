@@ -2,7 +2,7 @@
 // mending where there is one. The same list stands in Check the format.
 import { useMemo } from 'react';
 import { makeBlock, now } from '../model/ast';
-import { sceneNames, sceneWords, setLine } from '../model/game';
+import { OPENING, OPENING_NAME, sceneNames, sceneWords, setLine } from '../model/game';
 import { closeSheet, editor, goToBlock, openSheet, setGame } from '../ui/actions';
 import { Sheet } from '../ui/Sheets';
 import { useApp } from '../ui/state';
@@ -22,7 +22,7 @@ export function endAfter(id: string): void {
   setGame(setLine(gameNow(), b.id, { to: 'end' }, now()), { blocks: [...blocks.slice(0, i + 1), b, ...blocks.slice(i + 1)] });
 }
 export function Found({ list }: { list: readonly Warning[] }) {
-  const blocks = useApp((s) => s.blocks), scenes = useMemo(() => new Map(sceneNames(blocks).map((s) => [s.id, sceneWords(s)])), [blocks]);
+  const blocks = useApp((s) => s.blocks), scenes = useMemo(() => new Map([[OPENING, OPENING_NAME], ...sceneNames(blocks).map((s): [string, string] => [s.id, sceneWords(s)])]), [blocks]);
   let was: string | undefined | null = null;
   return (
     <div data-testid="story-warnings">

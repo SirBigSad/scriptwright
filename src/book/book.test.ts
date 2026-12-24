@@ -1,6 +1,6 @@
 // The making of a book: lines, hyphens, pages, and the files, read back or looked into.
 import { readFileSync } from 'node:fs';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { sampleBook } from '../guide/booksample';
@@ -235,5 +235,45 @@ describe('a book brought in', () => {
   it('a screenplay is not taken for a book', () => {
     expect(looksProse('INT. KITCHEN - DAY\n\nMAYA\nHello.\n\nCUT TO:\n')).toBe(false);
     expect(looksProse(`Chapter One\n\n${TALE}\n\n${TALE}\n\n${TALE}`)).toBe(true);
+  });
+});
+
+describe('words that look like something else', () => {
+  it('a title with $ signs stands in the e-book’s contents as it is', () => {
+    for (const t of ['Cash $& Carry', "The $' Sign", 'The $` Sign', '$$$ Money']) {
+      const ncx = strFromU8(unzipSync(epub({ ...newScript('T', [B('section', 'Part'), B('scene', t), B('action', 'Words.')]), format: 'book' }))['OEBPS/toc.ncx']);
+      expect(ncx).toContain(`Chapter 1: ${t.replace('&', '&amp;')}</text>`); expect(ncx.match(/<navPoint/g)).toHaveLength(2); expect(ncx.match(/<\/navPoint>/g)).toHaveLength(2);
+    }
+  });
+  it('a paragraph that begins with a year is no list in Markdown, and comes back as it was', () => {
+    const list = ['1986. It was a hot summer.', '7) seven', '+ plus', '# not a heading', 'a \\[ b', '5\\. odd', '3.5 miles'], md = bookMarkdown({ ...newScript('T', [B('scene', 'A'), ...list.map((t) => B('action', t)), B('dialogue', '1987. A letter.')]), format: 'book' });
+    expect(md).toContain('\n1986\\. It was'); expect(md).toContain('\n7\\) seven'); expect(md).toContain('\n\\+ plus'); expect(md).toContain('> 1987\\. A letter.'); expect(md).toContain('\n3.5 miles');
+    expect(readBookText(md, 'x').ways[0].blocks.filter((b) => b.type === 'action' || b.type === 'dialogue').map((b) => b.text)).toEqual([...list, '1987. A letter.']);
+  });
+});
+
+describe('every word of a Word file', () => {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="m" xmlns:v="v"';
+  const p = (t: string, more = '') => `<w:p><w:r><w:t>${t}</w:t></w:r>${more}</w:p>`, part = (name: string, inner: string) => strToU8(`<?xml version="1.0"?><w:${name} ${W}>${inner}</w:${name}>`);
+  const word = (body: string, more: Record<string, Uint8Array> = {}) => zipSync({ 'word/document.xml': part('document', `<w:body>${body}</w:body>`), ...more });
+  const read = (body: string, more = {}) => { const r = readBookDocx(word(body, more), 'x'), w = r.ways.at(-1)!; return { r, lost: missing(r, w), text: w.blocks.filter((b) => b.text).map((b) => (b.type === 'note' ? `note:${b.text}` : b.text)) }; };
+  const cell = (s: string) => `<w:tc>${s}</w:tc>`, table = (...c: string[]) => `<w:tbl><w:tr>${c.map(cell).join('')}</w:tr></w:tbl>`, sdt = (s: string) => `<w:sdt><w:sdtPr/><w:sdtContent>${s}</w:sdtContent></w:sdt>`;
+  it('is read in tables inside tables, content controls and text boxes, once and in its place', () => {
+    expect(read(p('Before.') + table(p('outer') + table(p('inner words')) + p('outer again')) + p('After.'))).toMatchObject({ lost: 0, text: ['Before.', 'outer', 'inner words', 'outer again', 'After.'] });
+    expect(read(p('Before.') + table(sdt(p('control'))) + `<w:tbl>${sdt(`<w:tr>${sdt(cell(p('row control')))}</w:tr>`)}</w:tbl><w:customXml>${p('custom')}</w:customXml>`)).toMatchObject({ lost: 0, text: ['Before.', 'control', 'row control', 'custom'] });
+    const box = `<w:txbxContent>${p('in a box')}${table(p('boxed table'))}</w:txbxContent>`;
+    expect(read(p('Body.', `<w:r><mc:AlternateContent><mc:Choice>${box}</mc:Choice><mc:Fallback><w:pict>${box}</w:pict></mc:Fallback></mc:AlternateContent></w:r>`) + p('Next.', `<w:r><w:pict><v:textbox>${box}</v:textbox></w:pict></w:r>`))).toMatchObject({ lost: 0, text: ['Body.', 'in a box', 'boxed table', 'Next.', 'in a box', 'boxed table'] });
+  });
+  it('footnotes and endnotes come in as notes after their paragraph; what was struck out does not', () => {
+    const ref = (n: number, k = 'footnote') => `<w:r><w:${k}Reference w:id="${n}"/></w:r>`, note = (n: number, t: string, k = 'footnote', type = '') => `<w:${k} w:id="${n}"${type}>${p(t)}</w:${k}>`;
+    const x = read(p('He bowed.', ref(2)) + p('She sat.', ref(2, 'endnote') + `<w:del>${ref(3)}</w:del><w:moveFrom><w:r><w:t>moved</w:t></w:r></w:moveFrom>`), {
+      'word/footnotes.xml': part('footnotes', note(0, 'line', 'footnote', ' w:type="separator"') + note(2, 'At the foot') + note(3, 'Struck out') + note(4, 'Named nowhere')), 'word/endnotes.xml': part('endnotes', note(2, 'At the end', 'endnote')),
+      'word/header1.xml': part('hdr', p('Quill / Ferry')), 'word/footer1.xml': part('ftr', p('12')), 'word/comments.xml': part('comments', `<w:comment w:id="1">${p('Check this')}</w:comment>`),
+    });
+    expect(x).toMatchObject({ lost: 0, text: ['He bowed.', 'note:At the foot', 'She sat.', 'note:At the end', 'note:Named nowhere'], r: { notes: 3, aside: ['Check this', 'Quill / Ferry'] } });
+  });
+  it('and what could not be read is counted, never said to be there', () => {
+    expect(read(p('Body.', '<w:r><w:drawing><a:p><a:t>two words</a:t></a:p></w:drawing></w:r>')).lost).toBe(2);
+    expect(read(p('Body.', '<w:r><w:ruby><w:rt><w:r><w:t>above</w:t></w:r></w:rt><w:rubyBase><w:r><w:t>below</w:t></w:r></w:rubyBase></w:ruby></w:r>')).text).toEqual(['Body.below']);
   });
 });

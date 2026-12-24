@@ -113,7 +113,8 @@ export function epub(script: Script, opts: EpubOptions = {}): Uint8Array {
   let k = 0;
   const point = (x: { u: Unit; href: string }, inner = '') => `<navPoint id="n${++k}" playOrder="${k}"><navLabel><text>${encode(x.u.label ? unitName(x.u) : runsText(x.u.title).trim() || 'Part')}</text></navLabel><content src="${x.href}"/>${inner}</navPoint>`;
   const id = `urn:scriptwright:${encode(script.id).replace(/[^\w-]/g, '-')}`;
-  const ncx = tree.map((x) => { const open = point(x); return open.replace('</navPoint>', `${x.under.map((y) => point(y)).join('')}</navPoint>`); }).join('\n');
+  // A function, not a string: in a string a title's own $& or $' would mean something to replace.
+  const ncx = tree.map((x) => { const open = point(x); return open.replace('</navPoint>', () => `${x.under.map((y) => point(y)).join('')}</navPoint>`); }).join('\n');
   add('ncx', 'toc.ncx', strToU8(`<?xml version="1.0" encoding="UTF-8"?>\n<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1" xml:lang="${lang}">\n<head><meta name="dtb:uid" content="${id}"/><meta name="dtb:depth" content="${tree.some((x) => x.under.length) ? 2 : 1}"/><meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head>\n<docTitle><text>${encode(t.title)}</text></docTitle>\n<navMap>\n${ncx}\n</navMap>\n</ncx>\n`), 'application/x-dtbncx+xml');
   add('css', 'style.css', strToU8(CSS), 'text/css');
   const about = book?.about?.trim();

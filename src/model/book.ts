@@ -49,6 +49,8 @@ export const MATTER: { name: string; about: string; start: string[]; place: Plac
   { name: 'Acknowledgements', about: 'Your thanks', start: [''], place: 'back' },
   { name: 'About the author', about: 'A few lines about you', start: [''], place: 'back' },
 ];
+/** A line such a page starts with, with the year and the writer's name in it. The name goes in as it is, whatever signs it has. */
+export const fillMatter = (t: string, year: string, author: string): string => t.replace('{year}', year).replace('{author}', () => author).trimEnd() + (/ $/.test(t) && !/\{/.test(t) ? ' ' : '');
 
 /** The writer typed the counted word themselves: "Chapter Four", "CHAPTER 12: The well". Nothing is put before it. */
 const TYPED = /^\s*chapter\s+(?:\d+|[ivxlc]+|[a-z]+(?:[- ][a-z]+)?)\b/i;

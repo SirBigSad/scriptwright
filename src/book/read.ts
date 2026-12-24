@@ -7,7 +7,7 @@ import type { Block, BlockType } from '../model/ast';
 import { chapters, isBreak, roleOf } from '../model/book';
 import { headingOf, paragraphs } from '../model/prose';
 import { fromRuns, joinRuns } from '../formats/emphasis';
-import { readParas } from '../formats/docx';
+import { countWords as count, openDocx, readParas } from '../formats/docx';
 import type { ReadPara } from '../formats/docx';
 
 export type How = 'styles' | 'words' | 'numbers' | 'none';
@@ -20,8 +20,9 @@ export interface BookRead {
   ways: Way[];
   /** Words in the file, and those that are not in the text of the book: the title page and the page headings. */
   words: number; aside: string[];
+  /** Footnotes and endnotes, which stand as notes beside the text. */
+  notes?: number;
 }
-const count = (t: string) => t.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 /** A heading's text without the number the app counts for itself. */
 const title = (t: string): string => { const h = headingOf(t); return h?.type === 'scene' ? h.text : t.replace(/^\s*\d{1,3}\s*[.):–—-]\s+(?=\S)/, '').replace(/^\s*\d{1,3}\s*\.?\s*$/, ''); };
 const NUMBER = /^\s*(\d{1,3}|[IVXLC]{1,7})\s*\.?\s*$/;
@@ -34,6 +35,7 @@ const textOf = (p: ReadPara, heading: boolean): string => {
 function wordLines(paras: readonly ReadPara[]): { lines: Line[]; title: string; author: string; contact: string; aside: string[] } {
   const out: Line[] = [], aside: string[] = [], meta = { title: '', author: '', contact: '' }, details: string[] = [];
   for (const p of paras) {
+    if (p.note) { const t = textOf(p, false).replace(/\n/g, ' '); if (t) out.push({ text: t, plain: t, set: 'note' }); continue; }
     const name = p.styleName, m = /^heading ([1-6])$/.exec(name) ?? /^(?:chapter|part)(?: (?:title|heading|name))?$/.exec(name), level = m ? (m[1] ? Number(m[1]) : name.startsWith('part') ? 1 : 2) : undefined;
     const text = textOf(p, level !== undefined), plain = p.text.replace(/\s+/g, ' ').trim();
     if (/^(?:title|subtitle|contact details)$/.test(name) && !out.some((l) => l.text)) {
@@ -111,25 +113,28 @@ function sorted(lines: Line[], more: { title: string; author: string; contact: s
 }
 /** Whether a Word file is more likely a book than a script: paragraphs of prose, or chapter headings, and none of the styles of a script. */
 export function proseDocx(bytes: Uint8Array): boolean {
-  const paras = readParas(bytes), chapter = (p: ReadPara) => /^heading \d$/.test(p.styleName) || headingOf(p.text)?.type === 'scene';
+  const paras = readParas(bytes).filter((p) => !p.note), chapter = (p: ReadPara) => /^heading \d$/.test(p.styleName) || headingOf(p.text)?.type === 'scene';
   if (paras.some((p) => /^(?:scene heading|character|dialogue|parenthetical|transition|shot|action|script .*)$/.test(p.styleName))) return false;
   return looksProse(paras.map((p) => p.text.trim()).filter(Boolean).join('\n\n')) || (paras.filter(chapter).length > 1 && !paras.some((p) => /^\s*(?:INT|EXT|EST|I\/E)[. ]/i.test(p.text)));
 }
 export function readBookDocx(bytes: Uint8Array, name: string): BookRead {
-  const { lines, ...more } = wordLines(readParas(bytes));
+  const { paras, lost, apart } = openDocx(bytes), { lines, ...more } = wordLines(paras), notes = lines.filter((l) => l.set === 'note').length;
   if (!lines.some((l) => l.text)) throw new Error('No writing could be found in that Word file.');
-  return sorted(lines, { ...more, title: more.title || name });
+  const r = sorted(lines, { ...more, title: more.title || name });
+  // Words of the file that could not be read at all count as words with no place.
+  return { ...r, words: r.words + lost, aside: [...r.aside, ...apart], ...(notes ? { notes } : {}) };
 }
 export function readBookText(text: string, name: string): BookRead {
   const lines: Line[] = [];
   // Each paragraph with an empty line after it, so that a title under "Chapter One" is known to stand alone.
   for (const p of paragraphs(text)) {
     const h = /^(#{1,6})\s+(.+?)\s*#*$/.exec(p), q = /^>\s?(.+)$/.exec(p);
-    const t = (h ? h[2] : q && !/<$/.test(p) ? q[1] : p).replace(/\\(?=[\\`[\]<>#+~-])/g, '');
+    const t = (h ? h[2] : q && !/<$/.test(p) ? q[1] : p).replace(/^(\s*\d+)\\(?=[.)])/, '$1').replace(/\\([\\`[\]<>#+~-])/g, '$1');
     lines.push({ text: t, plain: t, ...(h ? { level: h[1].length } : {}), ...(q && !/<$/.test(p) ? { set: 'dialogue' as const } : {}) }, { text: '', plain: '' });
   }
   if (!lines.length) throw new Error('There are no words in that file.');
-  return sorted(lines, { title: name, author: '', contact: '', aside: [] });
+  const lost = count(text) - lines.reduce((n, l) => n + count(l.text), 0), r = sorted(lines, { title: name, author: '', contact: '', aside: [] });
+  return lost > 0 ? { ...r, words: r.words + lost } : r;
 }
 /** Whether a text file is more likely prose than a screenplay: hardly any headings like "INT. KITCHEN", and paragraphs of sentences. */
 export function looksProse(text: string): boolean {
@@ -138,7 +143,7 @@ export function looksProse(text: string): boolean {
   return p.some((l) => headingOf(l)?.type === 'scene') || p.filter((l) => count(l) > 25).length >= Math.max(2, p.length * 0.15);
 }
 /**
- * Words of the file that are neither in the book nor in a heading's own number. Always 0: the sheet
- * says so from this count, and does not take it for granted.
+ * Words of the file that are neither in the book nor in a heading's own number: every word the file
+ * holds is counted, also in tables, text boxes and footnotes, before anything is made of them.
  */
 export const missing = (read: BookRead, way: Way): number => read.words - way.numbers - way.blocks.reduce((n, b) => n + count(b.text), 0);
