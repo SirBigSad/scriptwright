@@ -24,7 +24,7 @@ const Planner = lazy(() => import('../comic/Planner'));
 const StoryMap = lazy(() => import('../game/Map'));
 const Play = lazy(() => import('../game/Play'));
 // The pages of a book: facing, as they are printed.
-const BookPages = lazy(() => import('../book/Pages'));
+const BookPages = lazy(() => import('../book/PagesView'));
 const Coach = lazy(() => import('../guide/Coach'));
 
 function TopBar() {

@@ -14,7 +14,7 @@ import { openMenu } from './Navigator';
 import { Splitter, useHere } from './parts';
 import { setPc, useArranged, useWide } from './store';
 
-const BookPages = lazy(() => import('../book/Pages'));
+const BookPages = lazy(() => import('../book/PagesView'));
 const Planner = lazy(() => import('../comic/Planner'));
 const StoryMap = lazy(() => import('../game/Map'));
 const Play = lazy(() => import('../game/Play'));
