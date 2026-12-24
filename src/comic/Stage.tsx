@@ -5,15 +5,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ComicPage } from '../model/comic';
 import { pageName } from '../model/comic';
 import { now } from '../model/ast';
-import { PAGE_H, dragEdge, planPage, setPage, setPanel } from '../model/planner';
+import { PAGE_W, dragEdge, planPage, setPage, setPanel } from '../model/planner';
 import type { ComicPlan, Edge, Rect, Spot } from '../model/planner';
 import { eraseAt, isEraser, mayDraw, outline, pressureOf } from '../spen/ink';
 import type { Sketch, Stroke } from '../spen/ink';
 import { penSeen, sawPointer } from '../spen/pen';
 import { setPlan } from '../ui/actions';
 import { drawingFor, finish, goTo, placeInset, saveDrawing, setSpot } from './acts';
-import { PagePicture, layOut } from './Picture';
-import type { Laid } from './Picture';
+import { PagePicture } from './Picture';
+import { layOut } from './laid';
+import type { Laid } from './laid';
 import { panelIds } from '../model/comic';
 import { planner, usePlanner } from './store';
 
@@ -30,17 +31,19 @@ interface Props {
   /** Shows only this panel, this large. */
   only?: { r: Rect; width: number; height: number } | null;
   draw: boolean;
+  /** The picture of the drawn page, in place of the rough. */
+  art?: string | null;
   onMenu: (e: React.MouseEvent, panel: string | null) => void;
 }
 
-export function Stage({ page, comic, sketches, panel, active, width, only = null, draw, onMenu }: Props) {
+export function Stage({ page, comic, sketches, panel, active, width, only = null, draw, art = null, onMenu }: Props) {
   const { words, numbers, spot } = usePlanner();
   const [held, setHeld] = useState<ComicPlan | null>(null);
   const [live, setLive] = useState<{ id: string; strokes: readonly Stroke[] } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const shown = held ?? comic;
   const laid: Laid = useMemo(() => layOut(page, planPage(panelIds(page), shown, page.id, page.spread), shown), [page, shown]);
-  const { plan } = laid, W = plan.w;
+  const { plan } = laid, W = plan.w, H = plan.h;
   // The plan that was let go of is on its way back from the script: until it is here, the held one stays.
   useEffect(() => { setHeld(null); }, [comic]);
 
@@ -63,36 +66,36 @@ export function Stage({ page, comic, sketches, panel, active, width, only = null
     };
     el.addEventListener('pointermove', go); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
   };
-  const cells = (e: Edge, by: number) => setPage(comic, page.id, { cells: dragEdge(plan.cells, e, by, page.spread, plan.gap), ids: plan.inCells }, now());
+  const cells = (e: Edge, by: number) => setPage(comic, page.id, { cells: dragEdge(plan.cells, e, by, W > PAGE_W, plan.gap, plan.way), ids: plan.inCells }, now());
   const name = pageName(page);
   const rectOf = (id: string) => plan.panels.find((p) => p.id === id)!.r;
   const spotOf = (id: string, line: string): Spot => { const b = laid.said.get(id)!.balloons.find((x) => x.id === line)!, r = rectOf(id), own = comic?.panels[id]?.says?.[line]; return own ? { ...own } : { x: b.x / r.w, y: b.y / r.h }; };
   const says = (id: string, line: string, s: Spot) => setPanel(comic, id, { says: { ...comic?.panels[id]?.says, [line]: s } }, now());
 
   const scale = only ? only.width / only.r.w : width / W;
-  const inner: React.CSSProperties = only ? { width: W * scale, height: PAGE_H * scale, left: -only.r.x * scale, top: -only.r.y * scale } : { width, height: PAGE_H * scale, left: 0, top: 0 };
+  const inner: React.CSSProperties = only ? { width: W * scale, height: H * scale, left: -only.r.x * scale, top: -only.r.y * scale } : { width, height: H * scale, left: 0, top: 0 };
   const picked = active ? laid.said.get(panel ?? '')?.balloons.find((b) => b.id === spot) ?? null : null;
   const inset = active && panel && !draw ? plan.panels.find((p) => p.id === panel && p.inset) : undefined;
 
   return (
-    <div className={`cp-view${active ? ' active' : ''}${draw ? ' drawing' : ''}`} style={only ? { width: only.width, height: only.height } : { width, height: PAGE_H * scale }} data-page={page.id} data-testid={active ? 'stage' : undefined}
+    <div className={`cp-view${active ? ' active' : ''}${draw ? ' drawing' : ''}`} style={only ? { width: only.width, height: only.height } : { width, height: H * scale }} data-page={page.id} data-testid={active ? 'stage' : undefined}
       onContextMenu={(e) => { if (!draw) onMenu(e, (e.target as HTMLElement).closest<HTMLElement>('[data-panel]')?.dataset.panel ?? null); else e.preventDefault(); }}>
       <div className="cp-inner" style={inner} ref={box}>
-        <PagePicture laid={laid} comic={shown} sketches={sketches} words={words} numbers={numbers && !draw} drawing={draw ? panel : null} live={live && live.id === panel ? live.strokes : null} picked={picked?.id ?? null} />
+        <PagePicture laid={laid} comic={shown} sketches={sketches} words={words} numbers={numbers && !draw} drawing={draw ? panel : null} live={live && live.id === panel ? live.strokes : null} picked={picked?.id ?? null} art={draw ? null : art} />
         {plan.panels.map((p, i) => {
           const x = page.panels.find((q) => q.id === p.id)!, on = active && panel === p.id;
-          return <button key={p.id} className={`cp-hit${on ? ' on' : ''}${p.inset ? ' inset' : ''}`} style={pct(p.r, W, PAGE_H)} data-panel={p.id} data-n={i + 1} aria-pressed={on} tabIndex={on || (!panel && i === 0 && active) ? 0 : -1}
+          return <button key={p.id} className={`cp-hit${on ? ' on' : ''}${p.inset ? ' inset' : ''}`} style={pct(p.r, W, H)} data-panel={p.id} data-n={i + 1} aria-pressed={on} tabIndex={on || (!panel && i === 0 && active) ? 0 : -1}
             aria-label={`${name}, panel ${x.n}. ${x.text || 'Nothing described yet.'}`} onClick={() => { planner.setState({ spot: null }); goTo(p.id); }} onDoubleClick={() => planner.setState({ draw: true, spot: null })} />;
         })}
         {active && !draw && plan.edges.map((e) => {
           const row = e.d === 'row';
           return <div key={`${e.path.join('.')}/${e.i}`} className={`cp-edge ${row ? 'across' : 'down'}`} role="separator" tabIndex={0} aria-orientation={row ? 'vertical' : 'horizontal'} aria-label={row ? 'The edge between two panels side by side. Drag it, or use the left and right arrow keys.' : 'The edge between two rows. Drag it, or use the up and down arrow keys.'}
-            aria-valuenow={Math.round(((row ? e.r.x : e.r.y) / (row ? W : PAGE_H)) * 100)} style={pct(e.r, W, PAGE_H)} data-edge={`${e.path.join('.')}/${e.i}`}
+            aria-valuenow={Math.round(((row ? e.r.x : e.r.y) / (row ? W : H)) * 100)} style={pct(e.r, W, H)} data-edge={`${e.path.join('.')}/${e.i}`}
             onPointerDown={(ev) => follow(ev, (dx, dy) => cells(e, row ? dx : dy))}
             onKeyDown={(ev) => { const d = { ArrowLeft: row ? -1 : 0, ArrowRight: row ? 1 : 0, ArrowUp: row ? 0 : -1, ArrowDown: row ? 0 : 1 }[ev.key]; if (d === undefined || ev.altKey || ev.ctrlKey) return; ev.preventDefault(); ev.stopPropagation(); if (d) setPlan(cells(e, d * 16), { join: `edge ${e.path.join()} ${e.i}` }); }} />;
         })}
         {active && !draw && words && plan.panels.flatMap((p) => (laid.said.get(p.id)?.balloons ?? []).map((b) => (
-          <button key={b.id} className={`cp-spot${picked?.id === b.id ? ' on' : ''}`} data-spot={b.id} aria-pressed={picked?.id === b.id} tabIndex={panel === p.id ? 0 : -1} style={pct({ x: p.r.x + b.x - b.w / 2, y: p.r.y + b.y - b.h / 2, w: b.w, h: b.h }, W, PAGE_H)}
+          <button key={b.id} className={`cp-spot${picked?.id === b.id ? ' on' : ''}`} data-spot={b.id} aria-pressed={picked?.id === b.id} tabIndex={panel === p.id ? 0 : -1} style={pct({ x: p.r.x + b.x - b.w / 2, y: p.r.y + b.y - b.h / 2, w: b.w, h: b.h }, W, H)}
             aria-label={`${b.kind === 'caption' ? 'Caption' : b.kind === 'sound' ? 'Sound' : 'Balloon'} ${b.no}: ${b.lines.map((l) => l.map((w) => w.t).join(' ')).join(' ')}. Drag it, or move it with the arrow keys.`}
             onClick={(e) => { e.stopPropagation(); goTo(p.id); planner.setState({ spot: b.id }); }}
             onPointerDown={(e) => { const s = spotOf(p.id, b.id); follow(e, (dx, dy) => says(p.id, b.id, { ...s, x: s.x + dx / p.r.w, y: s.y + dy / p.r.h, ...(s.tx !== undefined && s.ty !== undefined ? { tx: s.tx + dx / p.r.w, ty: s.ty + dy / p.r.h } : {}) })); }}
@@ -108,11 +111,11 @@ export function Stage({ page, comic, sketches, panel, active, width, only = null
         )))}
         {!draw && picked?.tail && panel && (() => {
           const r = rectOf(panel), t = picked.tail, s = spotOf(panel, picked.id);
-          return <span className="cp-tip" data-testid="tail" role="slider" tabIndex={0} aria-label="The tip of the balloon’s tail. Drag it to who is speaking." aria-valuenow={Math.round((t.x / r.w) * 100)} aria-valuetext={`${Math.round((t.x / r.w) * 100)} across, ${Math.round((t.y / r.h) * 100)} down`} style={{ left: `${((r.x + t.x) / W) * 100}%`, top: `${((r.y + t.y) / PAGE_H) * 100}%` }}
+          return <span className="cp-tip" data-testid="tail" role="slider" tabIndex={0} aria-label="The tip of the balloon’s tail. Drag it to who is speaking." aria-valuenow={Math.round((t.x / r.w) * 100)} aria-valuetext={`${Math.round((t.x / r.w) * 100)} across, ${Math.round((t.y / r.h) * 100)} down`} style={{ left: `${((r.x + t.x) / W) * 100}%`, top: `${((r.y + t.y) / H) * 100}%` }}
             onPointerDown={(e) => follow(e, (dx, dy) => says(panel, picked.id, { ...s, tx: (t.x + dx) / r.w, ty: (t.y + dy) / r.h }))} />;
         })()}
         {inset && (() => {
-          const { r } = inset, at = { x: r.x / W, y: r.y / PAGE_H, w: r.w / W, h: r.h / PAGE_H };
+          const { r } = inset, at = { x: r.x / W, y: r.y / H, w: r.w / W, h: r.h / H };
           const put = (n: Rect) => setPanel(comic, inset.id, { inset: { w: Math.min(1, Math.max(0.1, n.w)), h: Math.min(1, Math.max(0.06, n.h)), x: Math.min(1 - Math.max(0.1, n.w), Math.max(0, n.x)), y: Math.min(1 - Math.max(0.06, n.h), Math.max(0, n.y)) } }, now());
           const key = (size: boolean) => (e: React.KeyboardEvent) => {
             const [dx, dy] = ({ ArrowLeft: [-0.01, 0], ArrowRight: [0.01, 0], ArrowUp: [0, -0.01], ArrowDown: [0, 0.01] } as Record<string, [number, number]>)[e.key] ?? [0, 0];
@@ -121,18 +124,18 @@ export function Stage({ page, comic, sketches, panel, active, width, only = null
             placeInset(inset.id, size ? { ...at, w: at.w + dx, h: at.h + dy } : { ...at, x: at.x + dx, y: at.y + dy }, 'inset');
           };
           return <>
-            <button className="cp-grip move" aria-label="Move this small panel" title="Move it" style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%` }} onPointerDown={(e) => follow(e, (dx, dy) => put({ ...at, x: at.x + dx / W, y: at.y + dy / PAGE_H }))} onKeyDown={key(false)} data-testid="inset-move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" /></svg></button>
-            <button className="cp-grip size" aria-label="Resize this small panel" title="Resize it" style={{ left: `${(at.x + at.w) * 100}%`, top: `${(at.y + at.h) * 100}%` }} onPointerDown={(e) => follow(e, (dx, dy) => put({ ...at, w: at.w + dx / W, h: at.h + dy / PAGE_H }))} onKeyDown={key(true)} data-testid="inset-size"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M17 7h-6M17 7v6M7 17h6M7 17v-6" /></svg></button>
+            <button className="cp-grip move" aria-label="Move this small panel" title="Move it" style={{ left: `${at.x * 100}%`, top: `${at.y * 100}%` }} onPointerDown={(e) => follow(e, (dx, dy) => put({ ...at, x: at.x + dx / W, y: at.y + dy / H }))} onKeyDown={key(false)} data-testid="inset-move"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" /></svg></button>
+            <button className="cp-grip size" aria-label="Resize this small panel" title="Resize it" style={{ left: `${(at.x + at.w) * 100}%`, top: `${(at.y + at.h) * 100}%` }} onPointerDown={(e) => follow(e, (dx, dy) => put({ ...at, w: at.w + dx / W, h: at.h + dy / H }))} onKeyDown={key(true)} data-testid="inset-size"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M17 7h-6M17 7v6M7 17h6M7 17v-6" /></svg></button>
           </>;
         })()}
-        {active && draw && panel && <Surface key={panel} id={panel} r={rectOf(panel)} w={W} live={(s) => setLive(s ? { id: panel, strokes: s } : null)} label={`Drawing in panel ${page.panels.find((x) => x.id === panel)?.n ?? ''} of ${name.toLowerCase()}`} />}
+        {active && draw && panel && <Surface key={panel} id={panel} r={rectOf(panel)} w={W} h={H} live={(s) => setLive(s ? { id: panel, strokes: s } : null)} label={`Drawing in panel ${page.panels.find((x) => x.id === panel)?.n ?? ''} of ${name.toLowerCase()}`} />}
       </div>
     </div>
   );
 }
 
 /** What the pen draws on: a clear sheet exactly over the panel. The line being drawn is on it; a finished one goes into the picture below. */
-function Surface({ id, r, w, live, label }: { id: string; r: Rect; w: number; live: (s: readonly Stroke[] | null) => void; label: string }) {
+function Surface({ id, r, w, h, live, label }: { id: string; r: Rect; w: number; h: number; live: (s: readonly Stroke[] | null) => void; label: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const now_ = useRef<{ id: number; stroke: Stroke | null; erasing: boolean; strokes: Stroke[]; changed: boolean } | null>(null);
   const fit = useCallback(() => {
@@ -183,5 +186,5 @@ function Surface({ id, r, w, live, label }: { id: string; r: Rect; w: number; li
     }
     live(null); wipe();
   };
-  return <canvas ref={ref} className="cp-draw" style={pct(r, w, PAGE_H)} aria-label={label} data-testid="planner-draw" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()} />;
+  return <canvas ref={ref} className="cp-draw" style={pct(r, w, h)} aria-label={label} data-testid="planner-draw" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()} />;
 }

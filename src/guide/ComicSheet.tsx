@@ -1,11 +1,12 @@
 // The practice comic as it may look when it is drawn: one page with the same numbers on it as its
 // script, and the whole of it as facing pages. Drawn by the planner's own picture of a page.
 import { useMemo } from 'react';
-import { comicPages, isRight, pageName, panelIds } from '../model/comic';
+import { comicPages, pageName, panelIds, sideOf } from '../model/comic';
 import type { ComicPage } from '../model/comic';
 import { openings, planPage } from '../model/planner';
-import { PagePicture, layOut } from '../comic/Picture';
-import type { Laid } from '../comic/Picture';
+import { PagePicture } from '../comic/Picture';
+import { layOut } from '../comic/laid';
+import type { Laid } from '../comic/laid';
 import { PAGE_H } from '../model/planner';
 import '../comic/comic.css';
 import { artRows } from './comicart';
@@ -54,7 +55,7 @@ export function Drawn({ guide, on, pick }: { guide: Guide; on: number | null; pi
 
 export function Openings({ guide }: { guide: Guide }) {
   const { comic, pages, laid, sketches } = useSample(guide);
-  const one = (p: ComicPage) => <figure key={p.id} className={p.spread ? 'wide' : undefined}><PagePicture laid={laid.get(p.id)!} comic={comic} sketches={sketches} thumb numbers={false} /><figcaption>{pageName(p)}{p === pages[0] ? ': the question' : p.spread ? ': the answer' : isRight(p) ? ': right' : ': left'}</figcaption></figure>;
+  const one = (p: ComicPage) => <figure key={p.id} className={p.spread ? 'wide' : undefined}><PagePicture laid={laid.get(p.id)!} comic={comic} sketches={sketches} thumb numbers={false} /><figcaption>{pageName(p)}{p === pages[0] ? ': the question' : p.spread ? ': the answer' : `: ${sideOf(p)}`}</figcaption></figure>;
   return (
     <div className="g-openings" data-testid="guide-openings">
       {openings(pages).map((o, k) => <div key={k}>{o.spread ? one(o.spread) : <>{o.left ? one(o.left) : <span />}{o.right ? one(o.right) : <span />}</>}</div>)}

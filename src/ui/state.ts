@@ -30,6 +30,7 @@ export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene'
   | 'settings' | 'autobackups' | 'bin' | 'lock' | 'sprint' | 'shortcuts' | 'tryout'
   | 'keys'
   | 'guide' | 'front'
+  | 'reader' | 'way' | 'book'
   | 'desk' | 'pitch' | 'readers' | 'sides' | 'strips' | 'days' | 'places' | 'place' | 'print' | 'research';
 
 export interface Settings {
@@ -79,13 +80,15 @@ export interface Settings {
   remindAt: number;
   /** On the empty line you are in, say what belongs there. */
   hints: boolean;
+  /** Say where a comic page has more words or panels than usually fit. */
+  habits: boolean;
   /** The formats whose guide has been offered on this device, and whose tour has been taken to its end. */
   guideSeen: string[];
   tourDone: string[];
   /** The PC workspace: which panels are open and how wide, the zoom, the split view. Used only in a wide window. */
   pc: Pc;
 }
-export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null, remind: false, hints: true, guideSeen: [], tourDone: [], remindAt: 19 * 60, pc: DEFAULT_PC };
+export const DEFAULT_SETTINGS: Settings = { theme: 'linen', focusFade: false, typewriter: false, view: 'write', deviceId: '', lastScript: null, deviceName: '', syncRepo: '', lastSync: null, legacyDone: false, newsSeen: '', goal: 0, autoSync: false, lastBackup: null, backupAsked: null, since: null, autoBackup: false, autoBackupAt: null, autoBackupMark: null, autoBackupFailed: false, fingerprint: false, textSize: 100, shortcutsOn: true, sprintMinutes: 15, updates: false, updateAsked: null, updateFound: null, remind: false, hints: true, habits: true, guideSeen: [], tourDone: [], remindAt: 19 * 60, pc: DEFAULT_PC };
 
 export interface AppState {
   ready: boolean;

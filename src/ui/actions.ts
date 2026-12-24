@@ -287,7 +287,7 @@ editor.onSide = (x) => {
   // Takes are not undone, so what the planner holds for their lines stays with them.
   const comic = side?.comic, now = s?.comic, held = new Set(Object.values(s?.scenes ?? {}).flatMap((m) => (m.takes ?? []).flatMap((t) => [t.id, ...t.blocks.slice(1).map((b) => b.id)])));
   const keep = <T,>(from: Record<string, T> | undefined, to: Record<string, T> | undefined): Record<string, T> => ({ ...Object.fromEntries(Object.entries(from ?? {}).filter(([id]) => held.has(id))), ...to });
-  const plan = held.size && now ? orNone({ pages: keep(now.pages, comic?.pages), panels: keep(now.panels, comic?.panels) }) : comic;
+  const plan = held.size && now ? orNone({ ...comic, pages: keep(now.pages, comic?.pages), panels: keep(now.panels, comic?.panels) }) : comic;
   editor.side = { ink: {}, ...side, comic: plan };
   showPlan(plan);
   for (const [id, was] of inkWas) putInk(id, side?.ink[id] ?? was);

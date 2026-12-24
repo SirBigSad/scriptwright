@@ -1,11 +1,12 @@
 // The page view: the script exactly as it will print, one sheet per page, straight from the page
 // counting. Tap a line to go and write there.
-import { useDeferredValue, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { LAYOUT, LINES, PAPER, rowEl } from '../pagination/paginate';
 import type { Cell, Page } from '../pagination/paginate';
 import { TEXT_LEFT, numberLeft } from '../model/formats';
 import type { Profile } from '../model/formats';
+import { lookOf } from '../formats/printed';
 import { pageMargins } from '../features/print';
 import type { PageMargin } from '../features/print';
 import { frontPages } from '../features/front';
@@ -18,18 +19,24 @@ import type { Spread } from '../wide/layout';
 export const PX = 96;            // pixels to the inch on screen
 export const LINE = 16;          // 6 lines to the inch
 
-/** A line with stretches of it underlined. */
-function underlined(text: string, under: [number, number][]) {
-  const out: ReactNode[] = [];
-  let at = 0;
-  for (const [a, z] of under) { out.push(text.slice(at, a), <u key={a}>{text.slice(a, z)}</u>); at = z; }
-  return [...out, text.slice(at)];
+/** A line with the writer's bold, italic and underline, and the entrances and exits the app underlines. Every letter keeps its own column. */
+function dressed(text: string, look: readonly number[] | undefined, under: readonly [number, number][] = []): ReactNode {
+  if (!look && !under.length) return text;
+  const chars = [...text], st = chars.map((_, k) => (look?.[k] ?? 0) | (under.some(([a, z]) => k >= a && k < z) ? 4 : 0)), out: ReactNode[] = [];
+  for (let a = 0; a < chars.length;) {
+    let z = a + 1;
+    while (z < chars.length && st[z] === st[a]) z++;
+    const t = chars.slice(a, z).join(''), v = st[a], it = v & 2 ? <i>{t}</i> : t, bd = v & 1 ? <b>{it}</b> : it;
+    out.push(v ? <Fragment key={a}>{v & 4 ? <u>{bd}</u> : bd}</Fragment> : t);
+    a = z;
+  }
+  return out;
 }
 
 /** One printed page. The guide draws its picture of a page with the same thing. */
-export function PrintedPage({ page, w, h, right, numbers, showNumber, revs, P, m, perPage }: { page: Page; w: number; h: number; right: number; numbers: Map<string, string>; showNumber: boolean; revs: Map<string, string>; P: Profile; m?: PageMargin; perPage: number }) {
+export function PrintedPage({ page, w, h, right, numbers, showNumber, revs, P, m, perPage, look }: { page: Page; w: number; h: number; right: number; numbers: Map<string, string>; showNumber: boolean; revs: Map<string, string>; P: Profile; m?: PageMargin; perPage: number; /** Bold, italic and underline of the lines that have any. */ look?: ReadonlyMap<object, readonly number[]> }) {
   const cell = (c: Cell | null | undefined, col: 0 | 1, y: number, key: string) =>
-    c ? <div key={key} className="r" data-id={c.blockId} style={{ top: y, left: LAYOUT.dual[col][c.kind] * PX }}>{c.text}</div> : null;
+    c ? <div key={key} className="r" data-id={c.blockId} style={{ top: y, left: LAYOUT.dual[col][c.kind] * PX }}>{dressed(c.text, look?.get(c))}</div> : null;
   const seen = new Set<string>();
   return (
     <div className="sheet-page" style={{ width: w, height: h }} data-page={page.label}>
@@ -59,7 +66,7 @@ export function PrintedPage({ page, w, h, right, numbers, showNumber, revs, P, m
         else style.left = el.left * PX;
         if (r.no) out.push(<div key={`n${k}`} className="r" style={{ top: y, left: numberLeft(P, r.no) * PX }}>{r.no}.</div>);
         if (r.tag) out.push(<div key={`t${k}`} className="r" data-id={r.blockId ?? undefined} style={{ top: y, left: P.el.character.left * PX }}>{r.tag}</div>);
-        out.push(<div key={k} className={`r ${r.kind}${el.bold ? ' bd' : ''}${el.underline ? ' ul' : ''}${el.italic ? ' it' : ''}`} data-id={r.blockId ?? undefined} style={style}>{r.under ? underlined(r.text, r.under) : r.text}</div>);
+        out.push(<div key={k} className={`r ${r.kind}${el.bold ? ' bd' : ''}${el.underline ? ' ul' : ''}${el.italic ? ' it' : ''}`} data-id={r.blockId ?? undefined} style={style}>{dressed(r.text, look?.get(r), r.under)}</div>);
         return out;
       })}
     </div>
@@ -98,6 +105,7 @@ export function PageView({ wide }: { wide?: PageWide } = {}) {
   const sets = useApp((s) => s.script?.revisions.sets);
   const paper = useApp((s) => s.script?.paper ?? 'letter');
   const script = useApp((s) => s.script);
+  const look = useMemo(() => (layout ? lookOf(layout.pages, blocks, layout.profile) : undefined), [layout, blocks]);
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const w = PAPER[paper].w * PX;
@@ -190,7 +198,7 @@ export function PageView({ wide }: { wide?: PageWide } = {}) {
         {layout.pages.map((p, k) => (
           <div key={p.n} className="sheet-wrap" style={{ width: w * scale, height: h * scale }}>
             <div style={{ transform: `scale(${scale})`, transformOrigin: '0 0', width: w, height: h }}>
-              {near && (k < seen[0] || k >= seen[1]) ? <div className="sheet-page" style={{ width: w, height: h }} /> : <PrintedPage page={p} w={w} h={h} right={right} numbers={numbers} showNumber={k > 0} revs={revs} P={P} m={margins?.[k]} perPage={layout.perPage} />}
+              {near && (k < seen[0] || k >= seen[1]) ? <div className="sheet-page" style={{ width: w, height: h }} /> : <PrintedPage page={p} w={w} h={h} right={right} numbers={numbers} showNumber={k > 0} revs={revs} P={P} m={margins?.[k]} perPage={layout.perPage} look={look} />}
             </div>
           </div>
         ))}

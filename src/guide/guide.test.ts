@@ -16,6 +16,7 @@ import type { Guide } from './types';
 
 const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const menu = src('ui/Panel.tsx'), pcMenu = src('wide/Navigator.tsx'), sheets = src('ui/Sheets.tsx');
+const tools = ['ui/App.tsx', 'wide/Bars.tsx', 'comic/Planner.tsx', 'comic/Reader.tsx'].map(src);
 const PAGE_KEYS = ['Enter', 'Tab', 'Shift+Tab'];
 const KINDS: PrintedType[] = ['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'];
 const guides = Object.values(GUIDES) as Guide[];
@@ -33,8 +34,9 @@ describe('the guides', () => {
           if (m.k === 'line') expect(KINDS, m.t).toContain(m.t);
           if (m.k === 'key') expect(PAGE_KEYS.includes(m.t) || COMMANDS.some((c) => c.keys?.includes(m.t)), m.t).toBe(true);
           if (m.k === 'menu') { expect(menu, m.t).toContain(`<b>${m.t}</b>`); expect(pcMenu.includes(`'${m.t}'`) || pcMenu.includes(`>${m.t}</b>`), `${m.t} on a PC`).toBe(true); }
-          if (m.k === 'in') { expect(sheets.includes(`data-act="${m.act}"`) || (m.act.startsWith('page-') && sheets.includes(`k: '${m.act.slice(5)}'`)), m.act).toBe(true); expect(sheets, m.t).toContain(m.t); }
+          if (m.k === 'in') { expect(sheets.includes(`data-act="${m.act}"`) || sheets.includes(` act="${m.act}"`) || (m.act.startsWith('page-') && sheets.includes(`k: '${m.act.slice(5)}'`)), m.act).toBe(true); expect(sheets, m.t).toContain(m.t); }
         }
+        for (const m of marks) if (m.k === 'top') { expect(COMMANDS.some((c) => c.id === m.act) || tools.some((s) => s.includes(`data-act="${m.act}"`) || s.includes(`'${m.act}'`) || s.includes(`act: '${m.act}'`)), m.act).toBe(true); }
         // A mark that was mistyped would be shown as it stands.
         for (const s of marks.filter((m) => m.k === 'text')) expect(s.t).not.toMatch(/[[\]`]|\bclick/i);
       });
@@ -61,6 +63,12 @@ describe('the guides', () => {
       });
     });
   }
+  it('the comic guide and Help name every new part of the planner as it is written on it', () => {
+    const planner = src('comic/Planner.tsx') + src('comic/Progress.tsx') + src('comic/say.ts') + src('comic/menu.ts') + src('comic/BookSheets.tsx') + src('comic/Reader.tsx'), help = sheets;
+    for (const w of ['Read', 'Mark pages', 'Panel by panel', 'Picture', 'Rough', 'Left to right', 'Small panel over the others', 'Add a picture of the drawn page', 'Leave ', 'Turn ']) expect(planner, w).toContain(w);
+    const text = sentences(GUIDES.comic!).join(' ');
+    for (const w of ['Read', 'Mark pages', 'Panel by panel', 'Left to right', 'Small panel over the others']) { expect(text, w).toContain(w); expect(help, w).toContain(w); }
+  });
   it('two guides are not the same guide', () => {
     expect(new Set(guides.map((g) => g.lead)).size).toBe(guides.length);
     expect(new Set(guides.map((g) => g.sample().title)).size).toBe(guides.length);

@@ -4,6 +4,7 @@ import type { Block } from './ast';
 import { isSpread } from './formats';
 import { toRuns } from '../formats/emphasis';
 import { charName } from './rules';
+import type { Way } from './planner';
 
 /** Habits, not rules: about as much as fits before the lettering hides the art. */
 export const BALLOON = 25, PANEL = 35, PANEL_MOST = 50, PAGE = 210, BALLOONS = 3, PANELS = 7;
@@ -136,15 +137,17 @@ function readPage(lines: readonly Block[], n: number, chapter: string): ComicPag
 export const panelIds = (p: ComicPage): string[] => p.panels.map((x) => x.id).filter((x): x is string => !!x);
 /** "Page 4", "Pages 4 and 5". */
 export const pageName = (p: Pick<ComicPage, 'n' | 'spread'>): string => (p.spread ? `Pages ${p.n} and ${p.n + 1}` : `Page ${p.n}`);
-/** A right-hand page is an odd one: turning it shows the next two. */
-export const isRight = (p: Pick<ComicPage, 'n' | 'spread'>): boolean => !p.spread && p.n % 2 === 1;
+/** The last page the reader sees before turning: an odd one, whichever way the book is read. In a scroll nothing is turned. */
+export const beforeTurn = (p: Pick<ComicPage, 'n' | 'spread'>, way: Way = 'ltr'): boolean => way !== 'down' && !p.spread && p.n % 2 === 1;
+/** The side of the open book a page is on. */
+export const sideOf = (p: Pick<ComicPage, 'n'>, way: Way = 'ltr'): 'left' | 'right' => ((p.n % 2 === 1) === (way === 'rtl') ? 'left' : 'right');
 
 /** Something on a page that is over the usual habit, with the line it is about. */
 export interface Habit { id: string; kind: 'balloon' | 'panel' | 'balloons' | 'page' | 'panels' | 'spread'; what: string }
-export function habits(p: ComicPage): Habit[] {
+export function habits(p: ComicPage, way: Way = 'ltr'): Habit[] {
   const out: Habit[] = [];
   if (p.omitted) return out;
-  if (p.spread && p.n % 2) out.push({ id: p.id, kind: 'spread', what: `Pages ${p.n} and ${p.n + 1} are not side by side in the book: a spread needs an even page on the left. Move it one page, or add a page before it` });
+  if (p.spread && p.n % 2 && way !== 'down') out.push({ id: p.id, kind: 'spread', what: `Pages ${p.n} and ${p.n + 1} are not side by side in the book: a spread needs to begin on an even page, the ${way === 'rtl' ? 'right' : 'left'}-hand one. Move it one page, or add a page before it` });
   const count = panelIds(p).length;
   if (count > PANELS * (p.spread ? 2 : 1)) out.push({ id: p.id, kind: 'panels', what: `${count} panels on one page. Most pages hold five to seven` });
   if (p.words > PAGE * (p.spread ? 2 : 1)) out.push({ id: p.id, kind: 'page', what: `${p.words} words on this page. Past about ${PAGE}, the art gets crowded` });

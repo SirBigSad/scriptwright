@@ -22,7 +22,7 @@ import type { XmlNode } from './xml';
 
 const tw = (inches: number) => Math.round(inches * 1440);
 const CENTERED = /^>\s*([\s\S]*?)\s*<$/;
-const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+export const W_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 
 /** The style of each kind of line: its id in the file, and the name Word shows. */
 const STYLE: Record<PrintedType, [string, string]> = {
@@ -47,7 +47,7 @@ function comings(runs: Run[], names: readonly string[]): OutRun[] {
   }
   return out;
 }
-function runsXml(runs: readonly OutRun[]): string {
+export function runsXml(runs: readonly OutRun[]): string {
   return runs.map((r) => {
     if (!r.text) return '';
     const props = `${r.go || r.as ? `<w:rStyle w:val="${r.as ?? 'SWGo'}"/>` : ''}${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}`;
@@ -55,7 +55,7 @@ function runsXml(runs: readonly OutRun[]): string {
     return `<w:r>${props ? `<w:rPr>${props}</w:rPr>` : ''}${body}</w:r>`;
   }).join('');
 }
-const para = (style: string, inner: string, extra = '') => `<w:p><w:pPr><w:pStyle w:val="${style}"/>${extra}</w:pPr>${inner}</w:p>`;
+export const para = (style: string, inner: string, extra = '') => `<w:p><w:pPr><w:pStyle w:val="${style}"/>${extra}</w:pPr>${inner}</w:p>`;
 
 function styleXml(id: string, name: string, el: El, right: number): string {
   const left = el.align ? 0 : tw(el.left - TEXT_LEFT);

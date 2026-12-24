@@ -158,7 +158,11 @@ export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, erro
     await close();
     // The planner is a graphic novel's, and its own buttons are in it.
     if (format === 'comic') { await g.click('[data-act=planner]'); await g.waitForSelector('[data-testid=planner]'); if (await g.$('[data-act=plan-page]')) await g.click('[data-act=plan-page]'); if (await g.$('[data-start="2"]')) await g.click('[data-start="2"]'); await g.waitForTimeout(150); }
-    for (const t of named.top) if (!(t === 'lyric' && format !== 'stage') && !(/^plan/.test(t) && format !== 'comic') && !(await g.$(`[data-act=${t}]`))) missing.push({ format, t });
+    // Some of the planner's buttons are at the page, some in the book, and the reader has its own.
+    const seen = new Set(), look = async () => { for (const x of await g.$$eval('[data-act]', (els) => els.map((e) => e.dataset.act))) seen.add(x); };
+    await look();
+    if (format === 'comic') { await g.click('[data-act=plan-book]'); await look(); await g.click('[data-act=plan-read]'); await g.waitForSelector('[data-testid=reader]'); await look(); await g.click('[data-act=read-close]'); await g.click('[data-act=plan-page]'); }
+    for (const t of named.top) if (!(t === 'lyric' && format !== 'stage') && !(/^(plan|read)/.test(t) && format !== 'comic') && !seen.has(t)) missing.push({ format, t });
     if (format === 'comic') await g.click('[data-act=write]');
   }
   eq(missing, [], `every button the guides name is where they say (${places.length} places)`);

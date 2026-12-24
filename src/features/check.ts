@@ -3,6 +3,7 @@ import type { Block } from '../model/ast';
 import { SCREENPLAY, label } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { comicPages, habits } from '../model/comic';
+import type { Way } from '../model/planner';
 import { charName, heading } from '../model/rules';
 
 export interface Issue { blockId: string; i: number; kind: string; what: string; /** Not a slip: over the usual habit for a comic page (model/comic.ts). */ habit?: true }
@@ -13,7 +14,7 @@ const TIMES = /\b(DAY|NIGHT|MORNING|EVENING|DAWN|DUSK|NOON|AFTERNOON|LATER|CONTI
 const VAGUE = /^(?:(?:SOUND|SFX|FX|ATMOS|F\/X)\s*:?\s*)?(?:(?:SOME|VARIOUS|GENERAL|THE|A|LOUD|STRANGE|WEIRD|BACKGROUND|KITCHEN|STREET|OUTDOOR|INDOOR)\s+)*(?:NOISES?|SOUNDS?|SOUND EFFECTS?|EFFECTS?|ATMOSPHERE|AMBIENCE)\s*(?:EFFECTS?)?[.!]?$/i;
 
 /** Everything that looks wrong, in script order. An empty list means a clean script. */
-export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY): Issue[] {
+export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY, way: Way = 'ltr'): Issue[] {
   const plainFormat = P.id === 'screenplay';
   const one = P.unit[0];
   // What an empty line of each kind is called here ("An empty balloon line").
@@ -64,7 +65,7 @@ export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY): 
   if (P.id === 'comic') {
     // How much fits on a page: habits, said once each, in script order with the rest.
     const at = new Map(blocks.map((b, i) => [b.id, i]));
-    for (const p of comicPages(blocks)) for (const h of habits(p)) out.push({ blockId: h.id, i: at.get(h.id) ?? 0, kind: `habit-${h.kind}`, what: h.what, habit: true });
+    for (const p of comicPages(blocks)) for (const h of habits(p, way)) out.push({ blockId: h.id, i: at.get(h.id) ?? 0, kind: `habit-${h.kind}`, what: h.what, habit: true });
     out.sort((a, b) => a.i - b.i);
   }
   return out;

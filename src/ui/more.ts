@@ -13,7 +13,7 @@ import { todayData } from '../features/today';
 import { now, setRevision, uid } from '../model/ast';
 import type { CharCard, Plot, Script } from '../model/ast';
 import { platform } from '../platform';
-import { deleteSnapshot, getSetting, listSnapshots, listVersions, putSetting, putSnapshot } from '../store/db';
+import { deleteSnapshot, getSetting, listSnapshots, listVersions, putSetting, putSnapshot, sweepArt } from '../store/db';
 import type { Snapshot } from '../store/db';
 import { apply, closeSheet, editor, hooks, loadPdfFonts, openSheet, safeName, saveNow, setPlan, setSceneMeta, setSettings, toast, updateScript } from './actions';
 import { NEWS } from './news';
@@ -258,6 +258,7 @@ hooks.bootMore = async (firstRun) => {
   if (firstRun) setSettings({ newsSeen: NEWS.id });
   // Not over a sheet that is already open (a backup waiting for its password): it waits for the next start.
   else if (st.settings.newsSeen !== NEWS.id && !app.getState().sheet) { setSettings({ newsSeen: NEWS.id }); openSheet('news'); }
+  void sweepArt().catch(() => {});
   const days = backupDue(app.getState().settings, Date.now());
   if (days !== null) {
     setSettings({ backupAsked: now() });

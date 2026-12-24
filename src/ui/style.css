@@ -197,6 +197,7 @@ button:disabled { opacity: .35; cursor: default; }
 .row .grow { flex: 1; min-width: 0; }
 .row b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row small { display: block; font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row.wrap small { white-space: normal; line-height: 1.35; }
 .row .n { flex: none; width: 34px; text-align: right; font: calc(13px * var(--ts, 1)) "Courier Prime", monospace; color: var(--ink-3); }
 .row.tall small { white-space: normal; }
 .row svg { width: 20px; height: 20px; flex: none; color: var(--ink-2); }

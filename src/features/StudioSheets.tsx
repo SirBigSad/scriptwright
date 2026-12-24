@@ -2,10 +2,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Block } from '../model/ast';
 import { profileOf } from '../model/formats';
+import { wayOf } from '../model/planner';
 import { sceneOf } from '../model/rules';
-import { closeSheet, exportPdf, goToBlock, openSheet } from '../ui/actions';
+import { closeSheet, exportPdf, goToBlock, openSheet, setSettings } from '../ui/actions';
 import { loadSnapshots } from '../ui/more';
-import { Sheet } from '../ui/Sheets';
+import { Sheet, Toggle } from '../ui/Sheets';
 import { useApp } from '../ui/state';
 import { addBookmark, addSceneItem, dropBookmark, dropSceneItem, fileNote, goToPlace, pickDraft, saveBreakdown, takeBackChange } from '../ui/studio';
 import { BREAKDOWN, breakdown } from './breakdown';
@@ -149,8 +150,9 @@ function Check() {
   const blocks = useApp((s) => s.blocks);
   const layout = useApp((s) => s.layout);
   const format = useApp((s) => s.script?.format);
-  const all = useMemo(() => checkFormat(blocks, profileOf(format)), [blocks, format]);
-  const found = all.filter((f) => !f.habit), full = all.filter((f) => f.habit);
+  const way = useApp((s) => wayOf(s.script?.comic)), warn = useApp((s) => s.settings.habits);
+  const all = useMemo(() => checkFormat(blocks, profileOf(format), way), [blocks, format, way]);
+  const found = all.filter((f) => !f.habit), full = warn ? all.filter((f) => f.habit) : [];
   const script = useApp((s) => s.script);
   const send = useMemo(() => (script ? beforeSending({ ...script, blocks }, layout) : []), [script, blocks, layout]);
   return (
@@ -177,7 +179,8 @@ function Check() {
       {format === 'comic' && (
         <>
           <div className="lbl">How full the pages are</div>
-          <p className="hint" data-testid="check-habits">{full.length ? 'These are habits, not rules. Break them on purpose when the page asks for it.' : 'Every balloon, panel and page is within what usually fits: about 25 words a balloon, 35 a panel, 210 a page.'}</p>
+          <Toggle label="Say when a page is crowded" hint="Here and in the page planner." on={warn} set={(v) => setSettings({ habits: v })} act="check-habits-on" />
+          <p className="hint" data-testid="check-habits">{!warn ? 'Off: nothing is said about how much is on a page.' : full.length ? 'These are habits, not rules. Break them on purpose when the page asks for it.' : 'Every balloon, panel and page is within what usually fits: about 25 words a balloon, 35 a panel, 210 a page.'}</p>
           <div data-testid="check-full">
             {full.slice(0, 80).map((f, k) => <button key={k} className="entry" onClick={() => go(f.blockId)}><b>{f.what}</b><small className="mono">{blocks[f.i]?.text.slice(0, 60) || ''}</small></button>)}
             {full.length > 80 && <p className="hint">The first 80 are shown.</p>}

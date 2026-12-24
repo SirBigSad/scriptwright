@@ -3,7 +3,7 @@
 // lettering, to see whether the words fit and leave room for the picture.
 import { toRuns } from '../formats/emphasis';
 import type { Said } from '../model/comic';
-import type { Spot } from '../model/planner';
+import type { Rect, Spot } from '../model/planner';
 
 /** Widths of the capitals of the app's own font, in hundredths of its size (weight 600). */
 const W: Record<string, number> = { '0': 64, '1': 38, '2': 59, '3': 61, '4': 64, '5': 59, '6': 61, '7': 54, '8': 60, '9': 61, A: 69, B: 64, C: 72, D: 70, E: 60, F: 57, G: 73, H: 71, I: 25, J: 55, K: 67, L: 55, M: 88, N: 72, O: 75, P: 63, Q: 75, R: 64, S: 64, T: 63, U: 70, V: 69, W: 98, X: 68, Y: 67, Z: 63, ' ': 23, '.': 24, ',': 24, '!': 24, '?': 55, "'": 27, '’': 21, '"': 45, '“': 40, '”': 40, '-': 44, '–': 50, '—': 100, '…': 71, ':': 24, ';': 24, '(': 32, ')': 32, '&': 63, '/': 35 };
@@ -28,7 +28,7 @@ export function wordsOf(raw: string): Word[] {
   return out;
 }
 const wordW = (w: Word) => widthOf(w.t, w.b);
-const SPACE = 0.23, LEAD = 1.2;
+const SPACE = 0.27, LEAD = 1.2;
 /** Breaks words into lines no wider than `max` (at size 1). */
 export function breakLines(words: readonly Word[], max: number): Word[][] {
   const out: Word[][] = [];
@@ -72,7 +72,7 @@ function shape(s: Said, words: Word[], size: number, room: number): Shape {
     const one = big >= size * 1.1, z = one ? big : size * 1.1, lines = one ? [words] : breakLines(words, (room * 0.86) / (z * 1.12));
     return { s, words, lines, size: z, w: Math.max(...lines.map(lineW)) * z * 1.12 + z * 0.5, h: lines.length * z * 1.05 + z * 0.5 };
   }
-  const pad = s.kind === 'caption' ? 0.55 : s.voice === 'burst' ? 1.9 : 1.15, most = Math.max(1, room / size - 2 * pad);
+  const pad = s.kind === 'caption' ? 0.62 : s.voice === 'burst' ? 1.9 : 1.15, most = Math.max(1, room / size - 2 * pad);
   const total = lineW(words), long = Math.max(...words.map(wordW));
   // Wider than tall, like a hand-lettered one; a caption wider still.
   const want = Math.sqrt(total * LEAD * (s.kind === 'caption' ? 4.2 : 2.1)), lines = breakLines(words, Math.min(most, Math.max(long, want)));
@@ -86,8 +86,10 @@ function shape(s: Said, words: Word[], size: number, room: number): Shape {
   return { s, words, lines, size, w: 2 * a * size, h: 2 * b * size };
 }
 
-/** The balloons of a panel: as large as they can be read, first at the top left, each next one to the right of the last or below it. */
-export function letterPanel(said: readonly Said[], r: { w: number; h: number }, says?: Record<string, Spot>): Lettered {
+/** The balloons of a panel: as large as they can be read, first at the top left, each next one to the right of the last or below it. With `rtl` the first is at the top right, and they go on to the left. `clear` is the part that no small panel covers: words nobody has placed stay in it. */
+export function letterPanel(said: readonly Said[], r: { w: number; h: number }, says?: Record<string, Spot>, rtl = false, clear?: Rect): Lettered {
+  const whole = r;
+  if (clear) r = clear;
   const list = said.map((s) => ({ s, words: wordsOf(s.raw) })).filter((x) => x.words.length);
   if (!list.length) return { balloons: [], size: BIG, tight: false };
   const edge = 9, gap = 8, room = Math.max(20, r.w - 2 * edge);
@@ -127,6 +129,9 @@ export function letterPanel(said: readonly Said[], r: { w: number; h: number }, 
     }
     y += h + between;
   });
+  if (rtl) for (const b of out) b.x = r.w - b.x;
+  if (clear) for (const b of out) { b.x += clear.x; b.y += clear.y; }
+  r = whole;
   for (const b of out) {
     const p = says?.[b.id];
     if (p) { b.x = p.x * r.w; b.y = p.y * r.h; b.moved = true; }
@@ -134,22 +139,26 @@ export function letterPanel(said: readonly Said[], r: { w: number; h: number }, 
   for (const b of out) {
     if (b.kind !== 'balloon') continue;
     const p = says?.[b.id], who = list.find((x) => x.s.id === b.id)!.s.who;
-    b.tail = p?.tx !== undefined && p.ty !== undefined ? { x: p.tx * r.w, y: p.ty * r.h } : tailFor(b, out, r, (speakers.indexOf(who) + 1) / (speakers.length + 1));
+    b.tail = p?.tx !== undefined && p.ty !== undefined ? { x: p.tx * r.w, y: p.ty * r.h } : tailFor(b, out, r, rtl ? 1 - (speakers.indexOf(who) + 1) / (speakers.length + 1) : (speakers.indexOf(who) + 1) / (speakers.length + 1));
   }
   return { balloons: out, size, tight: size < SMALL };
 }
 
-/** Where a tail points when nobody has said: down, towards where the speaker is likely to stand, and clear of the other balloons. */
+/** Where a tail points when nobody has said: down, towards where the speaker is likely to stand, and clear of the other balloons. Always short: it points, and leaves the drawing alone. */
 function tailFor(b: Balloon, all: readonly Balloon[], r: { w: number; h: number }, side: number): { x: number; y: number } {
-  const reach = Math.max(26, Math.min(64, b.size * 2.4));
-  if (b.voice === 'off') { const right = b.x > r.w / 2; return { x: right ? r.w - 2 : 2, y: Math.min(r.h - 4, b.y + b.h / 2 + reach * 0.5) }; }
+  const reach = Math.max(16, Math.min(36, b.size * 1.45));
+  if (b.voice === 'off') {
+    // Towards the nearer side of the panel, where the speaker is out of sight.
+    const dir = b.x > r.w / 2 ? 1 : -1, edge = b.x + (dir * b.w) / 2, free = dir > 0 ? r.w - edge : edge;
+    return free > reach * 0.7 ? { x: edge + dir * Math.min(reach, free - 2), y: b.y + b.h * 0.2 } : { x: dir > 0 ? r.w - 3 : 3, y: Math.min(r.h - 4, b.y + b.h / 2 + reach * 0.5) };
+  }
   const want = side * r.w, base = b.y + b.h / 2;
   const hits = (x: number, y: number) => all.some((o) => o !== b && Math.abs(o.x - x) < o.w / 2 + 3 && y > o.y - o.h / 2 - 3 && base < o.y + o.h / 2 && o.y > b.y);
   let best = { x: b.x, y: base + 14 }, cost = Infinity;
   for (const f of [-0.42, -0.25, 0, 0.25, 0.42]) {
     const x = b.x + b.w * f + Math.sign(want - b.x || 1) * 8;
     if (x < 4 || x > r.w - 4) continue;
-    for (const len of [reach, reach * 0.65, 16]) {
+    for (const len of [reach, reach * 0.7, 12]) {
       const y = Math.min(r.h - 4, base + len), c = Math.abs(x - want) / r.w + (reach - len) / reach * 0.6 + (hits(x, y) ? 5 : 0);
       if (c < cost) { cost = c; best = { x, y }; }
     }

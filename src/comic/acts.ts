@@ -3,16 +3,19 @@
 // the same step of undo.
 import { editBlock, makeBlock, now, uid } from '../model/ast';
 import type { Block } from '../model/ast';
-import { comicPages, panelIds } from '../model/comic';
+import { comicPages, pageName, panelIds } from '../model/comic';
 import type { ComicPage } from '../model/comic';
-import { cellsFor, joinDrawings, joinLeaf, planPage, rebase, setPage, setPanel, splitLeaf, usersOf } from '../model/planner';
-import type { Cell, ComicPlan, Drawing, Gutter, Plan, Rect, Spot } from '../model/planner';
+import { STEP_NAMES, joinDrawings, joinLeaf, planPage, pageWay, rebase, setPage, setPanel, splitLeaf, stepOf, turnBook, turnPage, usersOf, wayOf, workedOn } from '../model/planner';
+import type { Cell, ComicPlan, Drawing, Gutter, Plan, Rect, Spot, Step, Way } from '../model/planner';
 import { markSpread } from '../model/formats';
 import { platform } from '../platform';
 import { simplify } from '../spen/ink';
 import type { Stroke } from '../spen/ink';
 import { apply, editor, renameUnit, setPlan, toast } from '../ui/actions';
 import { app } from '../ui/state';
+import { dropArt } from '../store/db';
+import { breathe, keepArt } from './art';
+import { WAYS } from './say';
 import { planner } from './store';
 
 export const planOf = (): ComicPlan | undefined => app.getState().script?.comic;
@@ -108,6 +111,66 @@ export function movePanel(p: ComicPage, id: string, dir: -1 | 1): void {
   platform().buzz('tick');
 }
 
+// ---------- the whole book ----------
+const refOf = (p: ComicPage) => ({ id: p.id, ids: panelIds(p) });
+export const bookWay = (): Way => wayOf(planOf());
+/** The pages that were shaped or drawn on and that another direction would change. */
+export const wouldTurn = (to: Way): ComicPage[] => { const plan = planOf(); return pagesNow().filter((p) => { const from = pageWay(plan, p.id); return from !== to && from !== 'down' && workedOn(plan, refOf(p)); }); };
+/** Reads the book another way: one step of undo. `all`: the pages worked on by hand follow too. */
+export function setWay(to: Way, all: boolean): void {
+  if (to === bookWay() && !all) return;
+  setPlan(turnBook(planOf(), pagesNow().map(refOf), to, all, now()));
+  toast(`${to === 'down' ? 'The book is one long scroll now.' : `The book reads from ${WAYS[to].short.toLowerCase()} now.`} Undo puts it back.`);
+  platform().buzz('confirm');
+}
+export function followBook(p: ComicPage): void {
+  setPlan(turnPage(planOf(), refOf(p), now()));
+  toast(`${pageName(p)} is laid out like the rest of the book now. Undo puts it back.`);
+}
+/** Marks how far these pages have come, all in one step of undo. */
+export function setSteps(ids: readonly string[], step: Step): void {
+  let plan = planOf();
+  const at = now(), change = ids.filter((id) => stepOf(plan, id) !== step);
+  if (!change.length) return;
+  for (const id of change) plan = setPage(plan, id, { step: step === 'script' ? undefined : step }, at);
+  setPlan(plan);
+  platform().buzz('tick');
+  if (change.length > 1) toast(`${change.length} pages are marked: ${STEP_NAMES[step].toLowerCase()}.`);
+}
+
+/** Puts pictures of drawn pages on this page and, when there are several, on the ones after it in the order of their names. One step of undo. */
+export async function addArt(p: ComicPage, files: readonly File[], tell: (n: number, of: number) => void, stopped: () => boolean): Promise<void> {
+  const script = app.getState().script?.id, pages = pagesNow().filter((x) => !x.omitted || x.id === p.id), from = pages.findIndex((x) => x.id === p.id);
+  if (!script || from < 0 || !files.length) return;
+  const list = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })), of = Math.min(list.length, pages.length - from), got: { id: string; art: Awaited<ReturnType<typeof keepArt>> }[] = [];
+  let bad = 0;
+  for (let k = 0; k < of && !stopped(); k++) {
+    tell(k + 1, of);
+    await breathe();
+    try { got.push({ id: pages[from + k].id, art: await keepArt(script, list[k]) }); } catch { bad++; }
+  }
+  if (app.getState().script?.id !== script) { await dropArt(got.map((x) => x.art.id)); return; }
+  if (got.length) {
+    let plan = planOf();
+    const at = now(), was = got.map((x) => plan?.pages[x.id]?.art?.id).filter((x): x is string => !!x);
+    for (const x of got) plan = setPage(plan, x.id, { art: x.art }, at);
+    setPlan(plan);
+    // The new ones too: undone, nothing names them any more.
+    await dropArt([...was, ...got.map((x) => x.art.id)]);
+    planner.setState({ art: true });
+    platform().buzz('confirm');
+  }
+  const more = list.length - of;
+  toast([got.length === 1 && of === 1 ? `The picture is on ${pageName(p).toLowerCase()}.` : `${got.length} ${got.length === 1 ? 'picture' : 'pictures'} added${stopped() ? ', then stopped' : ''}, one to a page.`, bad ? `${bad} could not be read.` : '', more > 0 ? `${more} had no page to go on.` : ''].filter(Boolean).join(' '));
+}
+export function takeArt(p: ComicPage): void {
+  const old = planOf()?.pages[p.id]?.art;
+  if (!old) return;
+  setPlan(setPage(planOf(), p.id, { art: undefined }, now()));
+  void dropArt([old.id]);
+  toast('The picture is off this page. Undo brings it back.');
+}
+
 // ---------- one panel ----------
 export const setBleed = (id: string, on: boolean): void => setPlan(setPanel(planOf(), id, { bleed: on || undefined }, now()));
 /** A panel over the others, or back in its row. */
@@ -157,4 +220,4 @@ export function adopt(stray: string, id: string): void {
 }
 export function dropStray(stray: string): void { setPlan(setPanel(planOf(), stray, { sketchId: undefined, says: undefined, bleed: undefined, inset: undefined }, now())); }
 /** For tests of the store and for the ready-made strip: the cells the page has now. */
-export const cellsNow = (p: ComicPage): Cell => cellsFor(planOf()?.pages[p.id], laidOut(p).inCells, p.spread);
+export const cellsNow = (p: ComicPage): Cell => laidOut(p).cells;

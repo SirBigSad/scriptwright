@@ -109,6 +109,7 @@ function Look() {
       <Toggle label="Focus fade" hint="Everything but the line you are writing steps back." on={s.focusFade} set={(v) => setSettings({ focusFade: v })} />
       <Toggle label="Typewriter" hint="The line you are writing stays at one height." on={s.typewriter} set={(v) => setSettings({ typewriter: v })} />
       <Toggle label="Tips on empty lines" hint="The empty line you are on says what belongs there. It goes as soon as you type." on={s.hints} set={(v) => setSettings({ hints: v })} act="hints" />
+      {P.id === 'comic' && <Toggle label="Say when a page is crowded" hint="In the page planner and in Check the format: more words or panels than usually fit. Habits, not rules." on={s.habits} set={(v) => setSettings({ habits: v })} act="habits" />}
       <div className="lbl">Page size for this script</div>
       <div className="seg">
         <button className={paper === 'letter' ? 'on' : ''} onClick={() => setPaper('letter')}>US Letter</button>
@@ -131,6 +132,7 @@ function Look() {
   );
 }
 
+const letters = (kind: 'docx' | 'rtf') => import('../comic/exports').then((m) => m.exportLetters(kind));
 function Files() {
   const blocks = useApp((s) => s.blocks);
   const marked = revisionCounts(blocks).size > 0;
@@ -175,6 +177,15 @@ function Files() {
         {P.id !== 'comic' && <button className="btn" onClick={() => openSheet('sides')} data-act="export-sides">Sides</button>}
         <button className="btn" onClick={() => openSheet('print')} data-act="export-print">Header, footer, CONTINUED</button>
       </div>
+      {P.id === 'comic' && (
+        <>
+          <div className="lbl">For the artist and the letterer</div>
+          <button className="row wrap" onClick={() => openSheet('book', 'pack')} data-act="export-pack"><span className="grow"><b>Artist’s pack (PDF)</b><small>The script and the roughs side by side, page by page.</small></span></button>
+          <button className="row wrap" onClick={() => openSheet('book', 'facing')} data-act="export-book"><span className="grow"><b>The rough book (PDF)</b><small>Your layouts, sketches and balloons: facing pages, single pages, or the whole book in small.</small></span></button>
+          <button className="row wrap" onClick={() => void letters('docx')} data-act="export-letters"><span className="grow"><b>Lettering script for Word (.docx)</b><small>Only what gets lettered, numbered as on the page. Set in with real indents, so the words copy cleanly.</small></span></button>
+          <button className="row wrap" onClick={() => void letters('rtf')} data-act="export-letters-rtf"><span className="grow"><b>Lettering script (.rtf)</b><small>The same, for other word processors.</small></span></button>
+        </>
+      )}
       <div className="lbl">The plan, to print</div>
       <div className="btns">
         <button className="btn" onClick={() => void exportPlan('cards')} data-act="plan-cards">Scene cards</button>
@@ -275,6 +286,11 @@ function Help() {
           <tr><td>Graphic novel: the script page</td><td>Every page of the comic starts a new sheet, with a heading like PAGE FOUR (FIVE PANELS). Panels count from 1 on each page, and so do the balloons. Type <kbd>Spread</kbd> as a page’s heading for one picture over two pages: it becomes PAGES TWO AND THREE, and should begin on an even page. A quiet count under a line, and Check the format, say when a balloon, panel or page holds more than is comfortable. Those are habits, not rules.</td></tr>
           <tr><td>Graphic novel: the page planner</td><td>The panels button at the top, or <kbd>Alt+8</kbd> on a PC. It shows each comic page as its panels, laid out for you, with the balloons from your script in them. Layouts has ready-made ones; drag the edge between two panels to make one larger. Drag a balloon to move it, and the tip of its tail to who is speaking. Draw opens the panel for a rough sketch with a finger, a mouse or the S Pen. Words are changed in the script: Write goes to the line.</td></tr>
           <tr><td>Graphic novel: the whole book</td><td>Book, in the page planner, shows all pages as a reader has them open, left and right. Drag a page by its dots to move it: its lines, layout and drawings go with it. Undo covers all of this too. If you remove a panel that has a drawing, the drawing waits under its page until you put it in another panel or throw it away.</td></tr>
+          <tr><td>Graphic novel: read the book</td><td>Read, in the page planner, opens the rough book over the whole screen. A wide screen shows two facing pages, a phone one page or a spread. Swipe, tap a side, or press the arrow keys, Space, <kbd>Home</kbd> and <kbd>End</kbd>. Panel by panel goes from picture to picture (<kbd>P</kbd>); Words hides the balloons (<kbd>W</kbd>). A tap in the middle hides the buttons. When you close it, the planner is at the page you were reading.</td></tr>
+          <tr><td>Graphic novel: which way it is read</td><td>In the book, the button with the arrows says Left to right, Right to left or Scroll. Right to left, as in manga, puts page one on the left and starts every page, panel and balloon from the right; the words in a balloon still read from left to right. A scroll puts the panels one under another, with no facing pages, no page turns and no spreads: a page marked Spread is an ordinary stretch there. If you arranged pages yourself, you are asked whether they stay as they are or turn over too. Either way it is one Undo.</td></tr>
+          <tr><td>Graphic novel: from script to finished art</td><td>Each page has a step: script, rough, pencils, inks, colours, letters or done. Set it under the page, or beside it on a PC. For many at once choose Mark pages in the book (on a PC also <kbd>Ctrl</kbd> or <kbd>Shift</kbd> with a page), then the step. The line at the top of the book counts them; press a part to see only those pages. Add a picture of the drawn page puts a photo or a file under the balloons in place of the rough; Rough and Picture switch between them. Pictures are made smaller, and stay on the device you added them on and in your backups. Sync does not carry them.</td></tr>
+          <tr><td>Graphic novel: small panels and crowded pages</td><td>Small panel over the others, in a panel’s menu, sets it on top of the page: drag it, or drag its corner. The planner and Check the format point out balloons over about 25 words, panels over 50, pages over 210. Tap a line to go there. Look, or Check the format, has the switch: Say when a page is crowded.</td></tr>
+          <tr><td>Graphic novel: files for artist and letterer</td><td>In Export. The artist’s pack is a PDF with the script beside your roughs. The rough book is a PDF of facing pages, single pages in the printed size, or the whole book in small. The lettering script, for Word or as RTF, holds only what gets lettered, with the numbers of the page and who speaks. A long book takes a little while: it says how far it is, and Stop ends it.</td></tr>
           <tr><td>Dual dialogue</td><td>Put the caret in a speech and tap the two-column button. It pairs with the speech before it, side by side. Screenplays only: in the other formats the button is not there, and a pair made earlier prints one speech after the other.</td></tr>
           <tr><td>Page view</td><td>The page button at the top shows the script as it prints, with page breaks, (MORE) and (CONT'D). Tap a line to write there.</td></tr>
           <tr><td>Cards, beats, outline, map</td><td>The cards button at the top shows the script as index cards. Drag a card by its dots to move the scene; tap it for its colour, what happens, and its beat. Beats are the big moments; start from a story template or write your own. The map shows how long each scene is and where the beats fall.</td></tr>
@@ -352,14 +368,21 @@ function Help() {
 const GuideSheet = lazy(() => import('../guide/GuideSheet'));
 const FrontSheet = lazy(() => import('../guide/FrontSheet'));
 
+const Reader = lazy(() => import('../comic/Reader'));
+const WaySheet = lazy(() => import('../comic/BookSheets').then((m) => ({ default: m.WaySheet })));
+const BookSheet = lazy(() => import('../comic/BookSheets').then((m) => ({ default: m.BookSheet })));
+
 export function Sheets() {
-  const sheet = useApp((s) => s.sheet);
+  const sheet = useApp((s) => s.sheet), arg = useApp((s) => s.sheetArg);
   if (sheet === 'look') return <Look />;
   if (sheet === 'files') return <Files />;
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
   if (sheet === 'guide') return <Suspense fallback={null}><GuideSheet /></Suspense>;
+  if (sheet === 'reader') return <Suspense fallback={null}><Reader from={arg} /></Suspense>;
+  if (sheet === 'way') return <Suspense fallback={null}><WaySheet /></Suspense>;
+  if (sheet === 'book') return <Suspense fallback={null}><BookSheet kind={arg} /></Suspense>;
   if (sheet === 'front') return <Suspense fallback={null}><FrontSheet /></Suspense>;
   return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /><DeskSheets /><KitSheets /></>;
 }

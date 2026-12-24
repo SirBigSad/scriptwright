@@ -11,7 +11,7 @@ import type { Run } from './emphasis';
 import { xmlSafe } from './xml';
 
 type Kind = 'scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot' | 'section' | 'centered' | 'who' | 'lyric';
-interface Line {
+export interface Line {
   kind: Kind; runs: Run[]; number?: string;
   /** Formats that print the name beside the speech: the name, and the cue's number where they are counted. */
   who?: string; no?: string;
@@ -21,7 +21,7 @@ interface Line {
 
 const CENTERED = /^>\s*([\s\S]*?)\s*<$/;
 /** What is printed, line by line, with its emphasis. Notes, synopses and page breaks are left out. */
-function printable(script: Script, P: Profile = SCREENPLAY): Line[] {
+export function printable(script: Script, P: Profile = SCREENPLAY): Line[] {
   const numbers = new Map(P.sceneNumbers ? scenesFor(script.blocks, P).map((s) => [s.id, s.n]) : []);
   const heads = autoHeads(script.blocks, P, true);
   const out: Line[] = [];
@@ -79,7 +79,7 @@ const titleLines = (s: Script): string[] => [s.titlePage.title || s.title, s.tit
 const footLines = (s: Script): string[] => [...s.titlePage.draft.split('\n'), ...s.titlePage.contact.split('\n')].map((l) => l.trim()).filter(Boolean);
 
 // ---------- RTF ----------
-const rtfText = (t: string): string => {
+export const rtfText = (t: string): string => {
   let out = '';
   // Control characters mean nothing in a script and can cut an RTF file short where it is read.
   for (const ch of xmlSafe(t)) {
@@ -92,7 +92,7 @@ const rtfText = (t: string): string => {
   }
   return out;
 };
-const rtfRuns = (runs: Run[], bold = false): string => runs.map((r) => {
+export const rtfRuns = (runs: Run[], bold = false): string => runs.map((r) => {
   const on = `${bold || r.bold ? '\\b' : ''}${r.italic ? '\\i' : ''}${r.underline ? '\\ul' : ''}`;
   return on ? `{${on} ${rtfText(r.text)}}` : rtfText(r.text);
 }).join('');

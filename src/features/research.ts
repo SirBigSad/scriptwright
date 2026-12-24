@@ -3,7 +3,12 @@
 import type { Link } from '../model/ast';
 
 /** A picture as it is stored: scaled down, as a JPEG. */
-export interface Picture { id: string; scriptId: string; sceneId: string; w: number; h: number; /** A data: URL. */ data: string; at: string }
+export interface Picture { id: string; scriptId: string; sceneId: string; w: number; h: number; /** A data: URL. */ data: string; at: string; /** A very small copy, for lists: only the picture of a comic page has one. */ small?: string }
+
+/** The longest side of a comic page's picture: about 150 dots to the inch of the printed page. */
+export const ART_MAX = 1600, ART_SMALL = 300;
+/** What a comic page's picture is filed under, in place of a scene. */
+export const ART_OF = 'comic-page';
 
 /** Pictures are scaled so their longest side is at most this many pixels. */
 export const PIC_MAX = 1280;
@@ -37,9 +42,10 @@ export function addLink(links: readonly Link[] | undefined, url: string, title: 
 }
 
 /** A picture read from a backup file, trusted only as far as its shape goes. */
+const DATA = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 export function tidyPicture(raw: unknown): Picture | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
-  if (typeof r.id !== 'string' || !r.id || typeof r.data !== 'string' || !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.data)) return null;
-  return { id: r.id, scriptId: typeof r.scriptId === 'string' ? r.scriptId : '', sceneId: typeof r.sceneId === 'string' ? r.sceneId : '', w: typeof r.w === 'number' ? r.w : 0, h: typeof r.h === 'number' ? r.h : 0, data: r.data, at: typeof r.at === 'string' ? r.at : '' };
+  if (typeof r.id !== 'string' || !r.id || typeof r.data !== 'string' || !DATA.test(r.data)) return null;
+  return { id: r.id, scriptId: typeof r.scriptId === 'string' ? r.scriptId : '', sceneId: typeof r.sceneId === 'string' ? r.sceneId : '', w: typeof r.w === 'number' ? r.w : 0, h: typeof r.h === 'number' ? r.h : 0, data: r.data, at: typeof r.at === 'string' ? r.at : '', ...(typeof r.small === 'string' && DATA.test(r.small) ? { small: r.small } : {}) };
 }

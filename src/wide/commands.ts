@@ -5,7 +5,7 @@ import { lockNow } from '../ui/kit';
 import { addBookmark } from '../ui/studio';
 import { GUIDED, profileOf, suggestFor } from '../model/formats';
 import type { Profile } from '../model/formats';
-import { carryPlan } from '../model/planner';
+import { carryPlan, setPage } from '../model/planner';
 import { sceneOf } from '../model/rules';
 import type { BoardTab, Sheet, View } from '../ui/state';
 import type { Command, CommandId } from './commandList';
@@ -107,7 +107,9 @@ export function copyScene(id: string): void {
   if (!r) return;
   const plan = store.getState().script?.comic, from = editor.getBlocks(), i = from.findIndex((b) => b.id === id), k = r.blocks.findIndex((b) => b.id === r.id);
   // A page's layout and drawings are copied with it.
-  const next = carryPlan(plan, new Map(Array.from({ length: k - i }, (_, n) => [from[i + n].id, r.blocks[k + n].id] as const)), { from: id, to: r.id });
+  let next = carryPlan(plan, new Map(Array.from({ length: k - i }, (_, n) => [from[i + n].id, r.blocks[k + n].id] as const)), { from: id, to: r.id });
+  // It is a new page: how far the other one has come, and its picture, stay with the other one.
+  if (next?.pages[r.id]) next = setPage(next, r.id, { step: undefined, art: undefined }, next.pages[r.id].updatedAt);
   if (next !== plan) setPlan(next, { blocks: r.blocks }); else apply(r.blocks);
   if (m) setSceneMeta(r.id, { synopsis: m.synopsis, color: m.color, status: m.status, beatId: m.beatId, plots: m.plots?.slice() });
   toast('Copied. The copy is right after it.');
@@ -149,6 +151,8 @@ export const RUN: Record<CommandId, () => void> = {
   'view-write': () => show('write'), 'view-pages': () => show('pages'), 'view-series': () => show('series'),
   'view-cards': () => showBoard('cards'), 'view-beats': () => showBoard('beats'), 'view-outline': () => showBoard('outline'), 'view-map': () => showBoard('map'),
   'view-planner': () => show('planner'), 'planner-book': () => { planner.setState({ mode: 'book', draw: false }); show('planner'); }, 'planner-side': () => showSplit('planner'),
+  'book-read': () => openSheet('reader', hereScene()), 'book-way': sheet('way'), 'book-mark': () => { planner.setState({ mode: 'book', draw: false, marking: [] }); show('planner'); },
+  'book-letters': () => void import('../comic/exports').then((m) => m.exportLetters('docx')), 'book-pdf': sheet('book', 'facing'), 'book-pack': sheet('book', 'pack'),
   'panel-new': () => void plan((m) => { const p = m.pageOfPanel(hereScene() ?? ''); if (p) m.addPanel(p, herePanel()); else toast('Put the caret in a page first.'); }),
   'panel-draw': () => { if (!herePanel()) { toast('Put the caret in a panel first.'); return; } planner.setState({ mode: 'page', draw: true, spot: null }); show('planner'); },
   split: () => togglePanel('split'), nav: () => togglePanel('nav'), dock: () => togglePanel('dock'), ref: toggleReference,
@@ -168,7 +172,7 @@ export function offered(id: CommandId): boolean {
   const st = store.getState(), view = st.settings.view, P = profileOf(st.script?.format);
   if (id === 'dual') return P.dual && view === 'write';
   if (id === 'lyric') return !!P.lyric && view === 'write';
-  if (/^(view-planner|planner-|panel-)/.test(id)) return P.id === 'comic';
+  if (/^(view-planner|planner-|panel-|book-)/.test(id)) return P.id === 'comic';
   if (id === 'front') return P.id === 'stage';
   if (id === 'guide' || id === 'tour') return GUIDED.includes(P.id);
   if (id === 'lock') return st.hasPin;

@@ -108,14 +108,21 @@
   - The guide: a five-page sample of its own (Low Tide), the script page beside the drawn page with the same numbers, eight chapters, a tour that goes through the planner. Cards, map, outline and lists use comic words, with small pages where they help.
   - Sync: plans merge page by page and panel by panel. Two different drawings for one panel: the newer stands, the other is under Kept copies.
   - Changed on purpose in the tests: the wording and case of comic headings, and names above the balloons instead of beside them (`tests/ui.mjs`, `formats.test.ts`, `desk.test.ts`).
-  - Not built, for the next stage: reading the rough book as a reader, manga and vertical direction, tracking how far each page is, a lettering script and a PDF of the thumbnails. Rough drawings are not in any export yet.
-  - The page view shows heavy and slanted words plain, as it does for every format; the PDF, Word, RTF, the web page and the planner's balloons show them.
   - Typing in the 200-page comic was compared with the build before, one after the other with the processor slowed four times: about the same (it swings by a fifth from run to run).
   - Not tried: a real S Pen, a real phone or PC, the Word file in Word itself. The limits (25 words a balloon and so on) are habits that many publishers share, not one house's rule.
+- **The rough book** (stage 4): reading, finishing and handing over a graphic novel.
+  - Reading: the reader fills the window (it does not use the browser's own full screen). Facing pages where the window is wider than tall, else one page or a spread; a leaf that turns and follows the finger; panel by panel; swipe, tap sides, keys. Closing it leaves the planner at the page that was read.
+  - Direction, per script: left to right, right to left, or one long scroll. Pages the writer never touched follow by themselves. Pages with a layout, a drawing or a placed balloon are asked about: left as they are (each then says so, with a button to follow the book) or turned over (panels change sides, drawings are not flipped). Either way one undo. In a scroll a page is one stretch, a spread is an ordinary stretch, and there are no turns.
+  - Seven steps from script to done, for one page or many, with a line over the book that counts and filters. Pictures of drawn pages: shrunk to 1600 px on the long side with a small one for lists, behind the balloons, Rough or Picture. On the device and in backups; sync carries only that there is one, and the other device says so.
+  - Crowded pages and wordy balloons: marked in the book, listed under the page and in Check the format, each line leads to its place; one switch turns it off.
+  - Files: lettering script (Word, RTF), rough book (facing, single, all in small), artist's pack. Vector, with progress and Stop. 200 pages of the artist's pack took about two seconds in desktop Chromium, never holding the app for more than a tenth of a second.
+  - Also: short automatic tails; balloons keep clear of a small panel set over theirs; the book opens at its top; the page view shows bold, slanted and underlined words in every format, with the same page count.
+  - Left out: single-panel pictures (a picture is for a whole page), pictures through sync, Chinese, Japanese and Korean letters in the PDFs (a question mark is printed, and the app says so), bleed and crop marks for a printer.
+  - Not tried: a real phone, S Pen or PC; the files in Word itself (looked at in LibreOffice); a PDF of a long book full of pictures on a phone, which will be large.
 
 ## Next
 
-The graphic novel's book tools (see what was not built, above), then the game script and books. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
+The game script and books. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
 
 ## Key files
 

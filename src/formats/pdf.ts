@@ -6,7 +6,7 @@ import type { PDFFont, PDFPage } from 'pdf-lib';
 import type { Script } from '../model/ast';
 import { outline } from '../spen/ink';
 import type { Sketch } from '../spen/ink';
-import { toRuns } from './emphasis';
+import { Emphasis } from './printed';
 import { LAYOUT, PAPER, paginate, rowEl } from '../pagination/paginate';
 import type { Cell, PageLayout, Row } from '../pagination/paginate';
 import { lineLeft, numberLeft, scenesFor } from '../model/formats';
@@ -100,45 +100,6 @@ export function drawSketch(pg: PDFPage, sk: Pick<Sketch, 'w' | 'h' | 'strokes'>,
   for (const k of sk.strokes) {
     const d = outline(k);
     if (d) pg.drawSvgPath(d, { x, y: top, scale, color: k.color === 'ink' ? INK : hex(k.color), borderWidth: 0 });
-  }
-}
-
-type Style = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; // bold 1, italic 2, underline 4
-/**
- * Reads the emphasis of a block back onto its printed lines. The lines hold the same letters in
- * the same order (wrapped, sometimes in capitals), so each letter is looked up a little way ahead;
- * a letter that is not found is simply printed plain.
- */
-class Emphasis {
-  private src: { ch: string; st: Style }[] = [];
-  private p = 0;
-  constructor(text: string) {
-    for (const r of toRuns(text.replace(/\[\[[\s\S]*?\]\]/g, ''))) {
-      const st = ((r.bold ? 1 : 0) | (r.italic ? 2 : 0) | (r.underline ? 4 : 0)) as Style;
-      for (const ch of r.text) this.src.push({ ch: ch.toUpperCase(), st });
-    }
-  }
-  restart(): void { this.p = 0; }
-  line(text: string): Style[] {
-    const out: Style[] = [];
-    let last: Style = 0;
-    for (const ch of text) {
-      if (/\s/.test(ch)) { out.push(last & 4 ? last : 0); continue; }
-      let j = this.p, missed = 0, found = -1;
-      const want = ch.toUpperCase();
-      while (j < this.src.length && missed < 4) {
-        if (this.src[j].ch === want) { found = j; break; }
-        if (!/\s/.test(this.src[j].ch)) missed++;
-        j++;
-      }
-      if (found < 0) { last = 0; out.push(0); continue; }
-      this.p = found + 1;
-      last = this.src[found].st;
-      out.push(last);
-    }
-    // A space is underlined only between two underlined letters.
-    for (let k = 0; k < out.length; k++) if (/\s/.test(text[k] ?? '') && !((out[k - 1] ?? 0) & 4 && (out[k + 1] ?? 0) & 4)) out[k] = 0;
-    return out;
   }
 }
 

@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fakeHub } from './fakehub.mjs';
 import { checkDesk, checkGuides } from './guides.mjs';
+import { checkBook } from './book.mjs';
 import { checkPlanner } from './planner.mjs';
 
 const require = createRequire(import.meta.url);
@@ -2436,6 +2437,7 @@ const run = async () => {
 
   await checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
   await checkPlanner({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
+  await checkBook({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
 
   // ---------- the PC workspace (only in a wide window) ----------
   if (wide) {

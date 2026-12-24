@@ -3,7 +3,8 @@
 import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
 import type { Script } from '../model/ast';
-import { sketchIds } from '../model/planner';
+import { artIds, sketchIds } from '../model/planner';
+import type { ComicPlan } from '../model/planner';
 import { tidyScript } from '../model/tidy';
 import type { ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
@@ -208,7 +209,16 @@ export async function restoreBin(id: string, at: string, newId: string): Promise
         to.set(id, next);
       }
       for (const [k, p] of Object.entries(panels)) if (p.sketchId && to.has(p.sketchId)) panels[k] = { ...p, sketchId: to.get(p.sketchId) };
-      comic = { ...comic, panels };
+      // And the pictures of its drawn pages.
+      const pages = { ...comic.pages };
+      for (const [k, p] of Object.entries(pages)) {
+        const row = p.art && await d.get('pictures', p.art.id);
+        if (!row) continue;
+        const id = `${newId}-pic${++n}`;
+        copies.push({ ...row, id, scriptId: newId });
+        pages[k] = { ...p, art: { ...p.art!, id } };
+      }
+      comic = { ...comic, pages, panels };
     }
     out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, scenes, ...(comic ? { comic } : {}), rev: 1, createdAt: at, updatedAt: at } };
     await w((async () => { const tx = d.transaction('pictures', 'readwrite'); for (const c of copies) await tx.store.put(c); await tx.done; })());
@@ -360,7 +370,7 @@ export async function putSketch(s: Sketch): Promise<void> { await (await db()).p
 
 // ---------- research pictures ----------
 // Kept on this device and in backup files; a script holds only their ids. Deleted outright: there is no sync to tell.
-export async function putPicture(p: Picture): Promise<void> { await (await db()).put('pictures', p); }
+export async function putPicture(p: Picture): Promise<void> { await w(db().then((d) => d.put('pictures', p))); }
 export async function getPictures(ids: readonly string[]): Promise<Map<string, Picture>> {
   const d = await db();
   const out = new Map<string, Picture>();
@@ -368,5 +378,22 @@ export async function getPictures(ids: readonly string[]): Promise<Map<string, P
   return out;
 }
 export async function deletePicture(id: string): Promise<void> { await (await db()).delete('pictures', id); }
+/** The pictures of comic pages that were taken off or replaced: kept until the app is next opened, so that Undo can bring them back. */
+const DROPPED = 'artDropped';
+export async function dropArt(ids: readonly string[]): Promise<void> {
+  if (ids.length) await putSetting(DROPPED, [...new Set([...await getSetting<string[]>(DROPPED, []), ...ids])]);
+}
+/** At the start, before there is anything to undo: throws away the ones no script names any more. */
+export async function sweepArt(): Promise<void> {
+  const ids = await getSetting<string[]>(DROPPED, []);
+  if (!ids.length) return;
+  // Named by a script, by a snapshot of one, or by one that waits in the bin.
+  const d = await db(), named = (x: unknown): string[] => { const s = x as { comic?: ComicPlan; script?: { comic?: ComicPlan } }; return [...artIds(s.comic), ...artIds(s.script?.comic)]; };
+  const used = new Set([...await d.getAll('scripts'), ...await d.getAll('snapshots'), ...(await listBin())].flatMap(named));
+  // The last saves and the kept copies go by themselves in time: what only they name is looked at again at the next start.
+  const older = JSON.stringify([await d.getAll('versions'), await d.getAll('conflicts')]), wait = ids.filter((id) => !used.has(id) && older.includes(id));
+  for (const id of ids) if (!used.has(id) && !wait.includes(id)) await d.delete('pictures', id);
+  await putSetting(DROPPED, wait);
+}
 /** Every picture on this device, for a backup file. */
 export async function listPictures(): Promise<Picture[]> { return (await db()).getAll('pictures'); }

@@ -214,6 +214,77 @@
 .pc .pl-ready { justify-content: safe center; } .pc .pl-gutter { margin: 0 auto; } .pc .pl-gutter button { height: 28px; font-size: var(--ui-s); }
 /* Little width between the sidebars: the words of the toolbar give way to its pictures. */
 .pc .pl-top { container-type: inline-size; }
-@container (max-width: 880px) { .pc .pl-tools [data-act=plan-numbers], .pc .pl-tools [data-act=plan-facing] { display: none; } }
+@container (max-width: 880px) { .pc .pl-tools [data-act=plan-numbers], .pc .pl-tools [data-act=plan-facing], .pc .pl-tools [data-act=plan-art] { display: none; } }
 @container (max-width: 700px) { .pc .pl-modes span { display: none; } .pc .pl-tools [data-act=plan-words], .pc .pl-tools .sep { display: none; } }
 @container (max-width: 540px) { .pc .pl-tools [data-act=plan-shapes] { font-size: 0; gap: 0; } .pc .pl-tools [data-act=plan-add] { font-size: 0; gap: 0; } }
+
+/* ---------- how far the pages have come ---------- */
+.pl-pips { display: inline-flex; gap: 2px; align-items: center; flex: none; }
+.pl-pips i { width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.pl-pips i.on { background: var(--accent); } .pl-pips.done i { background: var(--sage, #7C9A82); }
+.theme-contrast .pl-pips i { background: none; box-shadow: inset 0 0 0 1px #000; } .theme-contrast .pl-pips i.on { background: #000; }
+.pl-progress { flex: none; display: flex; gap: 3px; padding: 10px calc(14px + var(--safe-r)) 0 calc(14px + var(--safe-l)); overflow-x: auto; scrollbar-width: none; }
+.pl-progress button { flex: 1 0 auto; min-width: 74px; min-height: 44px; padding: 0 4px; border: 0; background: none; text-align: left; color: var(--ink-2); font-size: calc(12px * var(--ts, 1)); white-space: nowrap; }
+.pl-progress i { display: block; height: 6px; margin-bottom: 6px; border-radius: 3px; background: color-mix(in srgb, var(--accent) var(--deep, 12%), color-mix(in srgb, var(--ink) 13%, transparent)); }
+.pl-progress .s-1 { --deep: 24%; } .pl-progress .s-2 { --deep: 38%; } .pl-progress .s-3 { --deep: 53%; } .pl-progress .s-4 { --deep: 68%; } .pl-progress .s-5 { --deep: 84%; } .pl-progress .s-6 i { background: var(--sage, #7C9A82); }
+.pl-progress .full { flex: 0 0 auto; margin-left: 10px; } .pl-progress .full i { background: none; box-shadow: inset 0 0 0 1px var(--ink-3); }
+.pl-progress b { color: var(--ink); } .pl-progress .on { color: var(--ink); font-weight: 600; } .pl-progress .on i { box-shadow: 0 0 0 2px var(--desk), 0 0 0 4px var(--ink-2); }
+.theme-contrast .pl-progress i { border: 1px solid #000; box-sizing: border-box; }
+.pl-what { display: inline-flex; align-items: center; gap: 6px; min-width: 0; } .pl-what em { font-style: normal; color: var(--ink); }
+.pl-what:not(:empty) { white-space: nowrap; overflow: hidden; }
+.pl-openings.picked { display: grid; }
+.pl-cell .pl-open { position: relative; }
+.pl-tick { position: absolute; right: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--panel); border: 2px solid var(--ink-3); box-sizing: border-box; }
+.pl-tick svg { width: 18px; height: 18px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: 0; }
+.pl-cell.marked .pl-tick { background: var(--accent); border-color: var(--accent); } .pl-cell.marked .pl-tick svg { opacity: 1; } .theme-black .pl-tick svg { stroke: #000; }
+.pl-cell.marked .pl-thumb { box-shadow: 0 0 0 3px var(--accent); }
+.pl-mark { flex: none; padding: 8px calc(12px + var(--safe-r)) calc(8px + var(--safe-b)) calc(12px + var(--safe-l)); border-top: 1px solid var(--line); background: var(--panel); }
+.pl-mark > div:first-child { display: flex; align-items: center; gap: 8px; } .pl-mark > div:first-child b { flex: 1; font-size: calc(14px * var(--ts, 1)); }
+.pl-mark .btn.sm { min-height: 44px; }
+.pl-mark .steps { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
+.pl-mark .steps button { flex: 1 0 auto; min-width: 72px; min-height: 48px; display: grid; justify-items: center; align-content: center; gap: 5px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: none; font-size: calc(13px * var(--ts, 1)); font-weight: 600; }
+.pl-mark .steps button:disabled { opacity: .45; } .pl-mark .steps button:hover:not(:disabled) { border-color: var(--accent); }
+.pl-booktools { display: flex; gap: 2px; }
+.pl-state { max-width: 560px; margin: 0 auto; padding: 4px 16px 20px; display: grid; gap: 8px; width: 100%; box-sizing: border-box; }
+.pl-step { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: calc(14px * var(--ts, 1)); } .pl-step > span:first-child { flex: 1; font-weight: 600; }
+.pl-step select { min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; font: inherit; }
+.pl-art-acts { display: flex; gap: 8px; flex-wrap: wrap; } .pl-state .btn.sm { min-height: 44px; }
+.pl-state .hint { margin: 0; } .pl-busy { margin: 0; font-size: calc(13px * var(--ts, 1)); }
+.pl-own { padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 9%, transparent); font-size: calc(13px * var(--ts, 1)); } .pl-own p { margin: 0 0 8px; }
+.pl-full ul { list-style: none; margin: 0; padding: 0; } .pl-full li { padding: 0; background: none; }
+.pl-full li button { width: 100%; min-height: 44px; padding: 8px 12px; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink-2); text-align: left; font-size: inherit; }
+.pl-full li button:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+.pl-full p { margin: 4px 0 0; } .pl-full p button { min-height: 44px; padding: 0 4px; border: 0; background: none; color: inherit; text-decoration: underline; text-underline-offset: 3px; font-size: inherit; }
+/* Phone: the book's own tools have a row under the top, each with its word. */
+@media (max-width: 899px) {
+  .pl-top:has(.pl-booktools) { flex-wrap: wrap; } .pl-booktools { order: 9; flex: 1 1 100%; justify-content: space-between; } .pl-booktools .tool.word { flex: 1 1 auto; padding: 0 6px; }
+}
+.pl-openings.scroll-way:not(.picked) { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.pc .pl-state { padding: 4px 0 14px; gap: 6px; } .pc .pl-step { min-height: 32px; font-size: var(--ui); } .pc .pl-step select { min-height: 30px; font-size: var(--ui); } .pc .pl-state .btn.sm, .pc .pl-mark .btn.sm { min-height: 32px; } .pc .pl-state .hint { font-size: var(--ui-s); }
+.pc .pl-full { padding: 0 0 8px; } .pc .pl-full li button { min-height: 32px; font-size: var(--ui-s); } .pc .pl-full p { font-size: var(--ui-s); margin: 0; } .pc .pl-full p button { min-height: 28px; }
+.pc .pl-progress { padding: 8px 14px 0; max-width: 900px; } .pc .pl-progress button { min-height: 34px; font-size: var(--ui-s); }
+.pc .pl-mark { display: flex; align-items: center; gap: 16px; padding: 7px 14px; } .pc .pl-mark > div:first-child { flex: none; } .pc .pl-mark .steps { margin: 0; flex: 1; max-width: 760px; } .pc .pl-mark .steps button { min-height: 38px; font-size: var(--ui-s); gap: 3px; } .pc .pl-tick { width: 22px; height: 22px; } .pc .pl-tick svg { width: 14px; height: 14px; }
+
+/* ---------- the sheets about the whole book ---------- */
+.ways { display: grid; gap: 8px; margin: 10px 0; }
+.way { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); text-align: left; color: var(--ink); }
+.way.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.way:hover:not(:disabled):not(.on) { border-color: var(--ink-3); }
+.way b { display: block; font-size: calc(15px * var(--ts, 1)); } .way small, .way-ask small { display: block; margin-top: 2px; font-size: calc(13px * var(--ts, 1)); line-height: 1.4; color: var(--ink-2); }
+.way-pic { flex: none; width: 76px; height: 57px; } .way-pic .paper { fill: var(--desk); stroke: var(--ink-3); stroke-width: 1; } .way-pic .box { fill: none; stroke: var(--ink); stroke-width: 1.2; } .way-pic text { font: 700 9px Inter, sans-serif; text-anchor: middle; fill: var(--accent); }
+.way-icon { flex: none; width: 28px; height: 28px; fill: none; stroke: var(--ink-2); stroke-width: 1.5; stroke-linejoin: round; } .way.on .way-icon { stroke: var(--accent); }
+.way-ask { padding: 14px; border-radius: 14px; background: color-mix(in srgb, var(--accent) 9%, transparent); font-size: calc(14px * var(--ts, 1)); } .way-ask p { margin: 4px 0 10px; } .way-ask .btn { width: 100%; margin-top: 10px; } .way-ask small { margin: 5px 2px 0; }
+.book-job { padding: 14px 0; } .book-job p { margin: 0 0 8px; font-variant-numeric: tabular-nums; } .book-job progress { display: block; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; appearance: none; background: color-mix(in srgb, var(--ink) 13%, transparent); }
+.book-job progress::-webkit-progress-bar { background: none; } .book-job progress::-webkit-progress-value { background: var(--accent); } .book-job .btn { margin-top: 12px; }
+.pl-top .btn { white-space: nowrap; }
+.scroll-way .pl-opening { grid-template-columns: 1fr; justify-items: center; } .scroll-way .pl-cell { width: 100%; } .scroll-way .pl-open { width: min(100%, 110px); margin: 0 auto; } .scroll-way .pl-under { justify-content: center; } .scroll-way .pl-under > span:nth-child(2) { flex: 0 1 auto; }
+.pc .pl-count { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc .pl-booktools, .pc .pl-top .btn.sm { flex: none; }
+@container (max-width: 640px) { .pc .pl-count { display: none; } }
+@container (max-width: 520px) { .pc .pl-booktools .tool.word { font-size: 0; gap: 0; padding: 0 8px; } }
+@media (max-width: 899px) { .pl-mark .steps { display: grid; grid-template-columns: repeat(12, 1fr); overflow: visible; } .pl-mark .steps button { grid-column: span 3; min-width: 0; padding: 0 2px; } .pl-mark .steps button:nth-child(n + 5) { grid-column: span 4; } }
+.pc .pl-step select, .pl-step select { padding-right: 6px; min-width: 104px; }
+.pc .pl-state .pl-pips { display: none; }
+.pc .pl-mark { flex-wrap: wrap; gap: 6px 16px; } .pc .pl-mark .steps { gap: 5px; min-width: 0; } .pc .pl-mark .steps button { min-width: 54px; padding: 0 4px; }
+@media (max-width: 899px) { body:has(.pl-mark) .toast { bottom: calc(212px + var(--safe-b, 0px)); } }
+.pl-cell.marked { z-index: 1; }

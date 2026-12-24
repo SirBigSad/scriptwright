@@ -262,8 +262,8 @@ export async function restoreKept(k: Kept): Promise<void> {
         await saveScript(bump(script, { places }));
       } else if (v.comic) {
         // One page's layout, or some parts of one panel, laid over what is there now.
-        const back = v.comic as ComicPlan, now = script.comic ?? emptyPlan(), was = emptyPlan(), next: ComicPlan = { pages: { ...now.pages }, panels: { ...now.panels } };
-        for (const [id, p] of Object.entries(back.pages)) { if (now.pages[id]) was.pages[id] = now.pages[id]; next.pages[id] = { ...p, rev: Math.max(p.rev, now.pages[id]?.rev ?? 0) + 1, updatedAt: at }; }
+        const back = v.comic as ComicPlan, now = script.comic ?? emptyPlan(), was = emptyPlan(), next: ComicPlan = { ...now, pages: { ...now.pages }, panels: { ...now.panels } };
+        for (const [id, p] of Object.entries(back.pages)) { if (now.pages[id]) was.pages[id] = now.pages[id]; next.pages[id] = { ...now.pages[id], ...p, ...(p.cells ? {} : { ids: now.pages[id]?.ids ?? [] }), rev: Math.max(p.rev, now.pages[id]?.rev ?? 0) + 1, updatedAt: at }; }
         for (const [id, p] of Object.entries(back.panels)) { const o = now.panels[id]; if (o) was.panels[id] = o; next.panels[id] = { ...o, ...p, ...(p.says || o?.says ? { says: { ...o?.says, ...p.says } } : {}), rev: Math.max(p.rev, o?.rev ?? 0) + 1, updatedAt: at }; }
         if (orNone(was)) await swap({ comic: was }, 'The page planner');
         await saveScript(bump(script, { comic: next }));

@@ -130,6 +130,9 @@ function KeysSheet() {
         <section><h3>On the board</h3>
           {([['Arrows', 'Step through the cards'], ['Enter', 'Open the card'], ['Ctrl+press', 'Choose one more, or one less'], ['Shift+press', 'Choose all between'], ['Drag', 'Move it, or everything chosen'], ['Esc', 'Choose nothing']] as const).map(([k, w]) => <div key={k}><span>{w}</span><span className="kk"><kbd>{k}</kbd></span></div>)}
         </section>
+        {P.id === 'comic' && <section><h3>In the page planner, and reading the book</h3>
+          {([['Arrows', 'The next panel or page, the way the book is read'], ['D', 'Draw in the panel'], ['W', 'Write its line; in the reader, words on or off'], ['N', 'New panel'], ['L', 'Layouts'], ['R', 'Read the book'], ['P', 'In the reader: panel by panel'], ['Space', 'In the reader: go on'], ['Ctrl+press', 'In the book: choose a page, to mark several']] as const).map(([k, w]) => <div key={k}><span>{w}</span><span className="kk"><kbd>{k}</kbd></span></div>)}
+        </section>}
       </div>
     </Sheet>
   );

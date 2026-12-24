@@ -63,4 +63,35 @@ describe('the page planner in a merge', () => {
     const s = both(make(undefined), a, b).script;
     expect(tidyScript(JSON.parse(JSON.stringify(s))).comic).toEqual(s.comic);
   });
+  it('one device marks a page as inked, the other changes its layout and adds the picture: all of it is there', () => {
+    const z = make({ pages: { p1: { ids: ['a', 'b'], cells, rev: 1, updatedAt: T0 } }, panels: {} }), other = { s: 1, d: 'col' as const, k: [{ s: 1 }, { s: 1 }] };
+    const a = make({ pages: { p1: { ids: ['a', 'b'], cells, step: 'inks', rev: 2, updatedAt: T1 } }, panels: {} }, T1), b = make({ pages: { p1: { ids: ['a', 'b'], cells: other, art: { id: 'pic', name: 'P' }, rev: 2, updatedAt: T2 } }, panels: {} }, T2);
+    const r = both(z, a, b);
+    expect(r.script.comic?.pages.p1).toMatchObject({ cells: other, step: 'inks', art: { id: 'pic', name: 'P' } });
+    expect(r.kept).toEqual([]);
+  });
+  it('two different steps for one page: the newer stands and the other is kept', () => {
+    const z = make(undefined), a = make({ pages: { p1: { ids: [], step: 'pencils', rev: 1, updatedAt: T1 } }, panels: {} }, T1), b = make({ pages: { p1: { ids: [], step: 'inks', rev: 1, updatedAt: T2 } }, panels: {} }, T2);
+    const r = both(z, a, b);
+    expect(r.script.comic?.pages.p1.step).toBe('inks');
+    for (const k of [r.kept, r.back.kept]) { expect(k).toHaveLength(1); expect(JSON.stringify(k[0])).toContain('How far a page has come'); }
+  });
+  it('a step taken back on one device stays off; two pictures: the newer', () => {
+    const was: ComicPlan = { pages: { p1: { ids: [], step: 'inks', rev: 1, updatedAt: T0 } }, panels: {} };
+    expect(both(make(was), make(undefined, T1), make(was)).script.comic).toBeUndefined();
+    const art = (id: string, at: string): ComicPlan => ({ pages: { p1: { ids: [], art: { id, name: id }, rev: 1, updatedAt: at } }, panels: {} });
+    expect(both(make(undefined), make(art('old', T1), T1), make(art('new', T2), T2)).script.comic?.pages.p1.art?.id).toBe('new');
+  });
+  it('the reading direction: changed on one side only, on both, and with no copy from a last sync', () => {
+    const d = (dir?: 'rtl' | 'down'): ComicPlan | undefined => (dir ? { pages: {}, panels: {}, dir } : undefined);
+    expect(both(make(undefined), make(d('rtl'), T1), make(undefined, T2)).script.comic?.dir).toBe('rtl');
+    expect(both(make(d('rtl')), make(undefined, T1), make(d('rtl'), T2)).script.comic).toBeUndefined();
+    expect(both(make(undefined), make(d('rtl'), T1), make(d('down'), T2)).script.comic?.dir).toBe('down');
+    expect(both(null, make(d('rtl'), T1), make(undefined, T2)).script.comic?.dir).toBe('rtl');
+  });
+  it('a page kept in its own direction keeps it through a merge', () => {
+    const z = make({ pages: { p1: { ids: ['a', 'b'], cells, rev: 1, updatedAt: T0 } }, panels: {} });
+    const a = make({ dir: 'rtl', pages: { p1: { ids: ['a', 'b'], cells, dir: 'ltr', rev: 2, updatedAt: T1 } }, panels: {} }, T1), b = make({ pages: { p1: { ids: ['a', 'b'], cells, step: 'rough', rev: 2, updatedAt: T2 } }, panels: {} }, T2);
+    expect(both(z, a, b).script.comic).toMatchObject({ dir: 'rtl', pages: { p1: { dir: 'ltr', step: 'rough', cells } } });
+  });
 });

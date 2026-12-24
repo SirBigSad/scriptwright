@@ -62,6 +62,11 @@ export const NEWS: { id: string; title: string; items: string[]; /** Steps for t
     { id: 'planner', text: 'In a graphic novel, open the page planner (the panels button at the top). Drag an edge between two panels, move a balloon, point its tail. Then undo all three.' },
     { id: 'planner-pen', text: 'In the page planner choose Draw and sketch with the S Pen, your hand resting on the glass. Only the pen should draw. Turn it round, or hold its button, to rub out.', only: ['android'] },
     { id: 'planner-book', text: 'In the page planner choose Book and drag a page with a drawing to another place. The drawing should go with it. Close the app, open it again: all should be as you left it.' },
+    { id: 'book-reader', text: 'In the page planner choose Book, then Read. Turn the pages with a finger, slowly: the page should follow it. Try Panel by panel. Close it: the planner should be at the page you were reading.' },
+    { id: 'book-direction', text: 'In the book choose Left to right and change it to Right to left. Page one should be on the left. Undo should put the whole book back in one step.' },
+    { id: 'book-art', text: 'Under a page in the planner choose Add a picture of the drawn page and pick a large photo. The app should stay quick, and the balloons should stand over the photo. Undo takes it off.' },
+    { id: 'book-steps', text: 'In the book choose Mark pages, choose three, and mark them Inks. Press the inks part of the line at the top: only those three should be shown.' },
+    { id: 'book-pack', text: 'In Export choose Artist’s pack, and then the lettering script for Word. Open both. In the Word file copy a balloon: only its words should come along.' },
     { id: 'planner-side', text: 'Make the window wide, press Alt+S and choose Planner. Go through the script with the arrow keys: the comic page beside it should follow, and typing should not feel slower.', only: ['windows'] },
   ],
 };
