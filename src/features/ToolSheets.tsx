@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Shot, Voice } from '../model/ast';
 import { LABEL } from '../model/rules';
-import { profileOf } from '../model/formats';
+import { profileOf, wordsOf } from '../model/formats';
 import { platform } from '../platform';
 import type { VoiceInfo } from '../platform/types';
 import { InkCanvas, InkThumb } from '../spen/InkCanvas';
@@ -63,13 +63,14 @@ function Shots({ sceneId }: { sceneId: string }) {
   const shots: Shot[] = script.scenes[sceneId]?.shots ?? [];
   const ids = shots.map((s) => s.sketchId).join(',');
   useEffect(() => { void loadSketches(ids.split(',')); }, [ids]);
-  if (!row) return <Sheet title="Shot list"><p className="hint">This scene is no longer in the script.</p></Sheet>;
+  const W = wordsOf(profileOf(script.format));
+  if (!row) return <Sheet title="Shot list"><p className="hint">This {W.one} is no longer in the script.</p></Sheet>;
   const field = (s: Shot, k: 'framing' | 'movement' | 'lens' | 'note', label: string, list?: string) => (
     <label className="field"><span>{label}</span><input value={s[k]} list={list} onChange={(e) => updateShot(sceneId, s.id, { [k]: e.target.value })} data-shot-field={k} /></label>
   );
   return (
-    <Sheet title={`Shots for scene ${row.n}`}>
-      <p className="hint">{row.head || 'Untitled scene'}. A shot list is for planning the filming; none of it prints in the script.</p>
+    <Sheet title={`Shots for ${W.one} ${row.n}`}>
+      <p className="hint">{row.head || `Untitled ${W.one}`}. A shot list is for planning the {script.format && script.format !== 'sitcom' ? 'pictures' : 'filming'}; none of it prints in the {W.doc}.</p>
       <datalist id="dl-framing">{FRAMINGS.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="dl-move">{MOVES.map((x) => <option key={x} value={x} />)}</datalist>
       <datalist id="dl-lens">{LENSES.map((x) => <option key={x} value={x} />)}</datalist>
@@ -129,7 +130,7 @@ function Read() {
   const [voices, setVoices] = useState<VoiceInfo[] | null>(null);
   const [opts, setOpts] = useState(DEFAULT_READ);
   useEffect(() => { let on = true; void platform().voices().then((v) => { if (on) setVoices(v); }, () => { if (on) setVoices([]); }); return () => { on = false; }; }, []);
-  const people = useMemo(() => [{ name: '', lines: 0 }, ...cast(blocks)], [blocks]);
+  const people = useMemo(() => [{ name: '', lines: 0 }, ...cast(blocks)], [blocks]), P = profileOf(script.format), W = wordsOf(P);
   const ids = useMemo(() => (voices ?? []).map((v) => v.id), [voices]);
   const shown = (name: string): Voice => script.voices[name] ?? defaultVoice(name, ids);
   const change = (name: string, c: Partial<Voice>) => setVoice(name, { ...shown(name), ...c });
@@ -142,11 +143,11 @@ function Read() {
     <Sheet title="Table read">
       <p className="hint">Hear the script read aloud, every character in a voice of their own. The line being read is marked on the page.</p>
       <div className="btns">
-        <button className="btn primary" onClick={() => void startRead('scene', opts)} data-act="read-scene">Read this scene</button>
+        <button className="btn primary" onClick={() => void startRead('scene', opts)} data-act="read-scene">Read this {W.one}</button>
         <button className="btn" onClick={() => void startRead('here', opts)} data-act="read-here">From this line on</button>
         <button className="btn" onClick={() => void startRead('all', opts)}>The whole script</button>
       </div>
-      <Toggle label="Read scene headings" hint="The narrator says where and when." on={opts.headings} set={(v) => setOpts({ ...opts, headings: v })} />
+      <Toggle label={`Read ${W.one} headings`} hint={P.id === 'comic' ? 'The narrator says which page and panel.' : 'The narrator says where and when.'} on={opts.headings} set={(v) => setOpts({ ...opts, headings: v })} />
       <Toggle label="Read the action" hint="The narrator reads what happens between speeches." on={opts.action} set={(v) => setOpts({ ...opts, action: v })} />
       <div className="lbl">Voices</div>
       {voices === null && <p className="hint">Looking for this device's voices…</p>}
@@ -220,7 +221,7 @@ function Timing() {
     const t = window.setInterval(() => tick((n) => n + 1), 250);
     return () => window.clearInterval(t);
   }, [watch?.startedAt]);
-  const P = profileOf(script.format);
+  const P = profileOf(script.format), W = wordsOf(P);
   const r = useMemo(() => runtime(blocks, P), [blocks, P]);
   const comic = P.id === 'comic', game = P.id === 'game', aloud = comic || game;
   const where = P.id === 'stage' ? 'on stage' : P.id === 'radio' ? 'on air' : aloud ? 'read aloud' : 'on screen';
@@ -239,28 +240,28 @@ function Timing() {
       {row && (
         <>
           <div className="lbl">Stopwatch · {P.unit[0]} {row.n}</div>
-          <div className="big watch" data-testid="watch"><b>{clock(watchSeconds())}</b><span>{row.head || 'Untitled scene'} · estimate {clock(r.scenes[k]?.seconds ?? 0)}</span></div>
+          <div className="big watch" data-testid="watch"><b>{clock(watchSeconds())}</b><span>{row.head || `Untitled ${W.one}`} · estimate {clock(r.scenes[k]?.seconds ?? 0)}</span></div>
           <div className="btns">
             {watch?.startedAt
               ? <button className="btn primary" onClick={watchStop} data-act="watch-stop">Stop</button>
               : <button className="btn primary" onClick={() => watchStart(row.id)} data-act="watch-start">{watch ? 'Go on' : 'Start'}</button>}
             <button className="btn" disabled={!watch} onClick={watchKeep} data-act="watch-keep">Keep this time</button>
-            <button className="btn" disabled={!watch || k >= scenes.length - 1} onClick={watchNext} data-act="watch-next">Keep, next scene</button>
+            <button className="btn" disabled={!watch || k >= scenes.length - 1} onClick={watchNext} data-act="watch-next">Keep, next {W.one}</button>
             <button className="btn" disabled={!watch} onClick={watchClear}>Reset</button>
           </div>
         </>
       )}
-      {r.acts.length > 0 && <div className="lbl">Acts</div>}
-      {r.acts.map((a) => <div key={a.id ?? 'open'} className="trow"><span className="grow"><b>{a.title}</b><small>{a.scenes} {a.scenes === 1 ? 'scene' : 'scenes'}</small></span><span className="t">{clock(a.seconds)}</span></div>)}
-      <div className="lbl">Scenes{timedCount ? ` · ${timedCount} timed, ${clock(timedTotal)} in all` : ''}</div>
+      {r.acts.length > 0 && <div className="lbl">{W.Act}s</div>}
+      {r.acts.map((a) => <div key={a.id ?? 'open'} className="trow"><span className="grow"><b>{a.title}</b><small>{a.scenes} {a.scenes === 1 ? W.one : W.many}</small></span><span className="t">{clock(a.seconds)}</span></div>)}
+      <div className="lbl">{W.Many}{timedCount ? ` · ${timedCount} timed, ${clock(timedTotal)} in all` : ''}</div>
       {r.scenes.map((s) => {
         const t = script.scenes[s.id]?.timed;
         return (
           <div key={s.id} className={`trow${s.id === sceneId ? ' on' : ''}`} data-scene-time={s.id}>
             <span className="n">{s.n}</span>
-            <button className="grow" onClick={() => { closeSheet(); goToBlock(s.id); }}><b>{s.head || 'Untitled scene'}</b>{t ? <small>timed {clock(t)} · <u role="button" onClick={(e) => { e.stopPropagation(); clearTimed(s.id); }}>forget</u></small> : null}</button>
+            <button className="grow" onClick={() => { closeSheet(); goToBlock(s.id); }}><b>{s.head || `Untitled ${W.one}`}</b>{t ? <small>timed {clock(t)} · <u role="button" onClick={(e) => { e.stopPropagation(); clearTimed(s.id); }}>forget</u></small> : null}</button>
             <span className="t">{clock(s.seconds)}</span>
-            <button className="btn sm" onClick={() => watchStart(s.id)} aria-label={s.n ? `Time scene ${s.n}` : `Time ${s.head}`}>Time</button>
+            <button className="btn sm" onClick={() => watchStart(s.id)} aria-label={s.n ? `Time ${W.one} ${s.n}` : `Time ${s.head}`}>Time</button>
           </div>
         );
       })}
@@ -271,8 +272,12 @@ function Timing() {
 // ---------- continuity radar ----------
 function Radar() {
   const blocks = useApp((s) => s.blocks);
-  const letters = !!profileOf(useApp((s) => s.script?.format)).letters;
-  const r = useMemo(() => radar(blocks, letters), [blocks, letters]);
+  const P = profileOf(useApp((s) => s.script?.format)), W = wordsOf(P);
+  const r = useMemo(() => {
+    const all = radar(blocks, !!P.letters), nobody = (name: string) => P.id === 'comic' && /^(CAPTION|SFX|TITLE)\b/.test(name);
+    // Only headings written INT. or EXT. say a time of day; a caption and a sound are nobody to introduce.
+    return { ...all, warnings: all.warnings.filter((w) => (P.intExt || w.kind !== 'time') && !(w.kind === 'intro' && nobody(w.text))).map((w) => ({ ...w, text: w.text.replace('from scene', `from ${W.one}`) })), firsts: all.firsts.filter((f) => !nobody(f.name)) };
+  }, [blocks, P, W.one]);
   const go = (id: string) => { closeSheet(); goToBlock(id); };
   return (
     <Sheet title="Continuity">
@@ -283,12 +288,12 @@ function Radar() {
       <div className="lbl">Set-ups and callbacks</div>
       {r.tags.length === 0 && <p className="hint">Write a tag such as #lighter in a note where a thing is set up, and again where it pays off. The radar follows it here.</p>}
       {r.tags.map((t) => (
-        <div key={t.tag} className="trow wrap"><span className="grow"><b>#{t.tag}</b></span>{t.uses.map((u, i) => <button key={i} className="tag link" onClick={() => go(u.blockId)}>Scene {u.n || '–'}</button>)}</div>
+        <div key={t.tag} className="trow wrap"><span className="grow"><b>#{t.tag}</b></span>{t.uses.map((u, i) => <button key={i} className="tag link" onClick={() => go(u.blockId)}>{W.One} {u.n || '–'}</button>)}</div>
       ))}
-      <div className="lbl">The days · {r.storyDays} {r.storyDays === 1 ? 'day' : 'days'} of story</div>
+      {(P.intExt || r.storyDays > 1) && <><div className="lbl">The days · {r.storyDays} {r.storyDays === 1 ? 'day' : 'days'} of story</div>
       {r.days.map((d) => (
         <button key={d.sceneId} className={`row${d.newDay ? ' newday' : ''}`} onClick={() => go(d.blockId)}><span className="n">{d.n}</span><span className="grow"><b>Day {d.day} · {d.time}</b>{d.newDay && <small>a new day starts here</small>}</span></button>
-      ))}
+      ))}</>}
       <div className="lbl">First appearances</div>
       {r.firsts.map((f) => (
         <button key={f.name} className="row" onClick={() => go(f.blockId)}><span className="n">{f.n}</span><span className="grow"><b>{f.name}</b><small>{f.lines} {f.lines === 1 ? 'speech' : 'speeches'}{f.introduced ? '' : ' · not named in the action'}</small></span></button>

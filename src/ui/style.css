@@ -262,6 +262,8 @@ button:disabled { opacity: .35; cursor: default; }
 .row .grow { flex: 1; min-width: 0; }
 .row b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row small { display: block; font-size: calc(12px * var(--ts, 1)); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* In a sheet there is room to say the whole of it. */
+.sheet .row b, .sheet .row small, .sheet .trow .grow b { white-space: normal; overflow-wrap: anywhere; }
 .row.wrap small { white-space: normal; line-height: 1.35; }
 .row .n { flex: none; width: 34px; text-align: right; font: calc(13px * var(--ts, 1)) "Courier Prime", monospace; color: var(--ink-3); }
 .row.tall small { white-space: normal; }
@@ -273,7 +275,8 @@ button:disabled { opacity: .35; cursor: default; }
 .field { display: block; margin-top: 12px; }
 .field span { display: block; font-size: calc(12px * var(--ts, 1)); font-weight: 600; color: var(--ink-2); margin-bottom: 4px; }
 .field input, .field textarea { width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); font: calc(16px * var(--ts, 1)) "Courier Prime", monospace; }
-.swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.swatches { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 700px) { .swatches { grid-template-columns: repeat(4, 1fr); } }
 .swatch { height: 84px; border-radius: 14px; border: 2px solid var(--line); display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 10px; font-size: calc(12px * var(--ts, 1)); font-weight: 600; text-align: left; }
 .swatch.on { border-color: var(--accent); }
 .switch { flex: none; width: 46px; height: 28px; border-radius: 14px; background: var(--line); position: relative; transition: background .15s; }
@@ -285,10 +288,11 @@ button:disabled { opacity: .35; cursor: default; }
 .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / .15); }
 .toast { position: fixed; left: 50%; bottom: calc(132px + var(--safe-b)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); padding: 10px 16px; border-radius: 14px; background: var(--ink); color: var(--paper); font-size: calc(14px * var(--ts, 1)); z-index: 40; animation: fadein .15s; text-align: center; pointer-events: none; }
 .help p { margin: 8px 0; color: var(--ink-2); }
-.help kbd { font: calc(12px * var(--ts, 1)) "Courier Prime", monospace; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); white-space: nowrap; }
-.help table { width: 100%; border-collapse: collapse; }
-.help td { padding: 6px 0; vertical-align: top; border-top: 1px solid var(--line); }
-.help td:first-child { width: 46%; padding-right: 10px; }
+.help kbd { font: calc(12px * var(--ts, 1)) "Courier Prime", monospace; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.help table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.help td { padding: 6px 0; vertical-align: top; overflow-wrap: break-word; border-top: 1px solid var(--line); }
+.help td:first-child { width: 28%; padding-right: 10px; }
+@media (min-width: 700px) { .help td:first-child { width: 26%; padding-right: 20px; } }
 
 @keyframes fadein { from { opacity: 0; } }
 @keyframes slidein { from { transform: translateX(-100%); } }
@@ -612,6 +616,8 @@ button:disabled { opacity: .35; cursor: default; }
 .theme-contrast .sheet-page { outline: 1px solid #000; }
 
 /* ---------- settings, the lock, the bin, the sprint, try this build ---------- */
+.cr-words { padding: 0 12px 14px; }
+.cr-words pre { margin: 10px 0 0; padding: 12px; max-height: 50vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 12px; background: color-mix(in srgb, var(--ink) 5%, transparent); color: var(--ink-2); font: calc(12px * var(--ts, 1))/1.5 "Inter", system-ui, sans-serif; }
 .hint.warn { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--terracotta); color: var(--ink); }
 .lockscreen { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; overflow-y: auto; background: var(--desk); padding: calc(var(--safe-t) + 20px) calc(var(--safe-r) + 20px) calc(var(--safe-b) + 20px) calc(var(--safe-l) + 20px); }
 .lockscreen form { width: min(100%, 320px); display: grid; gap: 10px; text-align: center; }

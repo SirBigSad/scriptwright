@@ -24,6 +24,8 @@ import { KitSheets } from '../features/KitSheets';
 import { exportDocx } from './kit';
 import type { GameFile } from '../game/exports';
 import type { Theme } from './state';
+import { platform } from '../platform';
+import { wideNow } from '../wide/load';
 
 /**
  * A sheet is a dialog: when it opens, the keyboard's place moves into it (unless a field inside
@@ -167,6 +169,7 @@ function Files() {
   const [mode, setMode] = useState<'across' | 'foot'>('across');
   const [revisedOnly, setRevised] = useState(false);
   const [busy, setBusy] = useState(false);
+  const paper = platform().canPrint ? wideNow() : null;
   const go = () => { setBusy(true); void exportPdf({ titlePage, front, sceneNumbers, watermark: watermark.trim(), watermarkMode: mode, revisedOnly: revisedOnly && marked, ink: ink && hasInk, shots: shots && hasShots }).finally(() => setBusy(false)); };
   return (
     <Sheet title="Export">
@@ -190,7 +193,8 @@ function Files() {
           <button className={mode === 'foot' ? 'on' : ''} onClick={() => setMode('foot')}>At the foot</button>
         </div>
       )}
-      <div className="btns"><button className="btn primary" disabled={busy} onClick={go} data-act="export-pdf">{busy ? 'Making the PDF…' : 'Save as PDF'}</button></div>
+      <div className="btns"><button className="btn primary" disabled={busy} onClick={go} data-act="export-pdf">{busy ? 'Making the PDF…' : 'Save as PDF'}</button>{paper && <button className="btn" onClick={() => { closeSheet(); void paper.printNow(); }} data-act="export-paper">Print…</button>}</div>
+      {paper && <p className="hint">Print… opens this PC’s print box with the title page and the pages as the page view shows them. For a watermark, revised pages only or margin ink, save the PDF and print that.</p>}
       <div className="btns">
         {P.id !== 'comic' && <button className="btn" onClick={() => openSheet('sides')} data-act="export-sides">Sides</button>}
         <button className="btn" onClick={() => openSheet('print')} data-act="export-print">Header, footer, CONTINUED</button>
@@ -261,7 +265,7 @@ function Title() {
   const comic = script?.format === 'comic', book = script?.format === 'book';
   // A book has a subtitle, and seldom a credit line or a source: those stay where something is written in them.
   const rest = TP_FIELDS.slice(1).filter((f) => !book || (f.k !== 'credit' && f.k !== 'source') || (f.k === 'source' && !!tp.source));
-  const change = (k: keyof TitlePage, v: string) => { const next = { ...tp, [k]: v }; if (!next.issue) delete next.issue; setTp(next); setTitlePage(next); };
+  const change = (k: keyof TitlePage, v: string) => { const next = { ...tp, [k]: v }; setTp(next); setTitlePage(next); };
   return (
     <Sheet title="Title page">
       {[TP_FIELDS[0], ...(book ? [SUBTITLE] : comic || tp.issue ? [ISSUE] : []), ...rest].map((f) => (
@@ -402,12 +406,16 @@ function Help() {
           <tr><td>Locations</td><td>Pitch and production. A card for each place named in a scene heading: address, contact, getting in, when it is free, notes, and the scenes set there. Rename this place changes every heading and moves the card. If you retype a heading yourself, the old card is listed under Cards with no scene now, where you can move it to the new name. The report saves as a PDF or as text.</td></tr>
           <tr><td>Header, footer and CONTINUED</td><td>Export, or Pitch and production. A line above and below each script page, with the title, date, page, draft or revision filled in, and (CONTINUED) and CONTINUED: where a scene runs over a page. They print in the margins, so the page count never changes; they show in the page view and the PDF. All off until you turn them on. CONTINUED is for a screenplay or a sitcom. A new sitcom starts with a header that prints its title and draft.</td></tr>
           <tr><td>Research</td><td>On a scene’s card, or Pitch and production. Links and pictures kept with a scene, never printed. A link opens in your browser. A picture is made smaller and kept on this device and in backup files; pictures do not travel with Sync (links and the pictures’ names do), so on your other device the scene says how many pictures are elsewhere.</td></tr>
-          <tr><td>Letters and licences</td><td>Courier Prime, Inter, Literata, EB Garamond and Tinos are free letters under the SIL Open Font License. The places where long words may be cut come from the hyphen package (ISC licence) and the patterns made for TeX. The licences are inside the app.</td></tr>
           <tr><td>Starting a script</td><td>New script asks for a format, then can start blank or with the acts that kind of script usually has (a feature, a TV hour or half-hour, a short, a play in one to three acts, a sitcom with cold open and tag, a radio episode, a comic issue, a novel in three parts) already laid out as sections.</td></tr>
           <tr><td>Groups</td><td>A character card has a line for groups, in any words you choose, with commas. Reports, Groups then shows how much of the talk each group gets.</td></tr>
           <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other, or turn on Sync by itself and it runs when the app opens and when you come back to it. If both devices changed different lines of one scene, both changes are kept. If both changed the same line, the newer one goes into the script and the other version of the scene is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
+          <tr><td>Two devices, one updated first</td><td>Update the app on both when you can. Until then the older one shows a book or a game script as a screenplay, and leaves out what it does not know: the page planner, a game’s choices and links, a book’s set-up, the way a script is printed. Nothing of that is lost: this app keeps it, and puts it back under what was written on the other device.</td></tr>
+          <tr><td>Opening files from Windows</td><td>The Windows app. Press a Final Draft, Fountain or Scriptwright backup file (.scriptwright) twice in a folder and it opens here, in the window that is already open if there is one. Word, PDF, text and Markdown files keep the program they have: press the right mouse button on one, choose Open with, then Scriptwright. What you were writing is saved first. The same file opened again goes to the script it made the first time. While the app is locked, the file waits until you unlock it.</td></tr>
+          <tr><td>The Windows window</td><td>It bears the name of the script, or only Scriptwright while locked. It comes back where you left it, in the same size. Closing it saves first; if a save cannot be finished, the window says so and closes the next time you ask, so it never hangs.</td></tr>
+          <tr><td>Printing (PC)</td><td><kbd>Ctrl+P</kbd>, or Print… in Export. The PC’s own print box opens with the title page and the pages just as the page view shows them. A book prints as typed pages or as the printed book. Print at full size, not “fit to page”, for true margins. On a phone, save a PDF and print that.</td></tr>
           <tr><td>Backup</td><td>Save a backup makes one file with everything, with a password if you want one. There is no way to reset a forgotten password. Open a backup adds what is in it to what is here. Backups from the old Scriptwright open too.</td></tr>
           <tr><td>Backup reminder</td><td>If nothing has left this device for two weeks (no backup file and no sync), the app says so once a week, and the menu shows it. It makes a backup file by itself only if you turn on Automatic backups in Settings.</td></tr>
+          <tr><td>Credits and licences</td><td>At the foot of Help, and in Settings. Every font, hyphenation list and piece of shared code in the app, who made it, and its full terms.</td></tr>
           <tr><td>Settings</td><td>In the menu. The lock, automatic backups, the bin, the writing sprint, the daily reminder (phone app), text shortcuts, the notice about new builds, and Try this build.</td></tr>
           <tr><td>Home-screen widget</td><td>The phone app only. Hold an empty spot on the home screen, choose Widgets, then Scriptwright. It shows the words written today on this phone, the goal if you set one, and the streak; tapping it opens the app. It is drawn again whenever words are counted and just after midnight, when a new day starts at no words. A streak is shown only while yesterday or today was written. If the phone was asleep at midnight it can take up to half an hour to turn over.</td></tr>
           <tr><td>Daily reminder</td><td>Settings, in the phone app only. Off until you turn it on. Pick a time, and once a day at about that time the phone shows a notification, but only on a day when nothing has been written on this phone yet. It goes by the day’s count of words, so words typed and then all deleted again leave the count at nothing and the reminder still comes. Tapping it opens the app. Android may bring it a few minutes late to save the battery. The first time, Android asks whether Scriptwright may show notifications; if the answer is no, the switch goes back off and says how to allow them. Nothing is sent anywhere: the phone does this by itself.</td></tr>
@@ -423,7 +431,7 @@ function Help() {
           <tr><td>Old scripts</td><td>Scripts written with the first Scriptwright on this phone are copied in the first time this one starts. Bring in scripts from the old app, under Sync and backup, does it again by hand. Its plotlines and character cards come with each script, and a series keeps its facts and relationships in the bible. Its snapshots are not carried over.</td></tr>
         </tbody></table>
         <p>Your scripts are saved on this device as you write. Nothing is sent anywhere unless you set up sync, and then only to your own private repo when you press Sync. The one other request the app can make is the look for a new build, and only if you turn that on in Settings.</p>
-        <div className="btns"><button className="btn" onClick={() => openSheet('news')} data-act="news">What’s new in this build</button></div>
+        <div className="btns"><button className="btn" onClick={() => openSheet('news')} data-act="news">What’s new in this build</button><button className="btn" onClick={() => openSheet('credits')} data-act="credits">Credits and licences</button></div>
         <p style={{ fontSize: 12 }}>Scriptwright 2 · build {__BUILD__}</p>
       </div>
     </Sheet>
@@ -437,6 +445,7 @@ const FrontSheet = lazy(() => import('../guide/FrontSheet'));
 const GameSheets = lazy(() => import('../game/LineSheet'));
 const StoryCheck = lazy(() => import('../game/CheckSheet'));
 const Reader = lazy(() => import('../comic/Reader'));
+const Credits = lazy(() => import('../features/Credits'));
 const BookSheets = lazy(() => import('../book/Sheets'));
 const WaySheet = lazy(() => import('../comic/BookSheets').then((m) => ({ default: m.WaySheet })));
 const BookSheet = lazy(() => import('../comic/BookSheets').then((m) => ({ default: m.BookSheet })));
@@ -455,6 +464,7 @@ export function Sheets() {
   if (sheet === 'reader') return <Suspense fallback={null}><Reader from={arg} /></Suspense>;
   if (sheet === 'way') return <Suspense fallback={null}><WaySheet /></Suspense>;
   if (sheet === 'book') return <Suspense fallback={null}><BookSheet kind={arg} /></Suspense>;
+  if (sheet === 'credits') return <Suspense fallback={null}><Credits /></Suspense>;
   if (sheet === 'front') return <Suspense fallback={null}><FrontSheet /></Suspense>;
   return <><PlanSheets /><ToolSheets /><SyncSheets /><MoreSheets /><StudioSheets /><DeskSheets /><KitSheets /></>;
 }

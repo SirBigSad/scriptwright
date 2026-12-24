@@ -145,6 +145,7 @@ function Shell() {
           <div className="halves">
             <div className="stage">
               {coach && !locked ? <Suspense fallback={null}><Coach /></Suspense> : null}
+              {wide && <wide.Welcome />}
               <Editor hidden={view !== 'write'} zoom={wide ? zoom / 100 : undefined} />
               {view === 'pages' && (wide ? <wide.PagesArea /> : book ? <Suspense fallback={null}><BookPages /></Suspense> : <PageView />)}
               {view === 'board' && (wide ? <wide.BoardArea /> : <Board />)}

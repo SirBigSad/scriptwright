@@ -112,7 +112,8 @@ export async function saveBackup(password: string): Promise<void> {
   try {
     await saveNow();
     const text = await makeBackup(await readLibrary(), app.getState().settings.deviceName, now(), password || undefined, await listPictures());
-    const r = await platform().saveFile(`Scriptwright ${stamp()}.scriptwright-backup.json`, 'application/json', text);
+    // On Windows a backup has an ending of its own, so that a double-click opens it here.
+    const r = await platform().saveFile(`Scriptwright ${stamp()}${platform().kind === 'windows' ? '.scriptwright' : '.scriptwright-backup.json'}`, 'application/json', text);
     if (r !== 'cancelled') { setSettings({ lastBackup: now() }); toast(password ? 'Backup saved, locked with your password.' : 'Backup saved.'); }
   } catch (e) { console.error(e); toast('The backup could not be made.'); }
 }

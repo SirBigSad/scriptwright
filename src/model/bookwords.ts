@@ -14,4 +14,3 @@ export const BOOK_NAMES: Readonly<Record<string, { name: string; about?: string 
   find: { name: 'Find and replace', about: 'Words, everywhere in the book' }, templates: { name: 'Story templates' },
   'novel-target': { name: 'Book target', about: 'Words, a day to finish, and what that means per day' }, 'novel-matter': { name: 'Before and after the story', about: 'Copyright, dedication, prologue, thanks' },
 };
-export const bookName = (id: string, name: string): string => BOOK_NAMES[id]?.name ?? name;

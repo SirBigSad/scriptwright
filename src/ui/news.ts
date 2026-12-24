@@ -81,5 +81,10 @@ export const NEWS: { id: string; title: string; items: string[]; /** Steps for t
     { id: 'novel-files', text: 'With a book open choose Export. Save the manuscript for Word and open it in Word. Save the printed book as a PDF. Save the e-book and open it in a reading app.' },
     { id: 'novel-bring', text: 'New script or book, Book, Bring in a Word or text file: pick something long you have written. It should find the chapters and show them to you before it makes anything.' },
     { id: 'novel-target', text: 'In a book open Book target, set a number of words and a day. It should say how many words a day that is, and the bar at the top or the bottom should fill as you write.' },
+    { id: 'win-open', text: 'In a folder, press a Fountain or Final Draft file twice, once with the app closed and once with it open. It should open here both times, in one window that comes to the front, and what you had open should be in Scripts with every word.', only: ['windows'] },
+    { id: 'win-open-with', text: 'Press the right mouse button on a Word file and choose Open with: Scriptwright should be offered. Pressing the file twice should still open Word.', only: ['windows'] },
+    { id: 'win-open-locked', text: 'With a PIN set and the app locked, press a script file twice in a folder. The app should stay locked, and open the file once you have put in the PIN.', only: ['windows'] },
+    { id: 'win-window', text: 'Move and resize the window, or make it fill the screen, type a word and close it at once. Open the app: the word should be there and the window where it was. With two screens, close it on the second, unplug that, and open it again: it should be on the first.', only: ['windows'] },
+    { id: 'win-print', text: 'Press Ctrl+P: the Windows print box should open with the title page and the script. Print two pages and lay them beside the PDF: they should match.', only: ['windows'] },
   ],
 };

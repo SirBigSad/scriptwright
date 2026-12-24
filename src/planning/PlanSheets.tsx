@@ -1,6 +1,7 @@
 // The sheets of the planning and production tools: a scene card, a beat, story templates, takes,
 // merging a take, revisions and locks.
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { platform } from '../platform';
 import { profileOf, wordsOf } from '../model/formats';
 import type { Block, SceneMeta } from '../model/ast';
 import { changeCount, sceneDiff, wordDiff } from '../features/diff';
@@ -158,7 +159,7 @@ function Templates() {
           <b>{t.name}</b><small>{t.beats.length} beats · {t.about}</small>
           <div className="btns">
             {has
-              ? <><button className="btn" onClick={() => applyTemplate(t.id, 'add')}>Add to my beats</button><button className="btn" onClick={() => { if (window.confirm('Replace the beats on the board with this template? ' + (P.prose ? 'Chapters' : 'Scenes') + ' are not touched.')) applyTemplate(t.id, 'replace'); }}>Replace my beats</button></>
+              ? <><button className="btn" onClick={() => applyTemplate(t.id, 'add')}>Add to my beats</button><button className="btn" onClick={async () => { if (await platform().ask('Replace the beats on the board with this template? ' + (P.prose ? 'Chapters' : 'Scenes') + ' are not touched.')) applyTemplate(t.id, 'replace'); }}>Replace my beats</button></>
               : <button className="btn primary" onClick={() => applyTemplate(t.id, 'replace')} data-act="use-template">Use this</button>}
           </div>
         </div>
@@ -214,7 +215,7 @@ function Takes({ sceneId }: { sceneId: string | null }) {
                 <div className="btns">
                   <button className="btn" disabled={n === 0} onClick={() => openSheet('merge', `${sceneId}|${t.id}`)} data-act="take-compare">Compare and merge</button>
                   <button className="btn" disabled={n === 0} onClick={() => switchTake(sceneId, t.id)} data-act="take-switch">Switch to it</button>
-                  <button className="btn danger" onClick={() => { if (window.confirm(`Delete “${t.label}”? This cannot be undone.`)) dropSceneTake(sceneId, t.id); }}>Delete</button>
+                  <button className="btn danger" onClick={async () => { if (await platform().ask(`Delete “${t.label}”? This cannot be undone.`)) dropSceneTake(sceneId, t.id); }}>Delete</button>
                 </div>
               </div>
             );
@@ -286,7 +287,7 @@ function Production() {
       </div>
       <div className="btns">
         {active && <button className="btn" onClick={stopRevision} data-act="rev-stop">Stop marking</button>}
-        <button className="btn danger" disabled={!marked} onClick={() => { if (window.confirm('Take every revision mark off the script? The writing stays.')) clearMarks(); }}>Clear all marks</button>
+        <button className="btn danger" disabled={!marked} onClick={async () => { if (await platform().ask('Take every revision mark off the script? The writing stays.')) clearMarks(); }}>Clear all marks</button>
       </div>
     </Sheet>
   );

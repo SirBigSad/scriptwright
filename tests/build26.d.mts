@@ -1,0 +1,15 @@
+import type { Script } from '../src/model/ast';
+import type { Library, Kept, MergeContext } from '../src/sync/merge';
+import type { SyncDeps, SyncResult } from '../src/sync/engine';
+import type { Fetch, Hub as TodayHub } from '../src/sync/github';
+export function tidyScript(raw: unknown): Script;
+export function mergeLibrary(base: Library | null, mine: Library, theirs: Library, ctx: MergeContext): { library: Library; kept: Kept[] };
+export function mergeScript(base: Script | null, mine: Script, theirs: Script, ctx: MergeContext): { script: Script; kept: Kept[] };
+export function emptyLibrary(): Library;
+export function syncOnce(d: SyncDeps): Promise<SyncResult>;
+export function toFiles(lib: Library): Record<string, string>;
+export function fromFiles(files: Record<string, string>): Library;
+export const Hub: new (name: { owner: string; repo: string }, token: string, fetch: Fetch) => TodayHub;
+export function makeBackup(library: Library, device: string, at: string, password?: string): Promise<string>;
+export function readBackup(text: string, password?: string): Promise<{ library: Library; device: string; old: boolean }>;
+export function isBackup(text: string): boolean;

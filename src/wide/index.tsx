@@ -7,4 +7,6 @@ export { BoardArea, PagesArea, PlannerArea, SidePane, StoryArea } from './Center
 export { Dock } from './Dock';
 export { Side } from './Navigator';
 export { Over } from './Over';
+export { Welcome } from './Welcome';
 export { useWide } from './store';
+export { printNow } from './commands';

@@ -1,6 +1,7 @@
 // The left side of the PC workspace: a rail with Scenes, Scripts and Tools, and the panel of the one
 // chosen. All three panels stay in the page (the other two hidden), so their places are kept.
 import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from 'react';
+import { platform } from '../platform';
 import type { SceneMeta } from '../model/ast';
 import { GUIDED, profileOf, wordsOf } from '../model/formats';
 import { backupDue } from '../features/stats';
@@ -122,7 +123,7 @@ function Scripts({ hidden }: { hidden: boolean }) {
               <span className="grow"><b>{m.title}</b><small>{m.scenes} {profileOf(m.format).unit[m.scenes === 1 ? 0 : 1]} · {m.words.toLocaleString()} words · {when(m.updatedAt)}</small></span>
             </button>
             <button className="tiny" aria-label={`Delete ${m.title}`} title="Move to the bin"
-              onClick={() => { if (window.confirm(`Move “${m.title}” to the bin? It waits there for 30 days (Settings, Bin).`)) void removeScript(m.id); }}><IconTrash /></button>
+              onClick={async () => { if (await platform().ask(`Move “${m.title}” to the bin? It waits there for 30 days (Settings, Bin).`)) void removeScript(m.id); }}><IconTrash /></button>
           </div>
         ))}
       </div>

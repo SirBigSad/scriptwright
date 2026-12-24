@@ -15,6 +15,7 @@ import { checkBook } from './book.mjs';
 import { checkGame } from './game.mjs';
 import { checkNovel } from './novel.mjs';
 import { checkPlanner } from './planner.mjs';
+import { checkPrint, checkShell, checkStart } from './shell.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -2725,6 +2726,8 @@ const run = async () => {
   ok((await wLines()).some((l) => l.endsWith('Closer. Still closer.')), 'and wide again, still');
   await ctxW.close();
   }
+
+  if (wide) { await checkShell({ browser, PORT, ok, eq, errors }); await checkPrint({ browser, PORT, DIR, ok, eq, errors }); await checkStart({ browser, PORT, DIR, ok, eq, errors }); }
 
   ok(errors.length === 0, `no errors on the page${errors.length ? ': ' + errors.join(' | ') : ''}`);
   await browser.close();

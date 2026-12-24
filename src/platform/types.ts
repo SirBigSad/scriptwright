@@ -1,7 +1,7 @@
 // Everything the app needs from the device, behind one interface. Nothing outside src/platform/
 // imports Capacitor or Tauri.
 /** A file the writer picked. `bytes` is there only for a file that is not text: a PDF, or a Word file (a zip). */
-export interface PickedFile { name: string; text: string; bytes?: Uint8Array }
+export interface PickedFile { name: string; text: string; bytes?: Uint8Array; /** The device named the file but could not read it. */ unread?: true }
 
 /** Whether these bytes start like a zip, which is what a Word file (.docx) is. */
 export const isZip = (bytes: Uint8Array | undefined): boolean => !!bytes && bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
@@ -88,6 +88,19 @@ export interface Speech {
 
 export interface Platform extends Speech {
   kind: 'android' | 'windows' | 'browser';
+  /** Asks a yes-or-no question and waits for the answer. Never `window.confirm`: in the Windows app that answers before the writer does. */
+  ask(question: string): Promise<boolean>;
+  /** What the window is called: the script's name, or nothing of it while the app is locked. */
+  title(text: string): void;
+  /** The page fills the whole screen, or stops doing so. Does nothing where there is no window to fill it. */
+  fullScreen(on: boolean): void;
+  /**
+   * Called when the window is about to close: saves, and answers whether everything is on the device.
+   * Only the Windows app waits for it (a few seconds at most); elsewhere it is never called.
+   */
+  onClose(save: () => Promise<boolean>): void;
+  /** Whether the device has a print box the app can open with `window.print()`. */
+  canPrint: boolean;
   /** Lets the writer pick a script file and reads it as text. Null when they back out. */
   openFile(): Promise<PickedFile | null>;
   /** Saves text as a file: a Save dialog on the PC, the share sheet on the phone, a download in a browser. */

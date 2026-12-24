@@ -1,6 +1,7 @@
 // The side of the app: your scripts, the scenes of the open one, and the way to everything else.
 // A drawer on a phone, always there on a wide screen.
 import { goToBlock, openScript, openSheet, pickAndImport, removeScript, setDrawer, setView } from './actions';
+import { platform } from '../platform';
 import { openRelease, updateFound } from './kit';
 import { toggleRef } from './tools';
 import { IconBranch, IconPlay, IconDesk, IconCheck, IconCompare, IconGoto, IconList, IconCast, IconFind, IconGoal, IconPlot, IconReport, IconSnap, IconBug, IconClock, IconDrawer, IconExport, IconPages, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
@@ -95,7 +96,7 @@ export function Panel() {
               <span className="grow"><b>{m.title}</b><small>{m.scenes} {profileOf(m.format).unit[m.scenes === 1 ? 0 : 1]} · {m.words} words · {when(m.updatedAt)}</small></span>
             </button>
             <button className="icon-btn" aria-label={`Delete ${m.title}`} title="Delete"
-              onClick={() => { if (window.confirm(`Move “${m.title}” to the bin? It waits there for 30 days (Settings, Bin).`)) void removeScript(m.id); }}><IconTrash /></button>
+              onClick={async () => { if (await platform().ask(`Move “${m.title}” to the bin? It waits there for 30 days (Settings, Bin).`)) void removeScript(m.id); }}><IconTrash /></button>
           </div>
         ))}
       </div>

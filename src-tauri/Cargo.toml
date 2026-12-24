@@ -21,6 +21,8 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
 keyring = { version = "3", features = ["windows-native"] }
 
 [profile.release]

@@ -21,6 +21,7 @@ import type { GameData, GameLine, GameVar, Spot } from '../model/game';
 import { BOOK_KEYS, BOOK_WORDS } from '../model/book';
 import type { BookData } from '../model/book';
 import type { Sketch } from '../spen/ink';
+import { mergeMarks, putBack } from './marks';
 
 export interface Library {
   scripts: Script[];
@@ -497,10 +498,14 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
   if (book) out.book = book; else delete out.book;
   if (Object.keys(lost).length) keep({ kind: 'details', thingId: 'details', device: who(loserSide), label: `Script details — ${who(loserSide)} ${hhmm(ctx.at)}`, text: short(Object.keys(lost).join(', ')), value: lost });
 
+  const marks = mergeMarks(out, mine, theirs);
+  if (marks) out.marks = marks; else delete out.marks;
+
   // Whose it is now: unchanged from one side keeps that side's stamp, anything else is a new version.
   out.createdAt = mine.createdAt < theirs.createdAt ? mine.createdAt : theirs.createdAt;
-  const text = content(out);
-  const from = text === content(mine) ? mine : text === content(theirs) ? theirs : null;
+  // Where both read the same and only the stamps differ, the newer stamp, or two devices would hand it back and forth.
+  const text = content(out), isMine = text === content(mine), isTheirs = text === content(theirs);
+  const from = isMine && (mineNewer || !isTheirs) ? mine : isTheirs ? theirs : null;
   if (from) { out.rev = from.rev; out.updatedAt = from.updatedAt; }
   else { out.rev = Math.max(mine.rev, theirs.rev) + 1; out.updatedAt = ctx.at; }
   const orderAt = [mine.orderAt, theirs.orderAt].filter((x): x is string => !!x).sort().pop();
@@ -579,7 +584,8 @@ export function mergeLibrary(base: Library | null, mine: Library, theirs: Librar
     const b = B.get(a.id);
     if (!b) { lone(a, 'a'); continue; }
     if (same(a, b)) { scripts.push(a); continue; }
-    const r = mergeScript(O.get(a.id) ?? null, a, b, ctx);
+    // An app from before books and games leaves out what it does not know: that is never a removal (marks.ts).
+    const z = O.get(a.id) ?? null, r = mergeScript(z, putBack(z, b, a), putBack(z, a, b), ctx);
     scripts.push(r.script); kept.push(...r.kept);
   }
   for (const b of theirs.scripts) if (!seen.has(b.id)) lone(b, 'b');

@@ -2,7 +2,9 @@
 // printed book, the e-book.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FACES, ORNAMENTS, SIZES, TRIMS, langOf, usualSize } from '../model/book';
-import { openSheet, setPaper, toast } from '../ui/actions';
+import { closeSheet, openSheet, setPaper, toast } from '../ui/actions';
+import { platform } from '../platform';
+import { wideNow } from '../wide/load';
 import { setBook } from '../ui/book';
 import { Sheet, Toggle } from '../ui/Sheets';
 import { Late } from '../planning/PlanSheets';
@@ -62,6 +64,11 @@ function Look({ way }: { way: 'print' | 'typed' }) {
   );
 }
 
+/** On a PC: straight to the printer. */
+function OnPaper({ way }: { way: 'print' | 'typed' }) {
+  const wide = platform().canPrint ? wideNow() : null;
+  return wide && <button className="btn" onClick={() => { closeSheet(); void wide.printNow(way); }} data-act={`paper-${way}`}>Print…</button>;
+}
 const make = (kind: BookFile) => () => void exportBook(kind);
 function Typed() {
   const script = useApp((s) => s.script)!, b = script.book, job = useNovel((s) => s.job), t = titleWords(script);
@@ -69,7 +76,7 @@ function Typed() {
     <>
       <p className="hint">The page agents and publishers read most easily: double spaced, wide margins, each chapter on a new page. Word is what most of them ask for.</p>
       <Look way="typed" />
-      {job ? <Job /> : <div className="btns"><button className="btn primary" onClick={make('word')} data-act="book-word">Save for Word</button><button className="btn" onClick={make('typed')} data-act="book-typed">Save as PDF</button><button className="btn" onClick={make('rtf')} data-act="book-rtf">Other word processors (.rtf)</button></div>}
+      {job ? <Job /> : <div className="btns"><button className="btn primary" onClick={make('word')} data-act="book-word">Save for Word</button><button className="btn" onClick={make('typed')} data-act="book-typed">Save as PDF</button><button className="btn" onClick={make('rtf')} data-act="book-rtf">Other word processors (.rtf)</button><OnPaper way="typed" /></div>}
       {(!script.titlePage.author?.trim() || !script.titlePage.contact?.trim()) && <button className="row wrap" onClick={() => openSheet('title')} data-act="book-title"><span className="grow"><b>{script.titlePage.author?.trim() ? 'No contact yet' : 'No name yet'}</b><small>Your name, address and email go at the top left. Open the title page to add them.</small></span></button>}
       <Choice label="Letters" value={b?.courier ? 'c' : 't'} options={[{ id: 't', name: 'Like Times, the usual now' }, { id: 'c', name: 'Like a typewriter, the older habit' }]} set={(v) => setBook({ courier: v === 'c' || undefined })} test="typed-face" />
       <Choice label="Title" value={b?.together ? 't' : 'p'} options={[{ id: 'p', name: 'On a title page of its own' }, { id: 't', name: 'At the top of the first page' }]} set={(v) => setBook({ together: v === 't' || undefined })} test="typed-title" />
@@ -87,7 +94,7 @@ function Printed() {
     <>
       <p className="hint">The pages inside a printed book, ready for a printer or a print-on-demand service. The cover is a file of its own, made elsewhere to the printer’s measure.</p>
       <Look way="print" />
-      {job ? <Job /> : <div className="btns"><button className="btn primary" onClick={make('print')} data-act="book-print">Save as PDF</button></div>}
+      {job ? <Job /> : <div className="btns"><button className="btn primary" onClick={make('print')} data-act="book-print">Save as PDF</button><OnPaper way="print" /></div>}
       <Choice label="Size of the page" value={b?.trim ?? '5.5x8.5'} hint={TRIMS[b?.trim ?? '5.5x8.5'].about} options={Object.entries(TRIMS).map(([id, x]) => ({ id: id as keyof typeof TRIMS, name: x.name }))} set={(trim) => setBook({ trim })} test="print-trim" />
       <div className="bk-two">
         <Choice label="Letters" value={face} hint={FACES[face].about} options={Object.entries(FACES).map(([id, x]) => ({ id: id as keyof typeof FACES, name: x.name }))} set={(f) => setBook({ face: f, size: undefined })} test="print-face" />

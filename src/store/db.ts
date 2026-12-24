@@ -12,6 +12,7 @@ import type { Sketch } from '../spen/ink';
 import type { Picture } from '../features/research';
 import type { SyncState } from '../sync/engine';
 import { stable } from '../sync/merge';
+import { markLate } from '../sync/marks';
 import type { Kept, Library } from '../sync/merge';
 import { revived } from '../features/bin';
 import type { Binned } from '../features/bin';
@@ -94,12 +95,16 @@ export function metaOf(s: Script): ScriptMeta {
   return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes, ...(s.format ? { format: s.format } : {}), ...(s.format === 'game' ? { v: 2 as const } : {}) };
 }
 
-/** Saves a script. The version it replaces is kept (the newest three). All in one transaction: all or nothing. */
-export function saveScript(s: Script): Promise<void> { return w(saveScriptNow(s)); }
-async function saveScriptNow(s: Script): Promise<void> {
+/**
+ * Saves a script. The version it replaces is kept (the newest three). All in one transaction: all or
+ * nothing. Answers the script as stored: with its marks (src/sync/marks.ts) brought up to date.
+ */
+export function saveScript(s: Script): Promise<Script> { return w(saveScriptNow(s)); }
+/** `asIs`: a merged script, whose marks were settled by the merge. */
+async function saveScriptNow(next: Script, asIs = false): Promise<Script> {
   const d = await db();
   const tx = d.transaction(['scripts', 'meta', 'versions'], 'readwrite');
-  const old = await tx.objectStore('scripts').get(s.id);
+  const old = await tx.objectStore('scripts').get(next.id), s = asIs ? next : markLate(old, next);
   if (old && old.rev !== s.rev) {
     const vs = tx.objectStore('versions');
     await vs.put({ key: `${old.id}:${String(old.rev).padStart(9, '0')}`, id: old.id, rev: old.rev, savedAt: old.updatedAt, script: old });
@@ -110,6 +115,7 @@ async function saveScriptNow(s: Script): Promise<void> {
   await tx.objectStore('scripts').put(s);
   await tx.objectStore('meta').put(metaOf(s));
   await tx.done;
+  return s;
 }
 
 export async function loadScript(id: string): Promise<Script | null> {
@@ -308,7 +314,7 @@ export async function applyLibrary(merged: Library, kept: readonly Kept[], befor
   const old = new Map(before.scripts.map((s) => [s.id, s]));
   for (const s of merged.scripts) {
     const was = old.get(s.id);
-    if (!was || stable(was) !== stable(s)) await saveScript(s);
+    if (!was || stable(was) !== stable(s)) await w(saveScriptNow(s, true));
     old.delete(s.id);
   }
   // A script the merge removed (it was deleted on the other device) waits in this device's bin too.

@@ -299,24 +299,6 @@ export function storyOf(blocks: readonly Block[], game: GameData | undefined): S
   return { scenes, barks, vars: game?.vars ?? [], at: new Map(scenes.map((s) => [s.id, s])) };
 }
 
-/** One way from a scene to another, for the map and the lists. `n` and `text` are of the choice it is under. */
-export interface Link { id: string; from: string; to: string | null; name: string; choice?: { id: string; n: number; text: string }; if?: true; once?: true }
-export function linksOf(s: StoryScene, game: GameData | undefined): Link[] {
-  const out: Link[] = [];
-  const walk = (nodes: readonly Node[], c?: Choice) => {
-    for (const x of nodes) {
-      const choice = c && { id: c.id, n: c.n, text: c.text };
-      if (x.k === 'go' && x.to !== undefined) out.push({ id: x.id, from: s.id, to: x.to, name: x.name, ...(choice ? { choice } : {}), ...(x.if || c?.if ? { if: true as const } : {}) });
-      if (x.k === 'group') for (const y of x.choices) {
-        if (y.to !== undefined) out.push({ id: y.id, from: s.id, to: y.to, name: game?.lines[y.id]?.name ?? '', choice: { id: y.id, n: y.n, text: y.text }, ...(y.if ? { if: true as const } : {}), ...(y.once ? { once: true as const } : {}) });
-        walk(y.body, y);
-      }
-    }
-  };
-  walk(s.body);
-  return out;
-}
-
 // ---------- changing it ----------
 export function setLine(g: GameData | undefined, id: string, change: Partial<GameLine>, at: string): GameData {
   const was = g ?? emptyGame(), old = was.lines[id], l: GameLine = { ...old, ...change, rev: (old?.rev ?? 0) + 1, updatedAt: at };

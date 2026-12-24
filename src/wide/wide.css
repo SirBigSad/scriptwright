@@ -355,3 +355,15 @@
 .pc .ins-goal .nv-goal { height: 4px; margin: 6px 0 2px; }
 .is-book.pc .nv-row .n { font-family: "Literata", Georgia, serif; }
 .pc .foot button.pg { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ---------- the first start ---------- */
+.pc .welcome { flex: none; order: -2; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 12px; padding: 14px 16px 16px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.pc .welcome h2 { margin: 0; font-weight: 700; font-size: calc(17px * var(--ts, 1)); }
+.pc .welcome p { margin: 4px 0 0; font-size: calc(13px * var(--ts, 1)); color: var(--ink-2); }
+.pc .wl-kinds { flex: 0 0 100%; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.pc .wl-kinds button { display: inline-flex; align-items: center; gap: 6px; min-height: calc(36px * var(--ts, 1)); padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); font-weight: 600; font-size: calc(13px * var(--ts, 1)); }
+.pc .wl-kinds button:hover { border-color: var(--accent); }
+.pc .wl-kinds .wl-open { background: none; border-color: transparent; color: var(--accent); }
+.pc .wl-kinds button { white-space: nowrap; }
+.pc .wl-kinds svg { width: 17px; height: 17px; flex: none; }
+.is-focus .pc .welcome { display: none; }

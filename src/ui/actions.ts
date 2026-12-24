@@ -115,7 +115,11 @@ export function saveNow(): Promise<void> {
   app.setState({ script: next, saveState: 'saved' });
   try { hooks.wrote(st.script.blocks, next.blocks); } catch (e) { console.error(e); }
   saving = saving.then(() => saveScript(next)).then(
-    async () => { app.setState({ list: await listScripts() }); },
+    async (stored) => {
+      const open = app.getState().script;
+      if (open && open.id === stored.id && open.marks !== stored.marks) app.setState({ script: { ...open, marks: stored.marks } });
+      app.setState({ list: await listScripts() });
+    },
     (e) => { console.error(e); app.setState({ saveState: 'failed' }); toast('Could not save. Your writing is still here; it will try again.'); },
   );
   return saving;
@@ -146,12 +150,15 @@ function settleView(): void {
   const v = st.settings.view, f = profileOf(st.script?.format).id;
   if ((v === 'planner' && f !== 'comic') || ((v === 'story' || v === 'play') && f !== 'game')) setSettings({ view: 'write' });
 }
-async function show(script: Script): Promise<void> {
+/** Opens a script on the page. Answers false, and changes nothing, when what is open now could not be saved first. */
+async function show(script: Script): Promise<boolean> {
   await saveNow();
+  if (app.getState().saveState === 'failed') { toast('What is open could not be saved, so it stays open. Make some room on this device and try again.'); return false; }
   setRevision(script.revisions.active);
   app.setState({ script, blocks: script.blocks, loadToken: app.getState().loadToken + 1, saveState: 'saved', sheet: null, drawer: false, coach: null, cardSel: [], caret: { i: 0, o: 0 } });
-  setSettings({ lastScript: script.id });
+  setSettings({ lastScript: script.id, welcome: false });
   settleView();
+  return true;
 }
 
 /** Offers the guide of a format the first time a script in it is started on this device. Never twice. */
@@ -377,28 +384,66 @@ export function scriptFromFile(file: PickedFile): Script {
   return looksGame(s.blocks) ? asGame(s) : s;
 }
 
-/** `asScript`: a text or Word file is read as a script without asking whether it is a book. */
-export async function importFile(file: PickedFile, asScript = false): Promise<void> {
+/** `asScript`: a text or Word file is read as a script without asking whether it is a book. Answers the id of the script it made, if it made one. */
+export async function importFile(file: PickedFile, asScript = false): Promise<string | null> {
+  if (file.unread) { toast(`“${file.name}” could not be read.`); platform().buzz('reject'); return null; }
   // A backup is not one script: it is merged into everything here (src/ui/syncing.ts).
-  if (!file.bytes && (await hooks.backupFile(file.text))) return;
+  if (!file.bytes && (await hooks.backupFile(file.text))) return null;
   // A reader's notes go into the script they were written on (src/ui/desk.ts).
-  if (!file.bytes && (await hooks.notesFile(file.text))) return;
+  if (!file.bytes && (await hooks.notesFile(file.text))) return null;
   // A Word file from before 2007 (.doc) is not a zip and cannot be read here.
-  if (!file.bytes && /\.doc$/i.test(file.name)) { toast('Old Word files (.doc) cannot be read. Open it in Word and save it as .docx first.'); platform().buzz('reject'); return; }
+  if (!file.bytes && /\.doc$/i.test(file.name)) { toast('Old Word files (.doc) cannot be read. Open it in Word and save it as .docx first.'); platform().buzz('reject'); return null; }
   // Prose in a Word or a text file may be a book: what was found in it is shown before anything is made (src/ui/book.ts).
-  if (!asScript && (await hooks.bookFile(file).catch(() => false))) return;
+  if (!asScript && (await hooks.bookFile(file).catch(() => false))) return null;
   try {
     const word = isZip(file.bytes);
     const s = file.bytes ? (word ? await hooks.docxFile(file) : await hooks.pdfFile(file)) : scriptFromFile(file);
     await saveScript(s);
-    await show(s);
+    const open = await show(s);
     app.setState({ list: await listScripts() });
+    if (!open) return s.id;
     toast(word ? `Read “${s.title}” from the Word file. Look it over: the lines were told apart by their styles and indents.` : file.bytes ? `Read “${s.title}” from the PDF. Look it over: a PDF does not say which line is which.` : `Opened “${s.title}”.`);
     platform().buzz('confirm');
+    return s.id;
   } catch (e) {
     toast(e instanceof Error ? e.message : 'That file could not be read.');
     platform().buzz('reject');
+    return null;
   }
+}
+
+// ---------- a file the device opened the app with ----------
+/** Ends when a file may be opened: the app has started, is in sight and unlocked, and no sync is running. */
+function whenFree(): Promise<void> {
+  const free = () => { const s = app.getState(); return s.ready && !s.locked && !s.syncing && document.visibilityState === 'visible'; };
+  return new Promise((done) => {
+    // A moment later, so that coming back into sight can lock the app first.
+    const look = () => { if (free()) window.setTimeout(() => { if (free()) { stop(); document.removeEventListener('visibilitychange', look); done(); } }, 0); };
+    const stop = app.subscribe(look);
+    document.addEventListener('visibilitychange', look);
+    look();
+  });
+}
+/** Which file (by what is in it) became which script on this device: { its fingerprint: the script's id }. */
+const OPENED = 'openedFiles';
+async function openHanded(file: PickedFile): Promise<void> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', (file.bytes ?? new TextEncoder().encode(file.text)) as BufferSource));
+  const mark = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const known = await getSetting<Record<string, string>>(OPENED, {}), was = file.unread ? undefined : known[mark];
+  // The same file opened again is the script it became, with everything written since; not a second copy.
+  if (was && app.getState().list.some((m) => m.id === was)) {
+    if (app.getState().script?.id !== was) await openScript(was);
+    toast('This file was opened before: here is its script, with what you wrote since.');
+    return;
+  }
+  const id = await importFile(file);
+  if (id) await putSetting(OPENED, Object.fromEntries([...Object.entries(known).filter(([k]) => k !== mark).slice(-199), [mark, id]]));
+}
+let handed: Promise<void> = Promise.resolve();
+/** A file opened with the app from outside it. It waits its turn, and behind the lock; what is open is saved first. */
+export function fileHanded(file: PickedFile): Promise<void> {
+  handed = handed.then(whenFree).then(() => openHanded(file)).catch((e) => { console.error(e); toast('That file could not be read.'); });
+  return handed;
 }
 
 export async function pickAndImport(): Promise<void> {
@@ -513,6 +558,8 @@ export function apply(next: Block[], kind: 'structure' = 'structure'): boolean {
 /** A scene's record with a change in it. A field set to nothing is left out. */
 function changedMeta(old: SceneMeta | undefined, change: Partial<SceneMeta>): SceneMeta {
   const meta: SceneMeta = { ...(old ?? { rev: 0, updatedAt: '' }), ...change, rev: (old?.rev ?? 0) + 1, updatedAt: now() };
+  // A target taken off is written down as 0, so that a device with an older app cannot bring it back (src/sync/marks.ts).
+  if ('goal' in change && !change.goal && old?.goal !== undefined) meta.goal = 0;
   for (const k of Object.keys(meta) as (keyof SceneMeta)[]) if (meta[k] === undefined || meta[k] === '') delete meta[k];
   return meta;
 }
@@ -772,6 +819,7 @@ export async function boot(): Promise<void> {
   if (!script && list[0]) script = await loadScript(list[0].id);
   if (!script) {
     script = sampleScript();
+    if (firstRun) setSettings({ welcome: true });
     await saveScript(script);
     list = await listScripts();
   }
@@ -787,7 +835,23 @@ export async function boot(): Promise<void> {
   window.addEventListener('pagehide', leave);
 
   const p = platform();
-  p.onOpenFile((f) => void importFile(f));
+  p.onOpenFile((f) => void fileHanded(f));
+  p.onClose(async () => {
+    // A field that saves when it is left is left now.
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    await flushAll();
+    const saved = app.getState().saveState !== 'failed';
+    if (!saved) toast('This could not be saved. Close once more to close it all the same.');
+    return saved;
+  });
+  // The window is called after the script; behind the lock it says nothing of it.
+  let called = '';
+  const name = () => {
+    const st = app.getState(), hide = st.locked || (st.hasPin && document.visibilityState === 'hidden'), text = hide || !st.script ? 'Scriptwright' : `${st.script.title.replace(/\s+/g, ' ').trim() || 'Untitled'} - Scriptwright`;
+    if (text !== called) { called = text; p.title(text); }
+  };
+  app.subscribe(name); document.addEventListener('visibilitychange', name);
+  name();
   p.onBack(() => {
     const st = app.getState();
     // Behind the lock, Back leaves the app: nothing behind it may be reached.
@@ -802,7 +866,8 @@ export async function boot(): Promise<void> {
   });
   await hooks.bootTools();
   const opened = await p.launchFile().catch(() => null);
-  if (opened) await importFile(opened);
+  // Behind the lock it waits, and the app starts all the same.
+  if (opened) { const done = fileHanded(opened); if (!locked) await done; }
   await hooks.bootMore(firstRun);
   await hooks.bootSync();
   await hooks.bootKit();

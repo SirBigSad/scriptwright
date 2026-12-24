@@ -1,4 +1,5 @@
 // What each command does. The names and keys are in commandList.ts; the compiler holds the two together.
+import { platform } from '../platform';
 import { app as store } from '../ui/state';
 import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setGame, setPageChoice, setPlan, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
 import { joinWithPrevious, markWords, splitHere } from '../ui/book';
@@ -78,12 +79,12 @@ export function toggleFocus(): void {
   if (on) {
     if (store.getState().settings.view !== 'pages') show('write');
     useWide.setState({ focus: true, peek: false });
-    document.documentElement.requestFullscreen?.().catch(() => { /* the window stays as it is; the page is still alone in it */ });
+    platform().fullScreen(true);
     toast(FOCUS_SAID);
   } else {
     if (store.getState().toast === FOCUS_SAID) store.setState({ toast: null });
     useWide.setState({ focus: false, peek: false });
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+    platform().fullScreen(false);
   }
   if (store.getState().settings.view === 'write') requestAnimationFrame(() => editor.revealer(true));
 }
@@ -176,13 +177,19 @@ export const RUN: Record<CommandId, () => void> = {
   focus: toggleFocus, 'zoom-in': () => zoom(1), 'zoom-out': () => zoom(-1), 'zoom-reset': () => zoom(0),
   fade: () => setSettings({ focusFade: !store.getState().settings.focusFade }), typewriter: () => setSettings({ typewriter: !store.getState().settings.typewriter }),
   look: sheet('look'),
-  new: sheet('new'), open: () => void pickAndImport(), save: () => void save(), export: sheet('files'), title: sheet('title'),
+  new: sheet('new'), open: () => void pickAndImport(), save: () => void save(), export: sheet('files'), print: () => void printNow(), title: sheet('title'),
   front: sheet('front'), snapshots: sheet('snapshots'), compare: sheet('compare'), production: sheet('production'),
   cast: sheet('cast'), plots: sheet('plots'), templates: sheet('templates'), reports: sheet('reports'), check: sheet('check'), breakdown: sheet('breakdown'),
   desk: sheet('desk'), goals: sheet('goals'), sprint: sheet('sprint'), scratch: sheet('scratch'), read: sheet('read'), dictate: sheet('dictate'), timing: sheet('timing'), radar: sheet('radar'),
   keys: sheet('keys'), settings: sheet('settings'), sync: sheet('sync'), help: sheet('help'), guide: () => openSheet('guide', profileOf(store.getState().script?.format).id),
   tour: () => void import('../guide/start').then((m) => m.startTour(profileOf(store.getState().script?.format).id)), news: sheet('news'), diary: sheet('diary'), lock: lockNow,
 };
+
+/** Prints what is open. A book prints the pages the page view shows: the manuscript, or the printed book. */
+export async function printNow(way?: Way): Promise<void> {
+  try { await (await import('./Print')).printPages(way ?? useNovel.getState().way); }
+  catch (e) { console.error(e); toast('The pages could not be printed. Save them as a PDF and print that.'); }
+}
 
 /** Whether a command can do anything as things stand: what cannot is not offered, and its keys do nothing. */
 export function offered(id: CommandId): boolean {
@@ -196,6 +203,7 @@ export function offered(id: CommandId): boolean {
   if (id === 'front') return P.id === 'stage';
   if (id === 'guide' || id === 'tour') return GUIDED.includes(P.id);
   if (id === 'lock') return st.hasPin;
+  if (id === 'print') return platform().canPrint;
   if (/^(el-|line-)/.test(id) || ['offer', 'bold', 'italic', 'underline', 'note', 'ink'].includes(id)) return view === 'write';
   if (/^zoom-/.test(id)) return view !== 'series' && view !== 'play';
   return true;

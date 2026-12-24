@@ -1,13 +1,13 @@
 // What the buttons of a game script do: links, conditions, choices inside choices, what the game
 // remembers. Builds on actions.ts. The rules are in src/model/game.ts; every change is one step of undo.
 import { makeBlock, now, uid } from '../model/ast';
-import type { Block, BlockType } from '../model/ast';
+import type { Block } from '../model/ast';
 import { profileOf } from '../model/formats';
 import { carryGame, depths, dropVar, emptyGame, isBarks, meantBy, sceneNames, sceneWords, setLine, setVar, startOf, valueFor } from '../model/game';
 import type { GameData, GameLine, GameVar, VarKind } from '../model/game';
 import { platform } from '../platform';
 import { addScene } from '../planning/structure';
-import { amendGame, editor, openSheet, setGame, showGame, toast } from './actions';
+import { editor, setGame, showGame, toast } from './actions';
 import type { Side } from './actions';
 import { app } from './state';
 
@@ -133,24 +133,6 @@ export function editThing(id: string, change: Partial<Pick<GameVar, 'name' | 'ki
 export function dropThing(id: string): void { const g = gameNow(); if (g) setGame(dropVar(g, id, now())); toast('Forgotten, with every condition and change about it. Undo brings it back.'); }
 
 // ---------- the page ----------
-/** The line whose sheet to open: the one the caret is in, or the choice it stands inside. */
-export function openLine(id: string | null = editor.current()?.id ?? null): void { if (id) openSheet('line', id); }
-/** Puts a new line of a kind after the caret's, and the caret in it. */
-export function addLine(type: BlockType, line?: Partial<GameLine>): string {
-  const b = makeBlock(type, '');
-  editor.insert([b]);
-  if (line) amendGame(setLine(gameNow(), b.id, line, now()));
-  platform().buzz('tick');
-  return b.id;
-}
-/** The choice a line stands in, by going up from it. */
-export function choiceOf(blocks: readonly Block[], i: number): number {
-  const d = depths(blocks, gameNow()), here = blocks[i] && d.get(blocks[i].id);
-  if (!here) return -1;
-  for (let k = i; k >= 0 && blocks[k].type !== 'scene'; k--) if (blocks[k].type === 'shot' && (d.get(blocks[k].id) ?? 1) <= here) return k;
-  return -1;
-}
-
 /** A go-to line that says where it goes in words ("→ The cellar") becomes a link when the caret leaves it. */
 function adopt(id: string): void {
   if (!isGame()) return;

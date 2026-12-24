@@ -91,7 +91,7 @@ export function tidyScript(raw: unknown): Script {
   const tpRaw: Loose = isObj(p.titlePage) ? p.titlePage : {};
   const tp: TitlePage = emptyTitlePage(title);
   for (const k of Object.keys(tp) as (keyof TitlePage)[]) if (typeof tpRaw[k] === 'string') tp[k] = tpRaw[k] as string;
-  if (str(tpRaw.issue).trim()) tp.issue = str(tpRaw.issue);
+  if (typeof tpRaw.issue === 'string') tp.issue = tpRaw.issue.trim() ? tpRaw.issue : '';
   const seen = new Set<string>();
   let blocks = (Array.isArray(p.blocks) ? p.blocks : []).map((b) => tidyBlock(b, seen)).filter((b): b is Block => !!b);
   if (!blocks.length) blocks = [makeBlock('scene', '')];
@@ -128,7 +128,7 @@ export function tidyScript(raw: unknown): Script {
         if (shots.length) sm.shots = shots;
       }
       const goal = goalOf(m.goal);
-      if (goal) sm.goal = goal;
+      if (goal) sm.goal = goal; else if (m.goal === 0) sm.goal = 0;
       if (typeof m.timed === 'number' && m.timed > 0) sm.timed = Math.round(m.timed);
       if (Array.isArray(m.plots)) { const pl = m.plots.filter((x): x is string => typeof x === 'string' && !!x); if (pl.length) sm.plots = [...new Set(pl)]; }
       if (Array.isArray(m.items)) {
@@ -263,6 +263,11 @@ export function tidyScript(raw: unknown): Script {
   if (game) s.game = game;
   const book = tidyBook(p.book);
   if (book) s.book = book;
+  if (isObj(p.marks)) {
+    const marks: NonNullable<Script['marks']> = {};
+    for (const k of ['format', 'pageSet', 'front', 'comic', 'game', 'book'] as const) if (/^-?\d{4}-[\dT:.Z-]+$/.test(str(p.marks[k]))) marks[k] = str(p.marks[k]);
+    if (Object.keys(marks).length) s.marks = marks;
+  }
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
   if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? safeId(x) : null));

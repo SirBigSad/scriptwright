@@ -1,6 +1,7 @@
 // The right-button menus: what they offer for a line, for scenes (their cards, rows and headings), for
 // a beat and for a script in the list. Only real actions; a thing that cannot be done now is not listed.
 import type { SceneStatus } from '../model/ast';
+import { platform } from '../platform';
 import { profileOf } from '../model/formats';
 import { addNote, addSceneAfter, apply, branchScene, deleteBeat, deleteUnit, editor, goToBlock, keepLineTake, moveBeat, moveScenes, nudgeScene, omitScene, openScript, openSheet, removeScript, sceneForBeat, setElement, setScenesMeta, toast, updateBeat } from '../ui/actions';
 import { joinWithPrevious, splitHere } from '../ui/book';
@@ -136,6 +137,6 @@ export function scriptMenu(id: string): Omit<OpenMenu, 'x' | 'y'> | null {
   if (!m) return null;
   return { title: m.title, items: tidy([
     !open && item('Open', () => void openScript(id)), open && item('Title page', () => openSheet('title')), open && item('Export', () => openSheet('files'), { by: 'export' }), LINE,
-    item('Move to the bin', () => { if (window.confirm(`Move “${m.title}” to the bin? It waits there for 30 days (Settings, Bin).`)) void removeScript(id); }, { danger: true }),
+    item('Move to the bin', async () => { if (await platform().ask(`Move “${m.title}” to the bin? It waits there for 30 days (Settings, Bin).`)) void removeScript(id); }, { danger: true }),
   ]) };
 }

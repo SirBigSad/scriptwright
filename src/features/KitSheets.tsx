@@ -109,6 +109,9 @@ function Settings() {
       <button className="row" onClick={() => openSheet('tryout')} data-act="set-tryout">
         <span className="grow"><b>Try this build</b><small>A checklist of what to try on this device</small></span>
       </button>
+      <button className="row" onClick={() => openSheet('credits')} data-act="set-credits">
+        <span className="grow"><b>Credits and licences</b><small>What other people made, and the words it is shared under</small></span>
+      </button>
     </Sheet>
   );
 }
@@ -150,7 +153,7 @@ function AutoBackups() {
               <button className="row" style={{ flex: 1, minWidth: 0 }} onClick={() => void openAuto(f.name)} data-act="auto-open">
                 <span className="grow"><b>{day(whenOf(f.name).replace(' ', 'T') || f.at) || f.name}</b><small>{size(f.size)} · tap to open: what is in it is added to what is here</small></span>
               </button>
-              <button className="btn sm" aria-label={`Remove the backup of ${day(whenOf(f.name).replace(' ', 'T') || f.at)}`} onClick={() => { if (window.confirm('Remove this backup file?')) void dropAuto(f.name).then(load); }} data-act="auto-drop">Remove</button>
+              <button className="btn sm" aria-label={`Remove the backup of ${day(whenOf(f.name).replace(' ', 'T') || f.at)}`} onClick={async () => { if (await platform().ask('Remove this backup file?')) void dropAuto(f.name).then(load); }} data-act="auto-drop">Remove</button>
             </div>
           ))}
         </div>
@@ -180,12 +183,12 @@ function Bin() {
                 <span className="grow"><b>{b.script.title}</b><small>{wordCount(b.script.blocks)} words · deleted {day(b.at)} · {left} {left === 1 ? 'day' : 'days'} left</small></span>
                 <div className="btns">
                   <button className="btn primary" onClick={() => void putBackFromBin(b.id)} data-act="bin-back">Put back</button>
-                  <button className="btn" onClick={() => { if (window.confirm(`Delete “${b.script.title}” for good? This cannot be undone.`)) void deleteForGood(b.id); }} data-act="bin-purge">Delete for good</button>
+                  <button className="btn" onClick={async () => { if (await platform().ask(`Delete “${b.script.title}” for good? This cannot be undone.`)) void deleteForGood(b.id); }} data-act="bin-purge">Delete for good</button>
                 </div>
               </div>
             );
           })}
-          <div className="btns"><button className="btn" onClick={() => { if (window.confirm('Delete everything in the bin for good? This cannot be undone.')) void emptyBin(); }} data-act="bin-empty">Empty the bin</button></div>
+          <div className="btns"><button className="btn" onClick={async () => { if (await platform().ask('Delete everything in the bin for good? This cannot be undone.')) void emptyBin(); }} data-act="bin-empty">Empty the bin</button></div>
         </div>
       )}
       <p className="hint">With sync: a script deleted here is deleted on your other devices at the next sync, unless it was changed there since; then it stays. Put back, and the next sync brings it back everywhere. Each device has its own bin, so a script deleted by a sync waits in that device’s bin too.</p>
@@ -364,7 +367,7 @@ function Sprint() {
           <table className="sprint-table" data-testid="sprint-list"><tbody>
             {sprints.map((r, i) => <tr key={`${r.at}-${i}`}><td>{day(r.at)}</td><td>{r.early && r.ran ? `${clock(r.ran)} of ${r.minutes} min` : `${r.minutes} min`}</td><td><b>{r.words}</b> words</td><td>{pace(r)} a minute</td></tr>)}
           </tbody></table>
-          <div className="btns"><button className="btn" onClick={() => { if (window.confirm('Forget these sprints?')) clearSprints(); }} data-act="sprint-clear">Forget these</button></div>
+          <div className="btns"><button className="btn" onClick={async () => { if (await platform().ask('Forget these sprints?')) clearSprints(); }} data-act="sprint-clear">Forget these</button></div>
         </>
       )}
       <p className="hint">The newest 30 are kept, on this device only. They do not sync and are not in a backup.</p>

@@ -86,16 +86,17 @@ function SceneBreakdown({ id }: { id: string }) {
   const [cat, setCat] = useState('props');
   const [name, setName] = useState('');
   const items = script.scenes[id]?.items ?? [];
-  if (!row) return <Sheet title="Breakdown"><p className="hint">This scene is no longer in the script.</p></Sheet>;
+  const W = wordsOf(profileOf(script.format));
+  if (!row) return <Sheet title="Breakdown"><p className="hint">This {W.one} is no longer in the script.</p></Sheet>;
   return (
-    <Sheet title={`What scene ${row.n} needs`}>
-      <p className="hint">{row.head}. Speaking cast is read from the scene{row.who.length ? `: ${row.who.join(', ')}` : ''}. Add everything else it needs on the day.</p>
+    <Sheet title={`What ${W.one} ${row.n} needs`}>
+      <p className="hint">{row.head}. Speaking cast is read from the {W.one}{row.who.length ? `: ${row.who.join(', ')}` : ''}. Add everything else it needs on the day.</p>
       <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) { addSceneItem(id, cat, name); setName(''); } }}>
         <label className="field"><span>Kind</span>
           <select value={cat} onChange={(e) => setCat(e.target.value)} data-testid="item-cat">{BREAKDOWN.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
         </label>
         <div className="inline-form">
-          <input value={name} placeholder="A brass pole, a milk float, rain…" onChange={(e) => setName(e.target.value)} aria-label="What the scene needs" data-testid="item-name" />
+          <input value={name} placeholder="A brass pole, a milk float, rain…" onChange={(e) => setName(e.target.value)} aria-label={`What the ${W.one} needs`} data-testid="item-name" />
           <button className="btn primary" type="submit" disabled={!name.trim()} data-act="item-add">Add</button>
         </div>
       </form>
@@ -112,7 +113,7 @@ function SceneBreakdown({ id }: { id: string }) {
         ))}
       </div>
       <div className="btns">
-        <button className="btn" onClick={() => openSheet('scene', id)}>Back to the scene</button>
+        <button className="btn" onClick={() => openSheet('scene', id)}>Back to the {W.one}</button>
         <button className="btn" onClick={() => openSheet('breakdown')} data-act="breakdown-all">The whole script</button>
       </div>
     </Sheet>
@@ -123,23 +124,23 @@ function Breakdown() {
   const script = useApp((s) => s.script)!;
   const blocks = useApp((s) => s.blocks);
   const scenes = useApp((s) => s.scenes);
-  const b = useMemo(() => breakdown(blocks, script.scenes, !!profileOf(script.format).letters), [blocks, script.scenes, script.format]);
+  const b = useMemo(() => breakdown(blocks, script.scenes, !!profileOf(script.format).letters), [blocks, script.scenes, script.format]), W = wordsOf(profileOf(script.format));
   return (
     <Sheet title="Breakdown">
-      <p className="hint">Everything the script needs, by kind, with the scenes that need it. Add things from a scene below, or from its card on the board.</p>
+      <p className="hint">Everything the script needs, by kind, with the {W.many} that need it. Add things from a {W.one} below, or from its card on the board.</p>
       <div data-testid="breakdown">
         {b.cats.map((c) => (
           <div key={c.id}>
             <div className="lbl">{c.name}</div>
-            {c.rows.map((r) => <div key={r.name} className="entry flat"><b>{r.name}</b><small>{r.scenes.length === 1 ? 'Scene' : 'Scenes'} {r.scenes.join(', ')}</small></div>)}
+            {c.rows.map((r) => <div key={r.name} className="entry flat"><b>{r.name}</b><small>{r.scenes.length === 1 ? W.One : W.Many} {r.scenes.join(', ')}</small></div>)}
           </div>
         ))}
         {!b.cats.length && <p className="hint">Nothing yet.</p>}
       </div>
-      <div className="lbl">Scene by scene</div>
+      <div className="lbl">{W.One} by {W.one}</div>
       {scenes.map((s) => {
         const n = script.scenes[s.id]?.items?.length ?? 0;
-        return <button key={s.id} className="entry" onClick={() => openSheet('breakdown', s.id)} data-scene-items={s.id}><b>{s.n}. {s.head || 'Untitled scene'}</b><small>{n ? `${n} ${n === 1 ? 'thing' : 'things'} listed` : 'Nothing listed yet'}</small></button>;
+        return <button key={s.id} className="entry" onClick={() => openSheet('breakdown', s.id)} data-scene-items={s.id}><b>{s.n}. {s.head || `Untitled ${W.one}`}</b><small>{n ? `${n} ${n === 1 ? 'thing' : 'things'} listed` : 'Nothing listed yet'}</small></button>;
       })}
       <div className="btns">
         <button className="btn primary" onClick={() => void saveBreakdown('pdf')} data-act="breakdown-pdf">Save as a PDF</button>
@@ -207,11 +208,11 @@ function Marks() {
   const notes = useMemo(() => listNotes(blocks, !!profileOf(script.format).letters), [blocks, script.format]);
   const shown = notes.filter((n) => kind === 'all' || (kind === 'none' ? !n.kind : n.kind === kind));
   const marks = script.bookmarks.filter((m) => blocks.some((b) => b.id === m.blockId));
-  const where = (blockId: string) => { const i = blocks.findIndex((b) => b.id === blockId); const s = i >= 0 ? scenes[sceneOf(scenes, i)] : undefined; return !s ? '' : book ? s.head : `Scene ${s.n}`; }, book = script.format === 'book';
+  const where = (blockId: string) => { const i = blocks.findIndex((b) => b.id === blockId); const s = i >= 0 ? scenes[sceneOf(scenes, i)] : undefined; return !s ? '' : book ? s.head : `${W.One} ${s.n}`; }, book = script.format === 'book', W = wordsOf(profileOf(script.format)), comic = script.format === 'comic';
   return (
     <Sheet title="Go to, bookmarks and notes">
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); goToPlace(q); }}>
-        <input value={q} placeholder={book ? 'A chapter: 7, or a word of its title' : 'A scene number (12A) or “page 30”'} onChange={(e) => setQ(e.target.value)} aria-label={book ? 'Chapter to go to' : 'Scene or page to go to'} data-testid="goto-q" />
+        <input value={q} placeholder={book ? 'A chapter: 7, or a word of its title' : comic ? 'A page number, or “page 30”' : 'A scene number (12A) or “page 30”'} onChange={(e) => setQ(e.target.value)} aria-label={book ? 'Chapter to go to' : comic ? 'Page to go to' : 'Scene or page to go to'} data-testid="goto-q" />
         <button className="btn primary" type="submit" disabled={!q.trim()} data-act="goto-go">Go</button>
       </form>
       <div className="lbl">Bookmarks</div>
@@ -237,7 +238,7 @@ function Marks() {
         {shown.map((n) => (
           <div key={n.blockId} className="entry flat">
             <button className="mono link-line" onClick={() => go(n.blockId)}>{n.kind && <b className="tag">{n.kind}</b>} {n.text}</button>
-            <small>{book ? where(n.blockId) || 'Before the first chapter' : n.sceneNo ? `Scene ${n.sceneNo} · ${n.scene}` : 'Before the first scene'}</small>
+            <small>{book ? where(n.blockId) || 'Before the first chapter' : n.sceneNo ? `${W.One} ${n.sceneNo} · ${n.scene}` : `Before the first ${W.one}`}</small>
             <div className="chips small">
               {NOTE_KINDS.map((k) => <button key={k} className={`chip${n.kind === k ? ' on' : ''}`} aria-pressed={n.kind === k} onClick={() => fileNote(n.blockId, n.kind === k ? '' : k)}>{k}</button>)}
             </div>

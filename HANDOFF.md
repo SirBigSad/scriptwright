@@ -131,7 +131,7 @@
   - Less work while typing, in every format: marks beside the lines were worked out twice after every pause, and a hidden copy of the scene list was drawn anew for every letter on the phone.
   - Typing, old build and new one after the other with the processor slowed four times: the long screenplay and comic about the same. A game of 300 scenes (226 pages) takes 93 to 118 ms a letter there, around the limit of 100 in `tests/long.mjs`, which it does not always pass; at full speed 13 to 23 ms.
   - Left out: words the game remembers printed inside a line ("Hello, NAME"), numbers with decimals, a character limit per line, pictures and sound, opening Ink or Yarn files. In a Final Draft or Fountain file links, only-once and depth come back; conditions and what is remembered stay in it only as words to read. Lines pasted into another script leave their links behind.
-  - Update both devices before writing a game script: an older build shows it as a screenplay.
+  - A device on build 26 or older shows a game script as a screenplay until it is updated; nothing is lost (see The last stage).
   - Not tried: a real phone or PC, Yarn Spinner, Unity, Excel and Word themselves (looked at in LibreOffice).
 
 - **Books** (stage 6): a format of its own for a novel or any other book of prose.
@@ -144,13 +144,23 @@
   - Way-in changes in the browser tests: on a phone the list of scripts is read with the menu open (`scripts()` in `tests/ui.mjs`), because the hidden copy is gone. Nothing else was loosened.
   - Typing with the processor slowed four times: old build and new one turn by turn, 90 letters each: screenplay 55 and 54 ms, comic 79 and 85, game 108 and 107 (middle values, within the noise of the machine). The novel of 150,000 words: about 22 ms at full speed, 117 to 144 slowed, so over the limit of 100 there, as the long game often is. Most of it is the browser laying out one page of thousands of lines, so no safe way under the limit was found; what is left is to cut the page into pieces or to let the rest of the screen wait for the letter, and both change how the editor works.
   - Left out: footnotes, pictures and tables inside a book, an index, colour, a cover for the printed book, drop capitals, a Kindle file (its shop takes the EPUB). Names like Prologue and "Chapter" are known in English only. A letter the book's font cannot draw prints as "?" and is counted.
-  - Hyphenation: the package `hyphen` (ISC); its patterns come from the TeX collection, and the terms of each language's patterns were not checked one by one.
-  - Update both devices before writing a book: an older build shows it as a screenplay.
+  - Hyphenation: the package `hyphen` (ISC); its patterns come from the TeX collection. The terms of all six languages are checked and carried (see The last stage).
+  - The same for a book.
   - Not tried: a real phone or PC, a printed copy, Word itself (looked at in LibreOffice), a real e-reader, a shop's own check.
+
+- **The last stage** (stage 7): Windows itself, safety between versions, licences, polish.
+  - Windows: .fdx, .fountain and .scriptwright files open here; Word, PDF, text, Markdown and JSON only offer it under "Open with". One window; a second start hands its file over. A file waits for the lock. The window has the script's name, its old size and place, and is never off screen. Closing saves first, for at most 4 seconds. F11 through the shell. Print through the system's box (Ctrl+P). Narrow permissions and a tight content security policy.
+  - Tried on Linux with the real shell: opening, handing over, title, F11, closing (also with a frozen page), size and place. The Windows program and installer were also built here for a check, but never run. Not proved: the registry entries, double-press and "Open with", the window coming to the front, WebView2's print box, several monitors, Credential Manager.
+  - Tauri's installer makes the app the current user's default for .fdx and .fountain unless Windows holds a choice the writer made. Uninstalling gives it back.
+  - Safety: build 26 drops the parts it does not know and sends the rest back with the same stamp, so a sync used to read that as "removed". `Script.marks` tells the difference. Tested against build 26's own code in both orders. A new backup opens in build 26 with every word, books and games as screenplays, without the new parts.
+  - Typing: `content-visibility` and `contain` on the lines were measured at a quarter of the processor's speed, old and new in turn. No gain that held (sometimes slower), so the page is as it was: the long game and the 150,000-word novel stay over 100 ms there.
+  - Licences: the terms of the hyphenation patterns allow shipping (en-gb, fr, de MIT; es MIT; pt BSD; en-us its own permissive notice). Credits and licences lists all parts for the app, Windows and Android. Libraries that AndroidX brings along by itself are not listed one by one.
+  - First start on a PC: a band over the example script asks what to write, with every format and Open a file.
+  - Left out: recent files and a taskbar jump list.
 
 ## Next
 
-The Windows shell. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
+The real build on GitHub, then the steps in Try this build on the PC and the phone. Earlier the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
 
 ## Key files
 
@@ -173,12 +183,12 @@ The Windows shell. Before that, the owner asked what Final Draft has that this d
 - The page view on screen still shows emphasis marks as plain text; only the PDF draws bold, italic and underline.
 - The PDF reads emphasis back onto wrapped lines letter by letter (`Emphasis` in `pdf.ts`); if it ever loses its place, the letters print plain, never wrong.
 - Find shows the first 60 places and goes to the line, not to the exact word.
-- Update both devices before writing character cards or plotlines: a device still on build 12 writes scripts without them, and the newer device may read that as "removed there".
+- Plotlines and character cards are older than `Script.marks` and not covered by it: a device still on build 12 writes scripts without them, and the newer device may read that as "removed there". From build 26 on this cannot happen.
 - In the PDF, a character name with emphasis that is long enough to wrap is styled on its first line only.
 - The browser test on GitHub failed once in three runs (a page reload after a PDF export did not come back within 30 seconds; cause not found, never seen on this machine). The workflow runs it a second time before stopping the build and leaves a warning on the run.
 - Sync by itself has only run against the stand-in GitHub. The backup reminder cannot make a file by itself on Android (the share sheet needs a person); automatic backups (Settings) write into a folder instead and need no share sheet.
 - Deleting a script leaves its episode slot in a series marked "This script was deleted" until taken out.
-- Tauri's content security policy is off (`null`) until it can be tried on Windows; the Windows icon is an upscaled 432 px image.
+- The Windows icon is an upscaled 432 px image.
 - On Android, saving a file goes through the share sheet; "Open with" cannot see the file's name, so the type is read from its contents.
 - Known and left, from the review: an untouched Final Draft dual dialogue that holds a paragraph which is not speech comes back un-paired (its words are kept); editing a scene heading drops Final Draft scene properties other than the summary; an underlined or italic run that itself contains `_` or `*` goes out with the marks as plain characters.
 - Sync has only ever talked to a stand-in GitHub (`tests/fakehub.mjs`), never the real one: the requests follow GitHub's documented git data API, but a real token, a real repo and a real phone have not been tried. The first real sync is the test.

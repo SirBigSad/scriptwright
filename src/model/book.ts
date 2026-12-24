@@ -3,7 +3,7 @@
 // choices a book keeps beside its words (`Script.book`). A book is the same blocks as every script:
 // 'section' is a part, 'scene' a chapter, 'action' a paragraph, 'transition' a break, 'dialogue' a
 // quotation or a letter, 'paren' a line of verse, 'character' a centred line, 'shot' a subheading. Pure.
-import type { Block, SceneMeta, Script } from './ast';
+import type { Block } from './ast';
 
 // ---------- headings ----------
 /** Where a chapter belongs in a book. `body` holds the story; the rest are pages before and after it. */
@@ -287,6 +287,3 @@ export function peopleIn(blocks: readonly Block[], from: number, end: number, na
   for (let i = from; i < end && left.size; i++) for (const [n, re] of left) if (re.test(blocks[i].text)) { out.push(n); left.delete(n); }
   return names.filter((n) => out.includes(n));
 }
-/** How far a chapter is with its own target, 0 to 1, or null with none. */
-export const chapterPart = (words: number, m: SceneMeta | undefined): number | null => (m?.goal ? Math.min(1, words / m.goal) : null);
-export const isBook = (s: Pick<Script, 'format'> | null | undefined): boolean => s?.format === 'book';

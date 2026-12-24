@@ -1,6 +1,7 @@
 // The showrunner's screen: a series as its episodes on a status board, its bible, a ledger of who
 // and where appears in which episode, and a search across every episode.
 import { profileOf } from '../model/formats';
+import { platform } from '../platform';
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../ui/state';
 import type { SeriesTab } from '../ui/state';
@@ -204,7 +205,7 @@ export function Series() {
         <>
           <div className="lbl">Other series</div>
           <NewSeries />
-          <div className="btns"><button className="btn danger" onClick={() => { if (window.confirm(`Delete the series “${show.title}”? Its scripts are kept.`)) void deleteShow(show.id); }}>Delete this series</button></div>
+          <div className="btns"><button className="btn danger" onClick={async () => { if (await platform().ask(`Delete the series “${show.title}”? Its scripts are kept.`)) void deleteShow(show.id); }}>Delete this series</button></div>
         </>
       )}
     </div>

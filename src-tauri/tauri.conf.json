@@ -20,16 +20,35 @@
         "minHeight": 600,
         "resizable": true,
         "center": true,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "visible": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "worker-src": "'self' blob:",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' data: blob:",
+        "font-src": "'self' data: blob:",
+        "connect-src": "'self' ipc: http://ipc.localhost https://api.github.com",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'",
+        "frame-src": "'none'",
+        "frame-ancestors": "'none'"
+      },
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ]
     }
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -39,8 +58,36 @@
     ],
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "windows/hooks.nsh"
       }
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "fdx"
+        ],
+        "name": "Scriptwright.FinalDraft",
+        "description": "Final Draft script",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "fountain",
+          "spmd"
+        ],
+        "name": "Scriptwright.Fountain",
+        "description": "Fountain script",
+        "role": "Editor"
+      },
+      {
+        "ext": [
+          "scriptwright"
+        ],
+        "name": "Scriptwright.Backup",
+        "description": "Scriptwright backup",
+        "role": "Editor"
+      }
+    ]
   }
 }

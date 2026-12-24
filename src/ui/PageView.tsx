@@ -75,7 +75,7 @@ export function PrintedPage({ page, w, h, right, numbers, showNumber, revs, P, m
 }
 
 /** The page after a play's title page: cast, place and time. It has no number and is not counted. */
-function FrontSheet({ lines, w, h }: { lines: (FrontLine | null)[]; w: number; h: number }) {
+export function FrontSheet({ lines, w, h }: { lines: (FrontLine | null)[]; w: number; h: number }) {
   return (
     <div className="sheet-page" style={{ width: w, height: h }} data-page="front">
       {lines.map((l, k) => l && [l, ...(l.and ? [l.and] : [])].map((x, j) => <div key={`${k}-${j}`} className={`r${x.head ? ' ul' : ''}`} style={{ top: PX + k * LINE, left: x.left * PX }}>{x.text}</div>))}

@@ -75,7 +75,7 @@ export interface SceneMeta {
   shots?: Shot[];
   /** How long the scene ran on the stopwatch, in seconds. */
   timed?: number;
-  /** A chapter of a book: how many words the writer wants it to have. */
+  /** A chapter of a book: how many words the writer wants it to have. 0 once a target was taken off (src/sync/marks.ts). */
   goal?: number;
   /** The plotlines this scene belongs to (ids of `Script.plots`). */
   plots?: string[];
@@ -214,7 +214,7 @@ export interface Revisions {
 
 export interface TitlePage {
   title: string; credit: string; author: string; source: string; draft: string; contact: string;
-  /** Which issue or volume of a comic this is ("Issue 2"). Left out when empty. */
+  /** Which issue or volume of a comic this is ("Issue 2"). Left out until there is one; empty once it was taken off (src/sync/marks.ts). */
   issue?: string;
 }
 
@@ -278,6 +278,8 @@ export interface Script {
   game?: GameData;
   /** What a book keeps beside its words: its target, its language, how it is printed, the cover (src/model/book.ts). Left out until something is chosen. */
   book?: BookData;
+  /** When each part that an older app does not know was first there, or that it was taken out (src/sync/marks.ts). Left out until there is such a part. */
+  marks?: Partial<Record<'format' | 'pageSet' | 'front' | 'comic' | 'game' | 'book', string>>;
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;

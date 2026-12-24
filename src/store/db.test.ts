@@ -32,6 +32,17 @@ describe('storage', () => {
     await saveScript(s);
     expect((await listScripts())[0]).toMatchObject({ format: 'book', scenes: 3, words: bookWords(s.blocks) });
   });
+  it('answers a script with the marks it was stored with: a part begun is dated, and kept dated when it is taken off', async () => {
+    const s = { ...sampleGame(), id: 'g' }, plain = { ...s, game: undefined };
+    delete plain.game;
+    await saveScript(plain);
+    const got = await saveScript({ ...s, rev: 2 });
+    expect(got.marks?.game).toMatch(/^\d{4}-/);
+    expect(await loadScript('g')).toEqual(got);
+    const off = { ...got, rev: 3 };
+    delete off.game;
+    expect((await saveScript(off)).marks?.game).toBe(`-${got.marks!.game}`);
+  });
   it('keeps the three versions before the newest', async () => {
     let s = newScript('Drafts');
     await saveScript(s);

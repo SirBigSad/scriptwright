@@ -1,11 +1,13 @@
 // Windows, through Tauri: real Open and Save dialogs. A path only becomes readable or writable once
 // the writer has picked it in a dialog.
 import { invoke } from '@tauri-apps/api/core';
-import { open, save } from '@tauri-apps/plugin-dialog';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { confirm, open, save } from '@tauri-apps/plugin-dialog';
 import { BaseDirectory, mkdir, readDir, readFile, readTextFile, remove, stat, writeFile, writeTextFile } from '@tauri-apps/plugin-fs';
 import { browser } from './browser';
 import { picked } from './types';
-import type { Folder, KeptFile, Platform } from './types';
+import type { Folder, KeptFile, PickedFile, Platform } from './types';
 
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
@@ -36,9 +38,38 @@ const backups: Folder = {
   async remove(name) { await remove(`${HOME}/${plainName(name)}`, DOCS); },
 };
 
+// Files Windows hands to the app (a double-click, "Open with"): src-tauri/src/shell.rs keeps them until
+// they are taken here, one at a time. A second start of the app hands its file to this window.
+async function nextFile(): Promise<PickedFile | null> {
+  const name = await invoke<string | null>('file_name');
+  if (name === null) return null;
+  // A file that was moved away meanwhile, or is far too large, is said to be unreadable like any other.
+  try { return picked(name, new Uint8Array(await invoke<ArrayBuffer>('file_take'))); } catch { return { name, text: '', unread: true }; }
+}
+
+let taken: (file: PickedFile) => void = () => {};
+const others = async () => { for (let file = await nextFile(); file; file = await nextFile()) taken(file); };
+
 export const tauri: Platform = {
   ...browser,
   kind: 'windows',
+  // The dialog plugin swaps window.confirm for one that answers at once with a promise, which reads as
+  // "yes" to code that does not wait. So every question goes through here.
+  ask(question) { return confirm(question, { title: 'Scriptwright' }).catch(() => false); },
+  title(text) { void getCurrentWindow().setTitle(text).catch(() => {}); },
+  // The web view can only fill its own window, so the window is what fills the screen.
+  fullScreen(on) { void getCurrentWindow().setFullscreen(on).catch(() => {}); },
+  onClose(saveAll) {
+    void listen('closing', () => {
+      saveAll().catch(() => false).then((saved) => invoke('saved_for_close', { saved })).catch((e) => { console.error(e); });
+    });
+  },
+  async launchFile() {
+    const first = await nextFile();
+    if (first) void others(); // several files chosen at once
+    return first;
+  },
+  onOpenFile(f) { taken = f; void listen('file-waiting', others); },
   // The Windows app's web view has the listening class but no speech service behind it: it would
   // start and hear nothing. So the app does not offer to listen here; Windows' own dictation
   // (the Windows key and H) types into any box, and the Dictate sheet says so.
