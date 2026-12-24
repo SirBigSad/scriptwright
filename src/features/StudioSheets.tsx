@@ -1,7 +1,8 @@
 // The sheets for comparing drafts, the breakdown, the format checker, and notes, bookmarks and go to.
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import type { Block } from '../model/ast';
-import { profileOf } from '../model/formats';
+import { bookWords } from '../model/book';
+import { profileOf, wordsOf } from '../model/formats';
 import { wayOf } from '../model/planner';
 import { sceneOf } from '../model/rules';
 import { closeSheet, exportPdf, goToBlock, openSheet, setSettings } from '../ui/actions';
@@ -36,16 +37,17 @@ function Compare() {
       ...d.saves.map((v) => ({ name: `Saved ${when(v.savedAt)}`, blocks: v.script.blocks })),
     ]));
   }, [rev]);
+  const P = profileOf(useApp((s) => s.script?.format)), W = wordsOf(P), kindName = (t: Block['type']) => (t in P.el ? P.el[t as 'scene'].name : t === 'note' ? 'Note' : 'Page break');
   const changes = useMemo(() => (old ? compareDrafts(old.blocks, blocks) : []), [old, blocks]);
   const t = changeTotals(changes);
   if (!old) {
     return (
       <Sheet title="Compare drafts">
-        <p className="hint">See what changed between an earlier draft and the script as it is now, line by line, and take single changes back.</p>
+        <p className="hint">See what changed between an earlier draft and the {W.doc} as it is now, {W.doc === 'book' ? 'paragraph by paragraph' : 'line by line'}, and take single changes back.</p>
         <div className="lbl">Compare with</div>
         <div data-testid="compare-drafts">
-          {drafts?.map((d, k) => <button key={k} className="entry" onClick={() => setOld(d)}><b>{d.name}</b><small>{d.blocks.length} lines</small></button>)}
-          {drafts && !drafts.length && <p className="hint">No snapshots or earlier saves of this script yet. Keep a snapshot (in the menu) before a rewrite, and it will be here.</p>}
+          {drafts?.map((d, k) => <button key={k} className="entry" onClick={() => setOld(d)}><b>{d.name}</b><small>{W.doc === 'book' ? `${bookWords(d.blocks).toLocaleString()} words` : `${d.blocks.length} lines`}</small></button>)}
+          {drafts && !drafts.length && <p className="hint">No snapshots or earlier saves of this {W.doc} yet. Keep a snapshot (in the menu) before a rewrite, and it will be here.</p>}
         </div>
         <div className="btns"><button className="btn" onClick={() => void pickDraft().then((d) => { if (d) setOld(d); })} data-act="compare-file">A file: Final Draft, Fountain or PDF</button></div>
       </Sheet>
@@ -53,19 +55,19 @@ function Compare() {
   }
   return (
     <Sheet title="Compare drafts">
-      <p className="hint" data-testid="compare-totals">Since “{old.name}”: {changes.length ? `${t.changed} changed, ${t.added} added, ${t.removed} removed, in ${t.scenes} ${t.scenes === 1 ? 'scene' : 'scenes'}.` : 'nothing has changed.'}</p>
+      <p className="hint" data-testid="compare-totals">Since “{old.name}”: {changes.length ? `${t.changed} changed, ${t.added} added, ${t.removed} removed, in ${t.scenes} ${t.scenes === 1 ? W.one : W.many}.` : 'nothing has changed.'}</p>
       <div data-testid="compare-list">
         {changes.slice(0, 200).map((c, k) => (
           <div key={c.key} className={`entry flat change ${c.kind}`}>
-            {(k === 0 || changes[k - 1].scene !== c.scene) && <b>{c.scene || 'Before the first scene'}</b>}
-            <small>{c.kind === 'added' ? 'Added' : c.kind === 'removed' ? 'Removed' : c.kind === 'moved' ? 'Moved from somewhere else' : 'Changed'} · {(c.now ?? c.was)!.type}</small>
+            {(k === 0 || changes[k - 1].scene !== c.scene) && <b>{c.scene || `Before the first ${W.one}`}</b>}
+            <small>{c.kind === 'added' ? 'Added' : c.kind === 'removed' ? 'Removed' : c.kind === 'moved' ? 'Moved from somewhere else' : 'Changed'} · {W.doc === 'book' ? kindName((c.now ?? c.was)!.type) : (c.now ?? c.was)!.type}</small>
             <div className="mono">
               {c.kind === 'changed' || c.kind === 'moved' ? wordDiff(c.was!.text, c.now!.text).map((p, i) => (p.kind === 'same' ? <span key={i}>{p.text}</span> : p.kind === 'del' ? <del key={i}>{p.text}</del> : <ins key={i}>{p.text}</ins>))
                 : c.kind === 'added' ? <ins>{c.now!.text || ' '}</ins> : <del>{c.was!.text || ' '}</del>}
             </div>
             <div className="btns">
-              {c.now && <button className="btn sm" onClick={() => go(c.now!.id)}>Go to the line</button>}
-              <button className="btn sm" onClick={() => takeBackChange(old.blocks, c)} data-act="take-back">{c.kind === 'added' ? 'Take it out' : c.kind === 'removed' ? 'Put it back' : c.kind === 'moved' ? 'Move it back' : 'Put the old line back'}</button>
+              {c.now && <button className="btn sm" onClick={() => go(c.now!.id)}>{W.doc === 'book' ? 'Go there' : 'Go to the line'}</button>}
+              <button className="btn sm" onClick={() => takeBackChange(old.blocks, c)} data-act="take-back">{c.kind === 'added' ? 'Take it out' : c.kind === 'removed' ? 'Put it back' : c.kind === 'moved' ? 'Move it back' : W.doc === 'book' ? 'Put the old words back' : 'Put the old line back'}</button>
             </div>
           </div>
         ))}
@@ -205,11 +207,11 @@ function Marks() {
   const notes = useMemo(() => listNotes(blocks, !!profileOf(script.format).letters), [blocks, script.format]);
   const shown = notes.filter((n) => kind === 'all' || (kind === 'none' ? !n.kind : n.kind === kind));
   const marks = script.bookmarks.filter((m) => blocks.some((b) => b.id === m.blockId));
-  const where = (blockId: string) => { const i = blocks.findIndex((b) => b.id === blockId); const s = i >= 0 ? scenes[sceneOf(scenes, i)] : undefined; return s ? `Scene ${s.n}` : ''; };
+  const where = (blockId: string) => { const i = blocks.findIndex((b) => b.id === blockId); const s = i >= 0 ? scenes[sceneOf(scenes, i)] : undefined; return !s ? '' : book ? s.head : `Scene ${s.n}`; }, book = script.format === 'book';
   return (
     <Sheet title="Go to, bookmarks and notes">
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); goToPlace(q); }}>
-        <input value={q} placeholder="A scene number (12A) or “page 30”" onChange={(e) => setQ(e.target.value)} aria-label="Scene or page to go to" data-testid="goto-q" />
+        <input value={q} placeholder={book ? 'A chapter: 7, or a word of its title' : 'A scene number (12A) or “page 30”'} onChange={(e) => setQ(e.target.value)} aria-label={book ? 'Chapter to go to' : 'Scene or page to go to'} data-testid="goto-q" />
         <button className="btn primary" type="submit" disabled={!q.trim()} data-act="goto-go">Go</button>
       </form>
       <div className="lbl">Bookmarks</div>
@@ -221,13 +223,13 @@ function Marks() {
             <button className="btn sm" onClick={() => dropBookmark(m.id)} aria-label={`Remove the bookmark ${m.name}`}>Remove</button>
           </div>
         ))}
-        {!marks.length && <p className="hint">None yet. A bookmark keeps your place on the line you are writing.</p>}
+        {!marks.length && <p className="hint">None yet. A bookmark keeps your place {book ? 'in the paragraph' : 'on the line'} you are writing.</p>}
       </div>
       <form className="inline-form" onSubmit={(e) => { e.preventDefault(); addBookmark(name); setName(''); }}>
-        <input value={name} placeholder="A name (or leave empty to use the line)" onChange={(e) => setName(e.target.value)} aria-label="Name of the bookmark" data-testid="bookmark-name" />
-        <button className="btn" type="submit" data-act="bookmark-add">Bookmark this line</button>
+        <input value={name} placeholder="A name (or leave empty to use the words there)" onChange={(e) => setName(e.target.value)} aria-label="Name of the bookmark" data-testid="bookmark-name" />
+        <button className="btn" type="submit" data-act="bookmark-add">Bookmark this {book ? 'paragraph' : 'line'}</button>
       </form>
-      <div className="lbl">Notes in the script ({notes.length})</div>
+      <div className="lbl">Notes in the {book ? 'book' : 'script'} ({notes.length})</div>
       <div className="seg wrap">
         {['all', ...NOTE_KINDS, 'none'].map((k) => <button key={k} className={kind === k ? 'on' : ''} onClick={() => setKind(k)} data-note-filter={k}>{k === 'all' ? 'All' : k === 'none' ? 'Unfiled' : k}</button>)}
       </div>
@@ -235,13 +237,13 @@ function Marks() {
         {shown.map((n) => (
           <div key={n.blockId} className="entry flat">
             <button className="mono link-line" onClick={() => go(n.blockId)}>{n.kind && <b className="tag">{n.kind}</b>} {n.text}</button>
-            <small>{n.sceneNo ? `Scene ${n.sceneNo} · ${n.scene}` : 'Before the first scene'}</small>
+            <small>{book ? where(n.blockId) || 'Before the first chapter' : n.sceneNo ? `Scene ${n.sceneNo} · ${n.scene}` : 'Before the first scene'}</small>
             <div className="chips small">
               {NOTE_KINDS.map((k) => <button key={k} className={`chip${n.kind === k ? ' on' : ''}`} aria-pressed={n.kind === k} onClick={() => fileNote(n.blockId, n.kind === k ? '' : k)}>{k}</button>)}
             </div>
           </div>
         ))}
-        {!shown.length && <p className="hint">{notes.length ? 'No notes of that kind.' : 'No notes yet. The note button on the pill writes one into the script; notes never print.'}</p>}
+        {!shown.length && <p className="hint">{notes.length ? 'No notes of that kind.' : `No notes yet. The note button by the kinds of ${book ? 'text' : 'line'} writes one into the ${book ? 'book' : 'script'}; notes never print.`}</p>}
       </div>
     </Sheet>
   );

@@ -146,3 +146,16 @@
   .g-picture.both .g-parts { grid-column: 1 / -1; } .g-drawn { margin-top: 0; }
   .g-openings { grid-template-columns: repeat(3, 1fr); gap: 16px; }
 }
+
+/* The book guide: the manuscript and the printed page, side by side where there is room. */
+.g-books { display: grid; gap: 22px; align-items: start; }
+.g-bookpage { margin: 0; }
+.g-bookpage figcaption { margin-bottom: 8px; font-size: calc(13px * var(--ts, 1)); color: var(--ink-2); }
+.g-bookpage figcaption b { display: block; font-size: calc(15px * var(--ts, 1)); color: var(--ink); }
+.g-bookpage > div { position: relative; }
+.g-picture.book .g-parts { margin-top: 18px; }
+@media (min-width: 900px) {
+  .g-picture.book { display: block; }
+  .g-books { grid-template-columns: 1fr 1fr; }
+  .g-picture.book .g-parts { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+}

@@ -97,6 +97,32 @@ function Shots({ sceneId }: { sceneId: string }) {
 }
 
 // ---------- table read ----------
+function BookRead() {
+  const [voices, setVoices] = useState<VoiceInfo[] | null>(null), v = useApp((s) => s.script?.voices['']) ?? { pitch: 1, rate: 1 };
+  useEffect(() => { let on = true; void platform().voices().then((x) => { if (on) setVoices(x); }, () => { if (on) setVoices([]); }); return () => { on = false; }; }, []);
+  const change = (c: Partial<Voice>) => setVoice('', { ...v, ...c });
+  const hear = () => { platform().stopSpeaking(); void platform().speak('This is the voice that reads your book to you.', { voice: v.voice, pitch: v.pitch, rate: v.rate }).catch(() => toast('This device has no voice to read with.')); };
+  return (
+    <Sheet title="Read aloud">
+      <p className="hint">Hear the book read to you. The ear catches what the eye slides over: a word twice, a sentence that never ends. The paragraph being read is marked, and you can pause and go on.</p>
+      <div className="btns">
+        <button className="btn primary" onClick={() => void startRead('scene', DEFAULT_READ)} data-act="read-scene">Read this chapter</button>
+        <button className="btn" onClick={() => void startRead('here', DEFAULT_READ)} data-act="read-here">From this paragraph on</button>
+        <button className="btn" onClick={() => void startRead('all', DEFAULT_READ)}>The whole book</button>
+      </div>
+      <div className="lbl">The voice</div>
+      {voices?.length === 0 && <p className="hint" data-testid="no-voices">This device offers no voices to the app, so it stays silent. On a phone, check that a text-to-speech voice is installed in the phone’s settings.</p>}
+      <div className="voice">
+        <div className="shot-head"><b>Reader</b><button className="btn sm" onClick={hear} data-act="voice-try">Hear</button></div>
+        {!!voices?.length && <select aria-label="Voice" value={v.voice ?? ''} onChange={(e) => change({ voice: e.target.value || undefined })}>{voices.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.lang})</option>)}</select>}
+        <div className="two">
+          <label className="slide"><span>Pitch</span><input type="range" min="0.5" max="2" step="0.05" value={v.pitch} onChange={(e) => change({ pitch: +e.target.value })} /></label>
+          <label className="slide"><span>Speed</span><input type="range" min="0.5" max="2" step="0.05" value={v.rate} onChange={(e) => change({ rate: +e.target.value })} /></label>
+        </div>
+      </div>
+    </Sheet>
+  );
+}
 function Read() {
   const script = useApp((s) => s.script)!;
   const blocks = useApp((s) => s.blocks);
@@ -148,6 +174,7 @@ function Read() {
 
 // ---------- dictation ----------
 function Dictate() {
+  const book = useApp((s) => s.script?.format === 'book');
   const [text, setText] = useState('');
   const [can, setCan] = useState(false);
   const [on, setOn] = useState(false);
@@ -166,16 +193,16 @@ function Dictate() {
   };
   return (
     <Sheet title="Dictate">
-      <p className="hint">Say the element, then the words: “scene heading, interior kitchen night”, “action, she pours the tea”, “character Maya”, then her line. “New line” moves on. You can also say “comma”, “full stop” and “question mark”.</p>
+      <p className="hint">{book ? 'Speak as you would write. “New paragraph” begins one, “scene break” and “new chapter” do as they say. You can also say “comma”, “full stop”, “question mark”, “open quote” and “close quote”.' : 'Say the element, then the words: “scene heading, interior kitchen night”, “action, she pours the tea”, “character Maya”, then her line. “New line” moves on. You can also say “comma”, “full stop” and “question mark”.'}</p>
       {can
         ? <div className="btns"><button className={`btn${on ? ' primary' : ''}`} onClick={() => void listen()} data-act="listen">{on ? 'Listening… tap to stop' : 'Start listening'}</button></div>
         : <p className="hint" data-testid="no-listen">{platform().kind === 'windows'
-          ? 'The Windows app cannot listen by itself. Windows can: tap the box below, then press the Windows key and H together, and speak. Windows types what it hears into the box, and the words are sorted into script lines the same way. It also types straight into the script that way.'
-          : 'This device does not let the app listen by itself. Tap the box below and use the microphone on your keyboard; the words are sorted into script lines the same way.'}</p>}
+          ? 'The Windows app cannot listen by itself. Windows can: tap the box below, then press the Windows key and H together, and speak. Windows types what it hears into the box, and the words are sorted the same way. It also types straight onto the page that way.'
+          : 'This device does not let the app listen by itself. Tap the box below and use the microphone on your keyboard; the words are sorted the same way.'}</p>}
       <label className="field"><span>What was said</span><textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="Speak, or type here." data-testid="said" /></label>
       {lines.length > 0 && <div className="lbl">It becomes</div>}
-      <div data-testid="spoken">{lines.map((l, i) => <div key={i} className="spoken"><i>{LABEL[l.type]}</i><div className="mini" data-t={l.type}>{l.text}</div></div>)}</div>
-      <div className="btns"><button className="btn primary" disabled={!lines.length} onClick={() => { stop.current?.(); insertSpoken(lines); }} data-act="spoken-insert">Put it in the script</button></div>
+      <div data-testid="spoken">{lines.map((l, i) => <div key={i} className="spoken"><i>{book ? (l.type === 'scene' ? 'Chapter' : l.type === 'transition' ? 'Break' : 'Paragraph') : LABEL[l.type]}</i><div className="mini" data-t={l.type}>{l.text || (book && l.type === 'transition' ? '* * *' : '')}</div></div>)}</div>
+      <div className="btns"><button className="btn primary" disabled={!lines.length} onClick={() => { stop.current?.(); insertSpoken(lines); }} data-act="spoken-insert">Put it in the {book ? 'book' : 'script'}</button></div>
     </Sheet>
   );
 }
@@ -279,6 +306,7 @@ export function ScratchList({ compact }: { compact?: boolean }) {
   useEffect(() => { void loadSketches(ids.split(',')); }, [ids]);
   const add = () => { if (text.trim()) { void addScratch(text); setText(''); } };
   const draw = async () => { const id = await addScratch(text); setText(''); openSheet('ink', inkArg({ kind: 'scratch', noteId: id })); };
+  const book = useApp((s) => s.script?.format === 'book');
   return (
     <div className="scratch" data-testid="scratch">
       <textarea rows={compact ? 2 : 3} value={text} placeholder="An idea, a line, a thing overheard…" onChange={(e) => setText(e.target.value)} data-testid="scratch-new" aria-label="New note" />
@@ -286,7 +314,7 @@ export function ScratchList({ compact }: { compact?: boolean }) {
         <button className="btn primary" disabled={!text.trim()} onClick={add} data-act="scratch-add">Keep it</button>
         <button className="btn" onClick={() => void draw()} data-act="scratch-draw">Write it by hand</button>
       </div>
-      {notes.length === 0 && <p className="hint">Nothing here yet. Notes stay on this device and are not part of any script.</p>}
+      {notes.length === 0 && <p className="hint">Nothing here yet. Notes stay on this device and are not part of any script or book.</p>}
       {notes.map((n) => {
         const sk = n.sketchId ? sketches[n.sketchId] : undefined;
         return (
@@ -295,7 +323,7 @@ export function ScratchList({ compact }: { compact?: boolean }) {
             <textarea key={n.id + n.rev} rows={Math.min(6, Math.max(1, Math.ceil(n.text.length / 38)))} defaultValue={n.text} placeholder={sk ? 'Add words to the drawing' : ''} onBlur={(e) => void editScratch(n.id, e.target.value)} aria-label="Note" />
             <div className="btns">
               {!sk && <button className="btn sm" onClick={() => openSheet('ink', inkArg({ kind: 'scratch', noteId: n.id }))}>Draw</button>}
-              <button className="btn sm" disabled={!n.text.trim()} onClick={() => scratchToScript(n.id)} data-act="scratch-use">Put in the script</button>
+              <button className="btn sm" disabled={!n.text.trim()} onClick={() => scratchToScript(n.id)} data-act="scratch-use">Put in the {book ? 'book' : 'script'}</button>
               <button className="btn sm danger" onClick={() => void deleteScratch(n.id)} data-act="scratch-delete">Delete</button>
             </div>
           </div>
@@ -311,9 +339,10 @@ function Scratch() {
 export function ToolSheets() {
   const sheet = useApp((s) => s.sheet);
   const arg = useApp((s) => s.sheetArg);
+  const book = useApp((s) => s.script?.format === 'book');
   if (sheet === 'ink' && arg) return <Ink key={arg} arg={arg} />;
   if (sheet === 'shots' && arg) return <Shots key={arg} sceneId={arg} />;
-  if (sheet === 'read') return <Read />;
+  if (sheet === 'read') return book ? <BookRead /> : <Read />;
   if (sheet === 'dictate') return <Dictate />;
   if (sheet === 'timing') return <Timing />;
   if (sheet === 'radar') return <Radar />;

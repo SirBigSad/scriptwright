@@ -6,8 +6,12 @@ import type { Block, BlockType } from '../model/ast';
 import { normalizeDual, toggleDual } from '../model/dual';
 import { SCREENPLAY, isLyric } from '../model/formats';
 import type { Profile } from '../model/formats';
+import { isBreak, splitChapter } from '../model/book';
+import { becomes, cutAt, marked, proseBlocks, smarten } from '../model/prose';
 import { cycle as cycleType, tab as tabRule } from '../model/rules';
 import { parseFountain } from '../formats/fountain';
+import { fromRuns, joinRuns } from '../formats/emphasis';
+import type { Run } from '../formats/emphasis';
 import { expand, isTrigger } from '../features/shortcuts';
 import type { Shortcut } from '../features/shortcuts';
 
@@ -27,9 +31,46 @@ const escAttr = (s: string) => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#3
 const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const isSpeechType = (t: BlockType) => t === 'character' || t === 'paren' || t === 'dialogue';
 
-function html(b: Block): string {
+/** `prose`: emphasis is shown in the line, the marks faint beside it. Every letter of the text is still in the page. */
+function html(b: Block, prose = false): string {
   const dual = b.dualGroup && b.dualSide ? ` data-dg="${escAttr(b.dualGroup)}" data-side="${b.dualSide === 'R' ? 'R' : 'L'}"` : '';
-  return `<div class="b" data-t="${escAttr(b.type)}" data-id="${escAttr(b.id)}"${dual}>${b.text ? esc(b.text) : '<br>'}</div>`;
+  return `<div class="b" data-t="${escAttr(b.type)}" data-id="${escAttr(b.id)}"${dual}>${b.text ? (prose ? marked(b.text) : esc(b.text)) : '<br>'}</div>`;
+}
+
+/** The paragraphs of a pasted page. The page is only read: nothing in it is shown, run or fetched. */
+function richBlocks(markup: string): Block[] {
+  const doc = new DOMParser().parseFromString(markup, 'text/html'), out: Block[] = [];
+  let runs: Run[] = [], type: BlockType = 'action';
+  const close = () => {
+    const text = fromRuns(joinRuns(runs.map((r) => ({ ...r, text: r.text.replace(/[\s\u00a0]+/g, ' ') })))).replace(/ {2,}/g, ' ').trim();
+    runs = [];
+    if (text) { const b = type === 'action' ? proseBlocks(text) : [makeBlock(type, text.replace(/[*_]/g, ''))]; out.push(...(b.length === 1 ? b : [makeBlock('action', text)])); }
+  };
+  const walk = (n: Node, look: Omit<Run, 'text'>) => {
+    for (const c of Array.from(n.childNodes)) {
+      if (c.nodeType === 3) { runs.push({ ...look, text: c.nodeValue ?? '' }); continue; }
+      if (c.nodeType !== 1) continue;
+      const el = c as HTMLElement, tag = el.tagName;
+      if (/^(?:SCRIPT|STYLE|TITLE|HEAD|TEMPLATE|NOSCRIPT)$/.test(tag)) continue;
+      if (tag === 'BR') { close(); continue; }
+      const fs = el.style?.fontStyle, fw = el.style?.fontWeight, td = el.style?.textDecoration ?? '';
+      const own: Omit<Run, 'text'> = { ...look };
+      if (/^(?:I|EM)$/.test(tag) || fs === 'italic') own.italic = true; else if (fs === 'normal') delete own.italic;
+      if (/^(?:B|STRONG)$/.test(tag) && fw !== 'normal' && fw !== '400' || fw === 'bold' || Number(fw) >= 600) own.bold = true; else if (fw === 'normal' || fw === '400') delete own.bold;
+      if (tag === 'U' || /underline/.test(td)) own.underline = true;
+      if (!/^(?:P|DIV|LI|UL|OL|H[1-6]|BLOCKQUOTE|SECTION|ARTICLE|TR|TABLE|PRE|HR)$/.test(tag)) { walk(el, own); continue; }
+      close();
+      const was = type;
+      if (tag === 'HR') { out.push(makeBlock('transition')); continue; }
+      if (/^H[12]$/.test(tag)) type = 'scene'; else if (/^H[3-6]$/.test(tag)) type = 'shot'; else if (tag === 'BLOCKQUOTE') type = 'dialogue';
+      walk(el, /^H/.test(tag) ? {} : own);
+      close();
+      type = was;
+    }
+  };
+  walk(doc.body, {});
+  close();
+  return out;
 }
 
 export class EditorCore {
@@ -45,6 +86,8 @@ export class EditorCore {
   profile: Profile = SCREENPLAY;
   /** Text shortcuts to fill in while typing (empty when they are switched off). Set by src/ui/kit.ts. */
   shortcuts: readonly Shortcut[] = [];
+  /** Whether quotes and dashes typed in a book become the printed ones, and in which language's way. Set by src/ui/book.ts. */
+  smart: { lang?: string } | null = null;
   private afterEnter = false;
   /** Where a shortcut was last filled in: the line, its words then, and the caret (see fillShortcut). */
   private filled: { id: string; text: string; o: number } | null = null;
@@ -89,6 +132,20 @@ export class EditorCore {
     return s.replace(/\u00a0/g, ' ').replace(/\u200b/g, '');
   }
 
+  /** Whether something inside a line belongs there: its words, the <br> of an empty one, and in a book the marked words. */
+  private fine(c: Node): boolean {
+    return c.nodeType === 3 || (c.nodeName === 'BR' && !c.nextSibling) || (!!this.profile.prose && c.nodeName === 'SPAN' && (c as Element).classList.contains('em'));
+  }
+  /** In a book: shows the emphasis of a line anew where its marks have changed. Never in the middle of a composition. */
+  private dress(el: HTMLElement, text: string): void {
+    if (!this.profile.prose || !text || (!/[*_]/.test(text) && !el.firstElementChild)) return;
+    const want = marked(text);
+    if (el.innerHTML === want) return;
+    const c = this.getCaret(), here = c && c.el === el && c.collapsed;
+    el.innerHTML = want;
+    if (here) this.setCaretIn(el, Math.min(c.o, text.length));
+  }
+
   /** Reads every block from the page, repairing anything the browser added. True when the script changed. */
   private sync(): boolean {
     if (!this.root) return false;
@@ -119,7 +176,7 @@ export class EditorCore {
       let t = el.getAttribute('data-t') as BlockType;
       if (!BLOCK_TYPES.includes(t)) { t = 'action'; el.setAttribute('data-t', t); }
       let flat = true;
-      for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeType !== 3 && !(c.nodeName === 'BR' && !c.nextSibling)) { flat = false; break; }
+      for (let c = el.firstChild; c; c = c.nextSibling) if (!this.fine(c)) { flat = false; break; }
       const x = this.textOf(el);
       if (!flat) {
         // The browser sometimes wraps text in <span>, <font> or <b>: flatten it, keeping the caret.
@@ -127,6 +184,7 @@ export class EditorCore {
         el.textContent = x;
         if (!x) el.innerHTML = '<br>';
         if (here) this.setCaretIn(el, Math.min(sel.o, x.length));
+        this.dress(el, x);
       } else if (!el.firstChild) el.innerHTML = '<br>';
       const dg = isSpeechType(t) ? el.getAttribute('data-dg') || undefined : undefined;
       const side = dg ? ((el.getAttribute('data-side') as 'L' | 'R' | null) ?? undefined) : undefined;
@@ -140,7 +198,7 @@ export class EditorCore {
     if (out.length !== this.blocks.length) changed = true;
     if (!out.length) {
       const b = makeBlock('action', '');
-      this.root.innerHTML = html(b);
+      this.root.innerHTML = html(b, !!this.profile.prose);
       out.push(b);
       changed = true;
     }
@@ -256,10 +314,25 @@ export class EditorCore {
     if (st.side !== this.side) { this.side = st.side; this.onSide(st.side); }
     // Only what stands beside the words changed: the page and the caret stay as they are.
     if (st.blocks.length === this.blocks.length && st.blocks.every((b, i) => b === this.blocks[i])) { this.cur = this.state(); this.lastKind = ''; return; }
+    const was = this.blocks;
     this.blocks = st.blocks.slice();
     this.render();
-    const i = Math.min(st.caret.i, this.blocks.length - 1);
-    this.setCaret(i, Math.min(st.caret.o, this.blocks[i].text.length));
+    let i = Math.min(st.caret.i, this.blocks.length - 1), o = Math.min(st.caret.o, this.blocks[i].text.length);
+    if (this.profile.prose) {
+      // In a book the caret goes to what changed, as in a word processor, however far off the last change was made.
+      let a = 0, z = 0;
+      while (a < was.length && a < this.blocks.length && was[a] === this.blocks[a]) a++;
+      while (z < was.length - a && z < this.blocks.length - a && was[was.length - 1 - z] === this.blocks[this.blocks.length - 1 - z]) z++;
+      const last = Math.max(a, this.blocks.length - 1 - z);
+      if (a < this.blocks.length && (i < a || i > last)) {
+        i = a;
+        const x = was[a]?.id === this.blocks[a].id ? was[a].text : '', y = this.blocks[a].text;
+        let e = 0;
+        while (e < y.length && e < x.length && x[x.length - 1 - e] === y[y.length - 1 - e]) e++;
+        o = y.length - e;
+      }
+    }
+    this.setCaret(i, o);
     this.cur = this.state();
     this.lastKind = '';
     this.onChange('undo');
@@ -277,8 +350,15 @@ export class EditorCore {
   canRedo(): boolean { return this.redoList.length > 0; }
 
   // ---------- drawing ----------
-  private render(): void { this.root.innerHTML = this.blocks.map(html).join(''); }
-  private make(i: number): Element { const t = document.createElement('div'); t.innerHTML = html(this.blocks[i]); return t.firstElementChild!; }
+  private render(): void { const prose = !!this.profile.prose; this.root.innerHTML = this.blocks.map((b) => html(b, prose)).join(''); }
+  /** The same lines, drawn again: the format has changed how they look. */
+  redraw(): void {
+    if (!this.root || !this.blocks.length) return;
+    const c = this.getCaret();
+    this.render();
+    if (c) this.go(c.i, c.o);
+  }
+  private make(i: number): Element { const t = document.createElement('div'); t.innerHTML = html(this.blocks[i], !!this.profile.prose); return t.firstElementChild!; }
   private replaceEl(i: number): void { this.root.replaceChild(this.make(i), this.root.children[i]); }
   private insertEl(i: number): void { this.root.insertBefore(this.make(i), this.root.children[i] ?? null); }
 
@@ -310,7 +390,23 @@ export class EditorCore {
     const sung = isLyric(this.profile, b);
     if (sung && !x.replace('~', '').trim()) { this.blocks[i] = editBlock(b, { text: '' }); this.replaceEl(i); this.setCaret(i, 0); this.done('set'); return; }
     if (!x.trim() && stepBack) { this.setTypeAt(i, stepBack); return; }
+    const prose = !!this.profile.prose, into = prose && b.type === 'action' && o === x.length ? becomes(x) : null;
+    if (into) {
+      // "***" is a break, "Chapter Four" a chapter. Undo gives back the words as they were typed.
+      this.blocks.splice(i, 1, editBlock(b, into), makeBlock(this.profile.enter[into.type]));
+      this.replaceEl(i); this.insertEl(i + 1);
+      this.setCaret(i + 1, 0);
+      this.done('enter', true);
+      return;
+    }
     const dual = b.dualGroup && b.dualSide ? { dualGroup: b.dualGroup, dualSide: b.dualSide } : {};
+    if (prose && b.type === 'scene' && o === x.length && this.blocks[i + 1]?.type === 'action' && !this.blocks[i + 1].text) {
+      // The title is written and an empty paragraph waits under it: that is where the text begins.
+      this.setCaret(i + 1, 0);
+      this.onCaret(this.caretPos);
+      this.revealer();
+      return;
+    }
     if (o === 0 && x) {
       // Enter at the start: an empty block of the same kind above.
       this.blocks.splice(i, 0, makeBlock(b.type, '', b.type === 'character' ? {} : dual));
@@ -320,10 +416,14 @@ export class EditorCore {
       this.done('enter');
       return;
     }
-    let left = x.slice(0, o).replace(/[ \u00a0]+$/, ''), right = x.slice(o).replace(/^[ \u00a0]+/, '');
+    const [cutL, cutR] = prose ? cutAt(x, o) : [x.slice(0, o), x.slice(o)];
+    // In prose the space at the cut stays behind, so that Backspace gives back exactly what was there.
+    let left = cutL.replace(/[ \u00a0]+$/, '') + (prose && cutL && cutR && (/[ \u00a0]$/.test(cutL) || /^[ \u00a0]/.test(cutR)) ? ' ' : ''), right = cutR.replace(/^[ \u00a0]+/, '');
     // Enter just before a parenthetical's closing bracket ends the parenthetical, bracket and all.
-    if (b.type === 'paren' && /^\)?\s*$/.test(right)) { left = x.replace(/\s+$/, ''); right = ''; }
-    const nt = right || sung ? b.type : own?.type ?? this.profile.enter[b.type];
+    if (b.type === 'paren' && !prose && /^\)?\s*$/.test(right)) { left = x.replace(/\s+$/, ''); right = ''; }
+    // What follows a heading cut in two is the start of its text, not another heading.
+    const headed = prose && (b.type === 'scene' || b.type === 'section' || b.type === 'shot');
+    const nt = (right && !headed) || sung ? b.type : headed && right ? 'action' : own?.type ?? this.profile.enter[b.type];
     if (sung) right = `~${right}`;
     if (!right && !isSpeechType(nt) && b.dualSide === 'L') {
       // The left speech of a dual is finished: go on in the right one.
@@ -342,6 +442,19 @@ export class EditorCore {
     // Joins block i+1 onto block i.
     if (i < 0 || i >= this.blocks.length - 1) return false;
     const a = this.blocks[i], b = this.blocks[i + 1], o = a.text.length;
+    if (this.profile.prose) {
+      // As in a word processor: a break, or an empty line, goes by itself, and what stands beside it stays what it is.
+      const gone = (a.type === 'transition' && isBreak(a.text)) || a.type === 'pageBreak' || (!a.text && a.type !== 'scene' && a.type !== 'section') ? i : (b.type === 'transition' && isBreak(b.text)) || b.type === 'pageBreak' ? i + 1 : -1;
+      if (gone >= 0) {
+        this.blocks.splice(gone, 1);
+        this.root.removeChild(this.root.children[gone]);
+        this.setCaret(i, gone === i ? 0 : o);
+        this.done('join');
+        return true;
+      }
+      // A chapter never swallows its first paragraph into its title: the caret only goes up to it.
+      if ((a.type === 'scene' || a.type === 'section') && b.text.length > 60) { this.setCaret(i, o); this.onCaret(this.caretPos); return true; }
+    }
     this.blocks.splice(i, 2, editBlock(a, { text: a.text + b.text }));
     this.root.removeChild(this.root.children[i + 1]);
     this.replaceEl(i);
@@ -355,7 +468,8 @@ export class EditorCore {
     const b = this.blocks[i];
     if (!b || b.type === t) { this.onCaret(this.caretPos); return; }
     let x = b.text;
-    if (t === 'paren') { const tx = x.trim(); if (tx && !tx.startsWith('(')) x = `(${tx})`; }
+    if (this.profile.prose) { /* nothing goes in brackets by itself */ }
+    else if (t === 'paren') { const tx = x.trim(); if (tx && !tx.startsWith('(')) x = `(${tx})`; }
     else if (b.type === 'paren') x = x.replace(/^\s*\(\s*/, '').replace(/\s*\)\s*$/, '');
     const keepDual = isSpeechType(t) && b.type !== 'character' && t !== 'character';
     this.blocks[i] = editBlock(b, {
@@ -370,12 +484,45 @@ export class EditorCore {
     this.fixDual();
     this.done('set');
   }
-  setType(t: BlockType): void { const c = this.at(); this.setTypeAt(c.i, t); }
+  setType(t: BlockType): void {
+    const c = this.at(), b = this.blocks[c.i];
+    if (this.profile.prose && b.text.trim() && b.type !== t && !(b.type === 'transition' && isBreak(b.text))) {
+      // A break and a chapter go into the text where the caret is; only a short line becomes one itself.
+      if (t === 'transition') { this.breakAt(c.i, c.o); return; }
+      if (t === 'scene' && (b.text.length > 80 || /[.!?…”"’]$/.test(b.text.trim()))) { this.chapterAt(c.i, c.o); return; }
+    }
+    this.setTypeAt(c.i, t);
+  }
+  /** A break between scenes at the caret, with the caret in what comes after it. */
+  private breakAt(i: number, o: number): void {
+    const b = this.blocks[i], [l, r] = cutAt(b.text, o), left = l.trimEnd(), right = r.trimStart();
+    const next = this.blocks[i + 1], fresh = !right && !(next && next.type === 'action');
+    const put = !left ? [makeBlock('transition'), b] : [left === b.text ? b : editBlock(b, { text: left }), makeBlock('transition'), ...(right ? [makeBlock(b.type, right)] : fresh ? [makeBlock('action')] : [])];
+    this.blocks.splice(i, 1, ...put);
+    this.root.removeChild(this.root.children[i]);
+    put.forEach((_, k) => this.insertEl(i + k));
+    this.setCaret(left ? i + 2 : i + 1, 0);
+    this.done('enter', true);
+  }
+  /** A new chapter that begins at the caret. Answers whether there was one to begin. */
+  chapterAt(i: number, o: number): boolean {
+    const [l] = cutAt(this.blocks[i]?.text ?? '', o), cut = l.length === o;
+    const r = splitChapter(this.blocks, i, o, (type, text) => makeBlock(type, text), (b, text) => editBlock(b, { text }));
+    if (!r) return false;
+    if (!cut) { const k = r.blocks.findIndex((b) => b.id === r.id), [a, z] = cutAt(this.blocks[i].text, o); if (r.blocks[k - 1] && r.blocks[k + 1]) { r.blocks[k - 1] = editBlock(r.blocks[k - 1], { text: a.trimEnd() }); r.blocks[k + 1] = editBlock(r.blocks[k + 1], { text: z.trimStart() }); } }
+    const at = r.blocks.findIndex((b) => b.id === r.id);
+    if (!r.blocks[at + 1] || r.blocks[at + 1].type === 'scene' || r.blocks[at + 1].type === 'section') r.blocks.splice(at + 1, 0, makeBlock('action'));
+    this.blocks = r.blocks;
+    this.render();
+    this.setCaret(at, 0);
+    this.done('enter', true);
+    return true;
+  }
   cycle(dir: number): void { const c = this.at(); this.setTypeAt(c.i, cycleType(this.blocks[c.i].type, dir)); }
 
   tab(back: boolean): void {
     const c = this.at(), b = this.blocks[c.i];
-    if (this.story?.step(c.i, back)) return;
+    if (this.profile.prose || this.story?.step(c.i, back)) return; // a book sets its own first-line indents
     const r = tabRule(b.type, !b.text.trim(), back);
     if ('set' in r) { this.setTypeAt(c.i, r.set); return; }
     const dual = b.dualGroup && b.dualSide ? { dualGroup: b.dualGroup, dualSide: b.dualSide } : {};
@@ -451,6 +598,7 @@ export class EditorCore {
     text = text.replace(/\r\n?/g, '\n');
     if (this.pasteHeld(text)) return;
     if (!/\n/.test(text.trim())) { document.execCommand('insertText', false, text.replace(/\n/g, ' ')); return; }
+    if (this.profile.prose) { this.pasteProse(proseBlocks(text)); return; }
     const rev = activeRevision();
     const got = parseFountain(text).blocks.map((b) => (rev ? { ...b, revisionSetId: rev } : b));
     if (!got.length) return;
@@ -469,13 +617,37 @@ export class EditorCore {
     this.done('paste', true);
   }
 
+  /** Formatted text from a word processor or a web page: its slanted and bold words keep their look. True when it was put in here. */
+  private pasteRich(markup: string, text: string): boolean {
+    if (!markup || !/<(?:i|em|b|strong|u|h[1-6]|blockquote)\b|font-(?:style|weight)/i.test(markup) || this.pasteHeld(text.replace(/\r\n?/g, '\n'))) return !!markup && !!this.held && norm(this.held.text) === norm(text);
+    const got = richBlocks(markup);
+    if (!got.length) return false;
+    if (got.length === 1 && got[0].type === 'action') document.execCommand('insertText', false, got[0].text); else this.pasteProse(got);
+    return true;
+  }
+  /** Paragraphs put in at the caret: the first goes on from the words before it, and the words after it follow the last. */
+  private pasteProse(got: Block[]): void {
+    if (!got.length) return;
+    const rev = activeRevision(), c = this.at(), b = this.blocks[c.i], [l, r] = cutAt(b.text, Math.min(c.o, b.text.length));
+    const list = got.map((x) => (rev ? { ...x, revisionSetId: rev } : x)), plain = (x: Block) => x.type === 'action';
+    if (l && plain(list[0])) list[0] = editBlock(b, { text: l + list[0].text });
+    else if (l) list.unshift(editBlock(b, { text: l }));
+    const last = list.length - 1, end = list[last].text.length;
+    if (r && plain(list[last])) list[last] = { ...list[last], text: list[last].text + r };
+    else if (r) list.push(makeBlock(b.type, r));
+    this.blocks.splice(c.i, 1, ...list);
+    this.render();
+    this.setCaret(c.i + last, end);
+    this.done('paste', true);
+  }
+
   /**
-   * Lines of a game script that were copied or cut here come back as what they were: their kinds, and
+   * Lines of a game script or a book that were copied or cut here come back as what they were: their kinds, and
    * what stands beside them. A line that was cut keeps its id, so it is the same line in another place.
    */
   private pasteHeld(text: string): boolean {
     const h = this.held;
-    if (!h || !this.story || norm(h.text) !== norm(text)) return false;
+    if (!h || (!this.story && !this.profile.prose) || norm(h.text) !== norm(text)) return false;
     const c = this.at(), there = new Set(this.blocks.map((b) => b.id)), ids = new Map<string, string>(), rev = activeRevision();
     const list = h.blocks.map((b) => {
       const id = there.has(b.id) ? uid() : b.id, n: Block = editBlock({ ...b, id }, { text: b.text });
@@ -489,14 +661,14 @@ export class EditorCore {
     this.render();
     const end = at + list.length - 1;
     this.setCaret(end, this.blocks[end].text.length);
-    if (ids.size) this.story.carry(ids);
+    if (ids.size) this.story?.carry(ids);
     this.done('paste', true);
     return true;
   }
   /** Keeps the whole lines that are chosen. `cut`: takes them out, as whole lines. True when the lines were taken out here. */
   private hold(text: string, cut: boolean): boolean {
     this.held = null;
-    if (!this.story) return false;
+    if (!this.story && !this.profile.prose) return false;
     this.flush();
     const r = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0) : null, a = r && this.blockEl(r.startContainer), z = r && this.blockEl(r.endContainer);
     if (!r || !a || !z) return false;
@@ -612,7 +784,7 @@ export class EditorCore {
     const old = this.blocks[i];
     if (!old || el.getAttribute('data-id') !== old.id || el.getAttribute('data-t') !== old.type) return null;
     if ((el.getAttribute('data-dg') || undefined) !== (isSpeechType(old.type) ? old.dualGroup : undefined)) return null;
-    for (let c = el.firstChild; c; c = c.nextSibling) if (c.nodeType !== 3 && !(c.nodeName === 'BR' && !c.nextSibling)) return null;
+    for (let c = el.firstChild; c; c = c.nextSibling) if (!this.fine(c)) return null;
     if (!el.firstChild) return null;
     const x = this.textOf(el);
     if (x === old.text) return null;
@@ -645,7 +817,8 @@ export class EditorCore {
         this.changed('type');
         // Only for a character that was typed: never for a delete, a paste or a word the keyboard is still composing.
         const ie = e as InputEvent;
-        if (!ie.isComposing && (ie.inputType === 'insertText' || ie.inputType === 'insertCompositionText')) this.fillShortcut(ie.data ?? null);
+        if (!ie.isComposing && (ie.inputType === 'insertText' || ie.inputType === 'insertCompositionText')) { this.fillShortcut(ie.data ?? null); this.curl(ie.data); }
+        if (!ie.isComposing && this.profile.prose) { const c = this.getCaret(), b = c && this.blocks[c.i]; if (b) this.dress(c.el, b.text); }
       }
     }
     const cc = this.getCaret();
@@ -679,6 +852,27 @@ export class EditorCore {
     this.changed('replace');
   }
 
+  /**
+   * In a book: a straight quote just typed becomes the one a book prints, and two hyphens a dash. It is
+   * a step of undo of its own, so Undo gives back what was typed, and then leaves it alone.
+   */
+  private curl(typed: string | null | undefined): void {
+    if (!this.smart || !this.profile.prose || !typed || !/["'\s.,;:!?-]/.test(typed)) return;
+    const c = this.getCaret(), b = c && this.blocks[c.i];
+    if (!c || !c.collapsed || !b || b.text.slice(Math.max(0, c.o - typed.length), c.o) !== typed) return;
+    if (this.filled && this.filled.id === b.id && this.filled.text === b.text && this.filled.o === c.o) return;
+    const r = smarten(b.text, c.o - typed.length, c.o, this.smart.lang);
+    if (!r) return;
+    if (this.cur) this.cur = { ...this.cur, caret: { i: c.i, o: c.o } };
+    this.blocks[c.i] = editBlock(b, { text: r.text });
+    // Where the line is one piece of text only its letters are changed, so a phone's keyboard keeps its place.
+    const only = c.el.childNodes.length === 1 && c.el.firstChild!.nodeType === 3 ? c.el.firstChild as Text : null;
+    if (only) only.nodeValue = r.text; else this.replaceEl(c.i);
+    this.setCaret(c.i, r.caret);
+    this.filled = { id: b.id, text: r.text, o: r.caret };
+    this.changed('replace');
+  }
+
   /** Typing "INT. " at the start of an action block makes it a scene heading. */
   private autoKind(composing: boolean): void {
     const c = this.getCaret();
@@ -688,6 +882,10 @@ export class EditorCore {
       // "? " begins a choice and "→ " (or "-> ") a line that says where the story goes.
       const t: BlockType | null = /^\?\s$/.test(b.text) ? 'shot' : /^(→|->|=>)\s$/.test(b.text) ? 'transition' : null;
       if (t && (t !== b.type || t === 'transition')) { this.blocks[c.i] = editBlock(b, { type: t, text: '' }); this.replaceEl(c.i); this.setCaret(c.i, 0); return; }
+    }
+    if (b && this.profile.prose && !composing && b.type === 'action' && b.text.length <= 4) {
+      const t: BlockType | null = /^#\s$/.test(b.text) ? 'scene' : /^##\s$/.test(b.text) ? 'shot' : /^>\s$/.test(b.text) ? 'dialogue' : null;
+      if (t) { this.blocks[c.i] = editBlock(b, { type: t, text: '' }); this.replaceEl(c.i); this.setCaret(c.i, 0); return; }
     }
     if (b && this.profile.intExt && b.type === 'action' && b.text.length <= 12 && /^(INT|EXT|EST|I\/E|INT\.?\/EXT)\.\s$/i.test(b.text)) {
       this.blocks[c.i] = editBlock(b, { type: 'scene' });
@@ -739,9 +937,9 @@ export class EditorCore {
     // ends in one): a composition that ends with nothing typed, or is called off, fills nothing.
     on('compositionend', (e) => {
       const typed = e.data ?? '';
-      window.setTimeout(() => { if (this.sync()) this.changed('type'); if (typed) this.fillShortcut(typed); }, 0);
+      window.setTimeout(() => { if (this.sync()) this.changed('type'); if (typed) { this.fillShortcut(typed); this.curl(typed); } const c = this.profile.prose ? this.getCaret() : null; if (c && this.blocks[c.i]) this.dress(c.el, this.blocks[c.i].text); }, 0);
     });
-    on('paste', (e) => { const t = e.clipboardData?.getData('text/plain'); e.preventDefault(); if (t) this.paste(t); });
+    on('paste', (e) => { const t = e.clipboardData?.getData('text/plain'); e.preventDefault(); if (this.profile.prose && this.pasteRich(e.clipboardData?.getData('text/html') ?? '', t ?? '')) return; if (t) this.paste(t); });
     on('drop', (e) => e.preventDefault());
     on('copy', (e) => {
       const s = window.getSelection();
@@ -752,7 +950,7 @@ export class EditorCore {
     });
     on('cut', (e) => {
       const s = window.getSelection();
-      if (!this.story || !s || s.isCollapsed || !e.clipboardData) return;
+      if ((!this.story && !this.profile.prose) || !s || s.isCollapsed || !e.clipboardData) return;
       const text = s.toString();
       if (this.hold(text, true)) { e.preventDefault(); e.clipboardData.setData('text/plain', text); }
     });

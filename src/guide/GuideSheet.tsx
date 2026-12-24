@@ -28,7 +28,7 @@ function Kinds({ g, P }: { g: Guide; P: Profile }) {
       {KINDS.map((t, k) => (
         <div key={t}>
           <span className="g-btn" data-kind={t}>{P.el[t].short}</span>
-          <p><Words text={g.kinds[t] ?? ''} format={P.id} /><small>Prints {place(P.el[t])}. Next: {P.el[P.enter[t] as PrintedType].short}.<span className="only-wide"> Key: <kbd>Ctrl+{k + 1}</kbd></span></small></p>
+          <p><Words text={g.kinds[t] ?? ''} format={P.id} /><small>{!P.prose && `Prints ${place(P.el[t])}. `}Next: {P.el[P.enter[t] as PrintedType].short}.<span className="only-wide"> Key: <kbd>Ctrl+{k + 1}</kbd></span></small></p>
         </div>
       ))}
     </div>

@@ -88,7 +88,7 @@
   - Built: left sidebar (Scenes or Pages with panels, Scripts, Tools; filter, drag, width, Ctrl+\); right sidebar (everything about the scene, edited in place; the reference drawer as its second tab); Find anything (Ctrl+K); one registry of commands with their keys (F1 lists them); sheets as centred dialogs, wide ones in columns; zoom; two pages side by side; status bar; the pill as a toolbar; right-button menus; focus mode (F11); files dropped on the window; split view; choosing several cards; card size.
   - Way-in changes in `tests/ui.mjs` for the wide size only: a selector that starts with `.side` first opens the sidebar tab it is in; the status text is looked for in `.title` or `.foot`. No check was removed.
   - Not tried: a real Windows PC. Full screen, dropped files, Paste from the menu and Shift with the right button are proved in Chromium only; each has a step in Try this build.
-  - Still to come: a game script, books, the Windows shell. They go into `DOCK_TABS`, `SPLITS` and `commandList.ts`.
+  - Still to come: the Windows shell. They go into `DOCK_TABS`, `SPLITS` and `commandList.ts`.
 
 - **Guides, tours and the research polish** (stage 2 of the PC and graphic-novel work): screenplay, stage play, sitcom and radio.
   - Built for all four: How this format works (Help, the menu, New script, Ctrl+K), with a numbered picture of a real page; a short tour on a practice script; tips on empty lines (Look turns them off); Before you send it, and Clean copy to send (Export).
@@ -134,9 +134,23 @@
   - Update both devices before writing a game script: an older build shows it as a screenplay.
   - Not tried: a real phone or PC, Yarn Spinner, Unity, Excel and Word themselves (looked at in LibreOffice).
 
+- **Books** (stage 6): a format of its own for a novel or any other book of prose.
+  - Writing: Literata on a page of comfortable width, first lines set in except after a heading or a break, slanted and bold words shown as such with their marks dimmed, quotes and dashes curled as typed (Look turns it off, one Undo takes it back). Parts, chapters numbered live, pages before and after the story, breaks, quotes and letters, verse.
+  - Chapters: list with word counts, drag to move, split at the caret, join with the one before, a target for each; board, outline, cards, takes, snapshots, notes, characters and places in a book's words. Book target with a day and what that means per day. Check the manuscript names only what is certain, never style.
+  - Pages view: Printed book (facing pages) and Manuscript, from the same layout as the files.
+  - Files: manuscript for Word and PDF, printed inside pages as PDF in real sizes with embedded fonts, e-book (EPUB 3) with a cover, RTF, web page, Markdown, plain text, Final Draft, Fountain. Bringing in a Word or text file shows its chapters first.
+  - epubcheck 5.1.0 finds no errors or warnings in the sample and in a novel of 150,000 words. It is run by hand and is not in the repo.
+  - Also: lists count a game's story scenes the way its map does (reactive lines apart); going back to a snapshot brings back what a game remembers and a book's choices too; on a phone the hidden copy of the menu is no longer drawn at all.
+  - Way-in changes in the browser tests: on a phone the list of scripts is read with the menu open (`scripts()` in `tests/ui.mjs`), because the hidden copy is gone. Nothing else was loosened.
+  - Typing with the processor slowed four times: old build and new one turn by turn, 90 letters each: screenplay 55 and 54 ms, comic 79 and 85, game 108 and 107 (middle values, within the noise of the machine). The novel of 150,000 words: about 22 ms at full speed, 117 to 144 slowed, so over the limit of 100 there, as the long game often is. Most of it is the browser laying out one page of thousands of lines, so no safe way under the limit was found; what is left is to cut the page into pieces or to let the rest of the screen wait for the letter, and both change how the editor works.
+  - Left out: footnotes, pictures and tables inside a book, an index, colour, a cover for the printed book, drop capitals, a Kindle file (its shop takes the EPUB). Names like Prologue and "Chapter" are known in English only. A letter the book's font cannot draw prints as "?" and is counted.
+  - Hyphenation: the package `hyphen` (ISC); its patterns come from the TeX collection, and the terms of each language's patterns were not checked one by one.
+  - Update both devices before writing a book: an older build shows it as a screenplay.
+  - Not tried: a real phone or PC, a printed copy, Word itself (looked at in LibreOffice), a real e-reader, a shop's own check.
+
 ## Next
 
-Books. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
+The Windows shell. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
 
 ## Key files
 

@@ -20,7 +20,7 @@ export interface PagePart {
   type: PrintedType;
   nth?: number;
   /** Not the line itself but what the app puts beside or under it. */
-  what?: 'who' | 'number' | 'page' | 'lyric' | 'entrance' | 'leads' | 'sets' | 'if';
+  what?: 'who' | 'number' | 'page' | 'lyric' | 'entrance' | 'leads' | 'sets' | 'if' | 'head' | 'folio' | 'slant';
   name: string;
   says: string;
   /** A graphic novel's and a game script's: the same number stands on the drawn page, or on the map, at the thing itself. */
@@ -77,5 +77,7 @@ export interface Guide {
   comic?: true;
   /** The picture shows the first scene on the branch map too. */
   game?: true;
+  /** The picture is two pages of the practice book: the manuscript and the printed one. */
+  book?: true;
 }
 export type Made = (type: Block['type'], text?: string) => Block;

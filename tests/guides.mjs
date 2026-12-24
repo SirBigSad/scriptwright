@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const FORMATS = ['screenplay', 'stage', 'sitcom', 'radio', 'comic', 'game'];
+const FORMATS = ['screenplay', 'stage', 'sitcom', 'radio', 'comic', 'game', 'book'];
 
 export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, errors }) {
   console.log('The guides');
@@ -41,12 +41,14 @@ export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, erro
     if (id === 'screenplay') { await row('guide'); }
     else { await row('new'); await g.selectOption('[data-testid=new-format]', id); await g.waitForTimeout(80); if (id === 'stage') await shot('g01-new-how'); await g.click('[data-act=new-guide]'); }
     await g.waitForSelector(`[data-testid=guide][data-guide=${id}]`);
+    // A book has two pages to show, set as they would be printed.
+    if (id === 'book') await g.waitForSelector('[data-testid=guide-print] [data-pin]');
     await g.waitForTimeout(300);
     await shot(`g02-${id}-page`);
-    const pins = await g.$$eval('[data-pin]', (els) => els.map((e) => { const r = e.getBoundingClientRect(), p = e.parentElement.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, in: r.left >= p.left - 1 && r.right <= p.right + 1 }; }));
+    const pins = await g.$$eval('[data-pin]', (els) => els.map((e) => { const r = e.getBoundingClientRect(), p = e.parentElement.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, n: e.dataset.pin, in: r.left >= p.left - 1 && r.right <= p.right + 1 }; }));
     const parts = await g.$$('[data-part]');
     const near = pins.some((a, i) => pins.some((b, k) => k > i && Math.hypot(a.x - b.x, a.y - b.y) < 17));
-    ok(pins.length >= 6 && parts.length === pins.length && pins.every((p) => p.in) && !near, `the ${id} guide opens on a real page with ${pins.length} numbered parts, each explained, none on top of another`);
+    ok(pins.length >= 6 && parts.length === new Set(pins.map((p) => p.n)).size && (id === 'book' || parts.length === pins.length) && pins.every((p) => p.in) && !near, `the ${id} guide opens on a real page with ${pins.length} numbered parts, each explained, none on top of another`);
     await g.click('[data-pin="2"]');
     ok(await g.$eval('[data-part="2"]', (e) => e.getAttribute('aria-pressed') === 'true') && !!(await g.$('.g-band')), 'pressing a number lights the lines and their explanation');
     if (!wide) { await g.$eval('[data-part="4"]', (e) => e.scrollIntoView({ block: 'center' })); await g.waitForTimeout(400); await shot(`g03-${id}-parts`); }
@@ -163,12 +165,28 @@ export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, erro
   await g.click('[data-act=coach-next]'); await at(9); await g.click('[data-act=coach-throw]'); await g.waitForFunction(() => !/Merrow/.test(document.querySelector('[data-testid=title]')?.textContent));
   await g.click('[data-act=write]');
 
+  // ----- the tour of a book: a sentence, a break, a chapter, and the pages both ways -----
+  await row('new'); await g.selectOption('[data-testid=new-format]', 'book'); await g.waitForTimeout(80); await g.click('[data-act=new-guide]'); await g.waitForSelector('[data-guide=book]'); await g.waitForSelector('[data-testid=guide-print]');
+  const typedPins = await g.$$eval('[data-testid=guide-typed] [data-pin]', (els) => els.map((e) => e.dataset.pin)), printPins = await g.$$eval('[data-testid=guide-print] [data-pin]', (els) => els.map((e) => e.dataset.pin));
+  ok(typedPins.length >= 5 && printPins.filter((x) => typedPins.includes(x)).length >= 4, `the manuscript page and the printed page of the same words share their numbers (${typedPins} and ${printPins})`);
+  await g.click('[data-act=guide-tour]'); await g.waitForFunction(() => /The Last Ferry/.test(document.querySelector('[data-testid=title]')?.textContent)); await at(0);
+  await g.click('[data-act=coach-next]'); await at(1); await g.waitForTimeout(400);
+  await g.keyboard.type('In the morning the timetable said spring.'); await at(2);
+  await g.keyboard.press('Enter'); await g.click('[data-testid=pill] [data-el=transition]'); await at(3);
+  await g.keyboard.press('Enter'); await g.click('[data-testid=pill] [data-el=scene]'); await g.keyboard.type('Spring Service'); await at(4); await g.waitForTimeout(250); await shot('g18b-tour-chapter');
+  await g.click('[data-act=coach-next]'); await at(5); await g.click('[data-act=pages]'); await g.waitForSelector('.bk-page'); await at(6); await g.waitForTimeout(400);
+  ok(/spring service/i.test(await g.textContent('[data-testid=book-pages]')), 'the new chapter is on its printed page');
+  await g.click('[data-act=pages-typed]'); await g.click('[data-act=coach-next]'); await at(7); await g.waitForTimeout(300); await shot('g19b-tour-pages');
+  await g.click('[data-act=coach-throw]'); await g.waitForFunction(() => !/The Last Ferry/.test(document.querySelector('[data-testid=title]')?.textContent)); if (await g.$('[data-act=write]')) await g.click('[data-act=write]');
+
   // ----- everything the guides name is there (this script is a stage play; each choice is looked for in its own format) -----
   await menu();
   const rows = await g.$$eval(`${scope} button.row b`, (els) => els.map((e) => e.textContent));
-  // Two rows are only there while a game script is open: they are looked for below, in one.
+  // Some rows are only there while a script of one kind is open: they are looked for below, in one.
   const games = ['What the game remembers', 'Check the story'];
-  eq([...named.menu].filter((m) => !rows.includes(m) && !games.includes(m)), [], `every menu row the guides name is in the menu (${[...named.menu].join(', ')})`);
+  // And these belong to a book, which has words of its own for some of the others.
+  const books = ['Book target', 'Before and after the story', 'The book in numbers', 'Check the manuscript'];
+  eq([...named.menu].filter((m) => !rows.includes(m) && !games.includes(m) && !books.includes(m)), [], `every menu row the guides name is in the menu (${[...named.menu].join(', ')})`);
   await shut();
   const places = [...named.in].map((x) => { const [format, where] = x.split(' '), [sheet, act] = where.split('/'); return { format, sheet, act }; });
   const missing = [];
@@ -177,7 +195,7 @@ export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, erro
     if (format === 'sitcom') { await g.$eval('[data-testid=look-format]', (e) => e.scrollIntoView({ block: 'start' })); await shot('g20-look-sitcom'); }
     for (const p of places.filter((x) => x.format === format && x.sheet === 'look')) if (!(await g.$(`[data-testid=sheet] [data-act=${p.act}]`))) missing.push(p);
     await close();
-    await menu(); await tab(`${scope} .row:has-text("Export")`); await g.click(`${scope} .row:has-text("Export")`); await g.waitForSelector('[data-act=export-pdf]');
+    await menu(); await tab(`${scope} .row:has-text("Export")`); await g.click(`${scope} .row:has-text("Export")`); await g.waitForSelector(format === 'book' ? '[data-act=out-typed]' : '[data-act=export-pdf]');
     for (const p of places.filter((x) => x.format === format && x.sheet === 'files')) if (!(await g.$(`[data-testid=sheet] [data-act=${p.act}]`))) missing.push(p);
     if (format === 'stage') { await g.waitForTimeout(250); await shot('g21-export'); }
     await close();
@@ -196,7 +214,13 @@ export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, erro
       await g.waitForSelector('[data-act=story-in]'); await look();
       await g.click('[data-act=story]'); await g.waitForSelector('[data-testid=story-map]'); await look(); await g.click('[data-act=write]');
     }
-    for (const t of named.top) if (!(t === 'lyric' && format !== 'stage') && !(/^(plan|read)/.test(t) && format !== 'comic') && !(/^(story|map)/.test(t) && format !== 'game') && !seen.has(t)) missing.push({ format, t });
+    // A book's are over the line buttons and in its page view.
+    if (format === 'book') {
+      await menu(); const now = await g.$$eval(`${scope} button.row b`, (els) => els.map((e) => e.textContent)); await shut();
+      eq(books.filter((m) => !now.includes(m)), [], 'in a book its own rows are there, under the names its guide uses');
+      await g.click('[data-act=pages]'); await g.waitForSelector('[data-act=pages-typed]'); await look(); await g.click('[data-act=write]');
+    }
+    for (const t of named.top) if (!(/^(italic|bold|pages-)/.test(t) && format !== 'book') && !(t === 'lyric' && format !== 'stage') && !(/^(plan|read)/.test(t) && format !== 'comic') && !(/^(story|map)/.test(t) && format !== 'game') && !seen.has(t)) missing.push({ format, t });
     if (format === 'comic') await g.click('[data-act=write]');
   }
   eq(missing, [], `every button the guides name is where they say (${places.length} places)`);

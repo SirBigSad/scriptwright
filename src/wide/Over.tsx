@@ -2,17 +2,18 @@
 // drop a file, the sheet of shortcuts; and the keyboard, the wheel and focus mode behind them.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { goTo } from '../features/notes';
-import { profileOf } from '../model/formats';
+import { profileOf, wordsOf } from '../model/formats';
 import { picked } from '../platform/types';
 import { editor, hooks, importFile, openScript, openSheet, toast } from '../ui/actions';
 import { IconCheck } from '../ui/icons';
 import { Sheet } from '../ui/Sheets';
 import { app, useApp } from '../ui/state';
 import { COMMANDS, commandFor, GROUPS } from './commandList';
-import { goScene, nameFor, offered, RUN, show, toggleFocus, toggleReference, zoom } from './commands';
+import { goScene, groupFor, nameFor, offered, RUN, show, toggleFocus, toggleReference, zoom } from './commands';
 import { say } from './keys';
 import { lineMenu, sceneMenu } from './menus';
 import { rank } from './rank';
+import { NOT_FOR_BOOKS } from '../model/bookwords';
 import { closeMenu, useWide } from './store';
 
 // ---------- the palette ----------
@@ -27,9 +28,9 @@ function Palette() {
   const all = useMemo<Found[]>(() => {
     const who = new Set<string>([...Object.keys(st?.cast ?? {}), ...scenes.flatMap((s) => s.who)]);
     return [
-      ...COMMANDS.filter((c) => c.id !== 'palette' && offered(c.id)).map((c) => ({ key: `c-${c.id}`, name: nameFor(c, P), words: `${c.words ?? ''} ${c.group}`, about: c.group, keys: c.keys?.[0], run: RUN[c.id] })),
-      ...scenes.map((s) => ({ key: `s-${s.id}`, name: `${s.n ? `${s.n}. ` : ''}${P.auto.scene && P.id !== 'game' ? st?.scenes[s.id]?.synopsis || s.syn || s.head : s.head || 'Untitled scene'}`, words: `${s.head} ${st?.scenes[s.id]?.synopsis ?? ''} ${one} ${one}${s.n}`, about: one, run: () => goScene(s.id) })),
-      ...list.map((m) => ({ key: `f-${m.id}`, name: m.title, words: 'script open', about: m.id === st?.id ? 'Open now' : 'Script', run: () => void openScript(m.id) })),
+      ...COMMANDS.filter((c) => c.id !== 'palette' && offered(c.id)).map((c) => ({ key: `c-${c.id}`, name: nameFor(c, P), words: `${c.words ?? ''} ${c.group}`, about: groupFor(c.group, P), keys: c.keys?.[0], run: RUN[c.id] })),
+      ...scenes.map((s) => ({ key: `s-${s.id}`, name: `${s.n ? `${s.n}. ` : ''}${P.auto.scene && P.id !== 'game' && !P.prose ? st?.scenes[s.id]?.synopsis || s.syn || s.head : s.head || `Untitled ${P.unit[0]}`}`, words: `${s.head} ${st?.scenes[s.id]?.synopsis ?? ''} ${one} ${one}${s.n}`, about: one, run: () => goScene(s.id) })),
+      ...list.map((m) => ({ key: `f-${m.id}`, name: m.title, words: 'script book open', about: m.id === st?.id ? 'Open now' : m.format === 'book' ? 'Book' : 'Script', run: () => void openScript(m.id) })),
       ...[...who].sort().map((n) => ({ key: `p-${n}`, name: n, words: 'character', about: 'Character', run: () => openSheet('char', n) })),
     ];
   }, [st, scenes, list, P, one]);
@@ -47,7 +48,7 @@ function Palette() {
     <>
       <div className="veil" onClick={() => { close(); editor.refocus(); }} />
       <div className="palette" role="dialog" aria-modal="true" aria-label="Find anything" data-testid="palette" ref={ref}>
-        <input autoFocus value={q} placeholder={`An action, a ${P.unit[0]}, a page number, a script, a character`} aria-label="Find anything" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={found[at] ? `pal-${at}` : undefined} data-testid="palette-q"
+        <input autoFocus value={q} placeholder={P.id === 'book' ? 'An action, a chapter, a book, a character' : `An action, a ${P.unit[0]}, a page number, a script, a character`} aria-label="Find anything" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={found[at] ? `pal-${at}` : undefined} data-testid="palette-q"
           onChange={(e) => { setQ(e.target.value); setK(0); }}
           onKeyDown={(e) => {
             const go = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 8, PageUp: at - 8 }[e.key];
@@ -62,7 +63,7 @@ function Palette() {
               <span className="grow">{f.name}</span><small>{f.about}</small>{f.keys && <kbd>{say(f.keys)}</kbd>}
             </button>
           ))}
-          {!found.length && <p className="nv-none">Nothing is called that. To look for words in the script, use Find and replace (Ctrl+F).</p>}
+          {!found.length && <p className="nv-none">Nothing is called that. To look for words in the {wordsOf(P).doc}, use Find and replace (Ctrl+F).</p>}
         </div>
       </div>
     </>
@@ -113,17 +114,21 @@ const EDITOR_KEYS: [string, string][] = [
   ['Enter', 'The next kind of line, by habit; on an empty line, back to action'], ['Tab', 'Change the kind of this line'], ['Shift+Tab', 'The other way round'],
   ['Shift+right button', 'The browser’s own menu, with its spelling suggestions'],
 ];
+const BOOK_KEYS: [string, string][] = [
+  ['Enter', 'A new paragraph; after “Chapter” or ***, what you typed becomes that'], ['Backspace', 'At the start of a paragraph: joins it with the one before'],
+  ['Shift+right button', 'The browser’s own menu, with its spelling suggestions'],
+];
 function KeysSheet() {
   const P = profileOf(useApp((s) => s.script?.format));
   return (
     <Sheet title="Keyboard shortcuts">
       <div className="keys" data-testid="keys-sheet">
         {GROUPS.map((g) => {
-          const rows = COMMANDS.filter((c) => c.group === g && c.keys?.length);
+          const rows = COMMANDS.filter((c) => c.group === g && c.keys?.length && (P.id !== 'book' || (!NOT_FOR_BOOKS.has(c.id) && !/^(?:story-|play-|view-story|view-planner|dual)/.test(c.id))) && (P.id === 'book' || !/^novel-/.test(c.id)));
           return rows.length ? (
-            <section key={g}><h3>{g}</h3>
+            <section key={g}><h3>{groupFor(g, P)}</h3>
               {rows.map((c) => <div key={c.id}><span>{nameFor(c, P)}</span><span className="kk">{c.keys!.map((k) => <kbd key={k}>{say(k)}</kbd>)}</span></div>)}
-              {g === 'Write' && EDITOR_KEYS.map(([k, w]) => <div key={k}><span>{w}</span><span className="kk"><kbd>{k}</kbd></span></div>)}
+              {g === 'Write' && (P.prose ? BOOK_KEYS : EDITOR_KEYS).map(([k, w]) => <div key={k}><span>{w}</span><span className="kk"><kbd>{k}</kbd></span></div>)}
             </section>
           ) : null;
         })}
@@ -296,7 +301,7 @@ export function Over() {
     const menuOn = (e: MouseEvent) => {
       if (e.shiftKey || e.defaultPrevented) return;
       const t = e.target as HTMLElement, line = t.closest<HTMLElement>('[data-testid=script] > .b');
-      const row = t.closest<HTMLElement>('[data-testid=page-view] [data-id]');
+      const row = t.closest<HTMLElement>(':is([data-testid=page-view], [data-testid=book-pages]) [data-id]');
       let m: ReturnType<typeof lineMenu> = null;
       if (line) { const i = [...line.parentElement!.children].indexOf(line); m = lineMenu(editor.getBlocks()[i]?.id ?? ''); } else if (t.closest('.map-scene')) m = sceneMenu([t.closest<HTMLElement>('.map-scene')!.dataset.scene!]);
       else if (row) m = { title: 'This line', items: [{ kind: 'item', label: 'Write here', run: () => { show('write'); goScene(row.dataset.id!); } }, { kind: 'item', label: 'Bookmark it', keys: 'Ctrl+D', run: () => { goScene(row.dataset.id!); RUN.bookmark(); } }] };

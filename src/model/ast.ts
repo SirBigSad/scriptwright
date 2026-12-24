@@ -1,5 +1,6 @@
 // The script as typed blocks. This is the one source of truth: the page on screen, the PDF and every
 // file format are made from it, and never the other way round.
+import type { BookData } from './book';
 import type { GameData } from './game';
 import type { ComicPlan } from './planner';
 
@@ -74,6 +75,8 @@ export interface SceneMeta {
   shots?: Shot[];
   /** How long the scene ran on the stopwatch, in seconds. */
   timed?: number;
+  /** A chapter of a book: how many words the writer wants it to have. */
+  goal?: number;
   /** The plotlines this scene belongs to (ids of `Script.plots`). */
   plots?: string[];
   /** The breakdown: what the scene needs on the day (props, wardrobe, vehicles…). */
@@ -136,6 +139,10 @@ export interface PageSet {
   namesBeside?: true;
   /** Game script: the id of every spoken line and choice in the left margin. */
   lineIds?: true;
+  /** Book: chapters are "Chapter Four", or just "4", or go without a number. At most one of the three. */
+  chapterWords?: true;
+  chapterPlain?: true;
+  noChapterNo?: true;
 }
 
 /** A line of the cast list of a stage play. */
@@ -235,10 +242,10 @@ export interface Script {
   scenes: Record<string, SceneMeta>;
   paper: Paper;
   /**
-   * What kind of script this is: 'stage', 'sitcom', 'radio', 'comic' or 'game' (see model/formats.ts). Left
+   * What kind of script this is: 'stage', 'sitcom', 'radio', 'comic', 'game' or 'book' (see model/formats.ts). Left
    * out, it is a screenplay, so scripts from before formats read as they always did.
    */
-  format?: 'stage' | 'sitcom' | 'radio' | 'comic' | 'game';
+  format?: 'stage' | 'sitcom' | 'radio' | 'comic' | 'game' | 'book';
   /** Locked page starts: the id of the first block of each page (null where a page began inside a block). */
   lockedPages?: (string | null)[];
   beats: Beat[];
@@ -269,6 +276,8 @@ export interface Script {
   comic?: ComicPlan;
   /** What a game script holds beside its words: where choices lead, conditions, what the game remembers, the map (src/model/game.ts). Left out until there is some. */
   game?: GameData;
+  /** What a book keeps beside its words: its target, its language, how it is printed, the cover (src/model/book.ts). Left out until something is chosen. */
+  book?: BookData;
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;

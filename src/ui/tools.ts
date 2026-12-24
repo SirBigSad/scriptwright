@@ -15,7 +15,8 @@ import type { Sketch, Stroke } from '../spen/ink';
 import { getSketches, listScratch, listScripts, listShows, loadScript, putScratch, putShow, putSketch, saveScript } from '../store/db';
 import { newScript } from '../model/ast';
 import { closeSheet, editor, goToBlock, hooks, openScript, saveNow, setSceneMeta, setView, toast, updateScript } from './actions';
-import { profileOf } from '../model/formats';
+import { bookCues, dictateProse } from '../model/aloud';
+import { autoHeads, profileOf } from '../model/formats';
 import { app } from './state';
 import type { RefTab, SeriesTab } from './state';
 
@@ -129,10 +130,10 @@ export async function deleteScratch(id: string): Promise<void> {
 /** Puts a scratchpad note into the script as a note at the caret. The scratchpad keeps its copy. */
 export function scratchToScript(id: string): void {
   const n = app.getState().scratch.find((x) => x.id === id);
-  if (!n || !n.text.trim()) { toast('This note has no words to put in the script.'); return; }
+  if (!n || !n.text.trim()) { toast('This note has no words to put in.'); return; }
   editor.insert([makeBlock('note', n.text.trim())]);
   closeSheet();
-  toast('Added to the script as a note.');
+  toast('Added on the page as a note.');
 }
 
 // ---------- the table read ----------
@@ -171,7 +172,7 @@ export async function startRead(scope: 'scene' | 'here' | 'all', opts: ReadOptio
   const k = sceneOf(st.scenes, st.caret.i);
   const from = scope === 'all' ? 0 : scope === 'here' ? Math.min(st.caret.i, blocks.length - 1) : k >= 0 ? st.scenes[k].i : 0;
   const to = scope === 'scene' && k >= 0 ? st.scenes[k].end : blocks.length;
-  const list = cues(blocks, from, to, opts);
+  const P = profileOf(st.script.format), list = P.prose ? bookCues(blocks, autoHeads(blocks, P), from, to) : cues(blocks, from, to, opts);
   if (!list.length) { toast('There is nothing to read here.'); return; }
   const p = platform();
   const available = (await p.voices().catch(() => [])).map((v) => v.id);
@@ -203,13 +204,14 @@ export async function startRead(scope: 'scene' | 'here' | 'all', opts: ReadOptio
 export function spokenLines(said: string): Spoken[] {
   const st = app.getState();
   const cur = st.blocks[Math.min(st.caret.i, st.blocks.length - 1)];
+  if (st.script?.format === 'book') return dictateProse(said);
   return dictate(said, cur?.text.trim() ? cur.type : cur?.type === 'dialogue' || cur?.type === 'character' ? cur.type : 'action');
 }
 export function insertSpoken(lines: Spoken[]): void {
   if (!lines.length) return;
   editor.insert(lines.map((l) => makeBlock(l.type, l.text)));
   closeSheet();
-  toast(`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} added to the script.`);
+  toast(`${lines.length} ${lines.length === 1 ? 'line' : 'lines'} added to the ${app.getState().script?.format === 'book' ? 'book' : 'script'}.`);
   platform().buzz('confirm');
 }
 

@@ -74,5 +74,12 @@ export const NEWS: { id: string; title: string; items: string[]; /** Steps for t
     { id: 'game-play', text: 'On the branch map press Play. Pick a few choices, press Back one, open Remembers, then press a line and go to it in the script.' },
     { id: 'game-files', text: 'With a game script open, Export, Every line for Excel: open it. Every line should have its id and an empty column for a translation. Then save the Recording script and look at one actor’s part.' },
     { id: 'game-side', text: 'Make the window wide, press Alt+S and choose Branches. Go through the script with the arrow keys: the map beside it should follow.', only: ['windows'] },
+    { id: 'novel-tour', text: 'New script or book, choose Book, then How it works and the short tour. Read the two pages beside each other. Say where you got stuck, if anywhere.' },
+    { id: 'novel-write', text: 'In a book write a page with the keyboard you always use: speech in quotation marks, a dash as two hyphens, a word made slanted with the I button. The quotes should curl the right way, and Enter and the backspace key should behave as in any word processor.' },
+    { id: 'novel-pen', text: 'In a book write a sentence with the S Pen straight onto the page, and one with your voice. Nothing should appear twice or go missing.', only: ['android'] },
+    { id: 'novel-pages', text: 'In a book press the page button at the top. On a wide screen, or with Side by side, it should look like an open book. Change the size of the page under Set up and save.' },
+    { id: 'novel-files', text: 'With a book open choose Export. Save the manuscript for Word and open it in Word. Save the printed book as a PDF. Save the e-book and open it in a reading app.' },
+    { id: 'novel-bring', text: 'New script or book, Book, Bring in a Word or text file: pick something long you have written. It should find the chapters and show them to you before it makes anything.' },
+    { id: 'novel-target', text: 'In a book open Book target, set a number of words and a day. It should say how many words a day that is, and the bar at the top or the bottom should fill as you write.' },
   ],
 };

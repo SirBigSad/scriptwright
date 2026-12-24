@@ -46,7 +46,7 @@ export const tauri: Platform = {
   async openFile() {
     const path = await open({
       multiple: false, directory: false,
-      filters: [{ name: 'Scripts', extensions: ['fdx', 'fountain', 'spmd', 'txt', 'json', 'scriptwright', 'pdf', 'docx'] }, { name: 'All files', extensions: ['*'] }],
+      filters: [{ name: 'Scripts', extensions: ['fdx', 'fountain', 'spmd', 'txt', 'md', 'json', 'scriptwright', 'pdf', 'docx'] }, { name: 'All files', extensions: ['*'] }],
     });
     if (!path || Array.isArray(path)) return null;
     return picked(baseName(path), await readFile(path));

@@ -18,6 +18,8 @@ import { carryPlan, orNone, pageHolds } from '../model/planner';
 import type { ComicPlan, PagePlan, PanelPlan } from '../model/planner';
 import { carryGame, orNoGame, settleIds } from '../model/game';
 import type { GameData, GameLine, GameVar, Spot } from '../model/game';
+import { BOOK_KEYS, BOOK_WORDS } from '../model/book';
+import type { BookData } from '../model/book';
 import type { Sketch } from '../spen/ink';
 
 export interface Library {
@@ -278,6 +280,21 @@ const plainText = (blocks: readonly Block[]): string => blocks.map((b) => b.text
 const copyBlocks = (blocks: readonly Block[]): Block[] => blocks.map((b, i) => (i === 0 && b.type === 'scene' ? { ...b } : { ...b, id: uid() }));
 
 // Each of these is one thing: where both sides changed it, the newer stands and the other is kept under "Script details".
+/**
+ * What a book keeps beside its words: every choice is one thing, so one device can set the target
+ * while the other picks the size of the page. A choice only one side has made is kept.
+ */
+function mergeBook(base: BookData | undefined, mine: BookData | undefined, theirs: BookData | undefined, hasBase: boolean, mineNewer: boolean, lose: (loser: BookData, side: 'a' | 'b') => void): BookData | undefined {
+  const out: BookData = {}, lost: { a: BookData; b: BookData } = { a: {}, b: {} };
+  for (const k of BOOK_KEYS) {
+    const a = mine?.[k], b = theirs?.[k], z = base?.[k];
+    const v = a !== undefined && b !== undefined ? pick3<unknown>(z, a, b, hasBase, mineNewer, (loser, side) => Object.assign(lost[side], { [k]: loser })) : hasBase && same(a ?? b, z) ? undefined : a ?? b;
+    if (v !== undefined) Object.assign(out, { [k]: v });
+  }
+  for (const side of ['a', 'b'] as const) if (Object.keys(lost[side]).length) lose(lost[side], side);
+  return Object.keys(out).length ? out : undefined;
+}
+
 const SCALARS = ['title', 'titlePage', 'paper', 'format', 'lockedPages', 'beatTemplate', 'revisions', 'fdx', 'schedule', 'print', 'pitch', 'pageSet', 'front'] as const;
 const bare = (m: SceneMeta): Omit<SceneMeta, 'takes' | 'rev' | 'updatedAt'> => {
   const c: Partial<SceneMeta> = { ...m };
@@ -476,6 +493,8 @@ export function mergeScript(base: Script | null, mine: Script, theirs: Script, c
   }
   game = settleIds(blocks, game);
   if (game) out.game = game; else delete out.game;
+  const book = mergeBook(base?.book, mine.book, theirs.book, !!base, mineNewer, (loser, side) => keep({ kind: 'details', thingId: 'book', device: who(side), label: `Choices for the book — ${who(side)} ${hhmm(ctx.at)}`, text: short(Object.keys(loser).map((k) => BOOK_WORDS[k as keyof BookData]).join(', ')), value: { book: loser } }));
+  if (book) out.book = book; else delete out.book;
   if (Object.keys(lost).length) keep({ kind: 'details', thingId: 'details', device: who(loserSide), label: `Script details — ${who(loserSide)} ${hhmm(ctx.at)}`, text: short(Object.keys(lost).join(', ')), value: lost });
 
   // Whose it is now: unchanged from one side keeps that side's stamp, anything else is a new version.

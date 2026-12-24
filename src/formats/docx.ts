@@ -227,7 +227,7 @@ const attr = (n: XmlNode | undefined, name: string): string | undefined => {
 const flag = (n: XmlNode | undefined): boolean | undefined => (n ? !/^(0|false|off|none)$/i.test(attr(n, 'val') ?? '1') : undefined);
 
 interface StyleInfo { name: string; basedOn?: string; left?: number; jc?: string; bold?: boolean; italic?: boolean; underline?: boolean; caps?: boolean }
-interface ReadPara {
+export interface ReadPara {
   runs: Run[]; text: string; style: string; styleName: string;
   /** Twips in from the left margin. */
   left: number; jc: string; pageBreak: boolean; caps: boolean;
@@ -350,8 +350,9 @@ const TOO_LONG = 'That Word file has more than 60,000 paragraphs, which is too m
 
 export interface DocxRead { blocks: Block[]; titlePage: Partial<TitlePage>; /** True when the file was written by this app. */ own: boolean; /** A comic script this app wrote: its headings are counted, not typed. */ comic?: true; /** A game script this app wrote: its numbers, links and conditions stand in the words. */ game?: true }
 
-/** Reads a .docx file's bytes into blocks. Throws with a plain message when it is not a Word file. */
-export function readDocx(bytes: Uint8Array): DocxRead {
+/** Every paragraph of a Word file in reading order. Throws with a plain message when it is not one. */
+export const readParas = (bytes: Uint8Array): ReadPara[] => openDocx(bytes).paras;
+function openDocx(bytes: Uint8Array): { paras: ReadPara[]; styles: Map<string, StyleInfo> } {
   let files: Record<string, Uint8Array>;
   // The size is read from the zip's own list before anything is unpacked.
   let tooBig = false;
@@ -392,7 +393,12 @@ export function readDocx(bytes: Uint8Array): DocxRead {
     }
   };
   take(bodyNode);
+  return { paras, styles };
+}
 
+/** Reads a .docx file's bytes into blocks. Throws with a plain message when it is not a Word file. */
+export function readDocx(bytes: Uint8Array): DocxRead {
+  const { paras, styles } = openDocx(bytes);
   const own = paras.some((p) => BY_ID.has(p.style) || p.style === 'SWSpoken' || p.style === 'SWLyric');
   const titlePage: Partial<TitlePage> = {};
   const blocks: Block[] = [];

@@ -38,6 +38,11 @@ const TIPS: Record<FormatId, Tips> = {
     character: 'Who speaks', paren: '(how it is said)', dialogue: 'What they say, short',
     shot: { first: 'What the player can do: Knock', then: 'Another thing the player can do' }, transition: 'Press Leads to, and pick the scene',
   },
+  book: {
+    section: 'Part One, or a name', scene: 'A title, or leave it empty',
+    action: { first: 'Begin.', then: 'Go on' },
+    character: 'A line in the middle', paren: 'A line of a poem or a song', dialogue: 'A letter, a quotation, a diary', shot: 'A heading inside the chapter',
+  },
 };
 
 /** The tip for block i, or null when it is not empty or has nothing to say. */

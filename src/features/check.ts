@@ -1,5 +1,6 @@
 // The format checker: reads the script for the slips a reader or a production office would trip on. Pure.
 import type { Block } from '../model/ast';
+import { checkBook } from '../model/bookcheck';
 import { SCREENPLAY, label } from '../model/formats';
 import type { Profile } from '../model/formats';
 import { comicPages, habits } from '../model/comic';
@@ -15,6 +16,7 @@ const VAGUE = /^(?:(?:SOUND|SFX|FX|ATMOS|F\/X)\s*:?\s*)?(?:(?:SOME|VARIOUS|GENER
 
 /** Everything that looks wrong, in script order. An empty list means a clean script. */
 export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY, way: Way = 'ltr'): Issue[] {
+  if (P.prose) return checkBook(blocks).map(({ blockId, i, kind, what }) => ({ blockId, i, kind, what }));
   const plainFormat = P.id === 'screenplay';
   const one = P.unit[0];
   // What an empty line of each kind is called here ("An empty balloon line").

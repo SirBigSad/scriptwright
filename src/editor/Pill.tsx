@@ -6,6 +6,7 @@ import { sceneOf } from '../model/rules';
 import { addNote, dual, editor, openSheet, redo, setElement, sing, undo } from '../ui/actions';
 import { IconBranch, IconDual, IconInk, IconMore, IconNote, IconRedo, IconTakes, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
+import { markWords } from '../ui/book';
 import { platform } from '../platform';
 
 const StoryBar = lazy(() => import('../game/StoryBar'));
@@ -97,12 +98,13 @@ export function Pill({ wide = false }: { wide?: boolean }) {
     ...(P.dual ? [{ key: 'dual', name: 'Dual dialogue', title: 'Dual dialogue (Ctrl+Shift+D)', icon: <IconDual />, on: isDual, run: dual }] : []),
     ...(P.lyric ? [{ key: 'lyric', name: 'A sung line', title: 'A sung line: in a speech, this line is part of a song', label: P.lyric.short, on: sung, run: sing }] : []),
     null,
+    ...(P.prose ? [{ key: 'italic', name: 'Italic', title: 'Italic (Ctrl+I)', label: 'I', run: () => markWords('*') }, { key: 'bold', name: 'Bold', title: 'Bold (Ctrl+B)', label: 'B', run: () => markWords('**') }] : []),
     { key: 'undo', name: 'Undo', title: 'Undo (Ctrl+Z)', icon: <IconUndo />, off: !canUndo, run: undo },
     { key: 'redo', name: 'Redo', title: 'Redo (Ctrl+Y)', icon: <IconRedo />, off: !canRedo, run: redo },
     ...(P.id === 'game' ? [{ key: 'story-line', name: 'This line in the story', title: 'This line in the story: when it is there, what it changes, where it leads (Alt+L)', icon: <IconBranch />, run: () => { if (cur) openSheet('line', cur.id); } }] : []),
-    { key: 'note', name: 'Add a note', title: wide ? 'Add a note under this line (Ctrl+M)' : 'Add a note', icon: <IconNote />, run: addNote },
-    { key: 'takes', name: 'Takes', title: 'Takes: other versions of this line or scene', icon: <IconTakes />, run: () => openSheet('takes', scenes[sceneOf(scenes, caret.i)]?.id ?? null) },
-    { key: 'ink', name: 'Ink', title: 'Ink: a hand-drawn note on this line', icon: <IconInk />, run: () => { if (cur) openSheet('ink', `pin|${cur.id}`); } },
+    { key: 'note', name: 'Add a note', title: wide ? `Add a note under this ${P.prose ? 'paragraph' : 'line'} (Ctrl+M)` : 'Add a note', icon: <IconNote />, run: addNote },
+    { key: 'takes', name: 'Takes', title: P.prose ? 'Takes: other versions of this paragraph or chapter' : 'Takes: other versions of this line or scene', icon: <IconTakes />, run: () => openSheet('takes', scenes[sceneOf(scenes, caret.i)]?.id ?? null) },
+    { key: 'ink', name: 'Ink', title: `Ink: a hand-drawn note on this ${P.prose ? 'paragraph' : 'line'}`, icon: <IconInk />, run: () => { if (cur) openSheet('ink', `pin|${cur.id}`); } },
   ];
   const real = tools.filter((t): t is Tool => !!t);
   const room = useRoom(pillRef, wide, `${P.id} ${ts}`);
@@ -124,7 +126,7 @@ export function Pill({ wide = false }: { wide?: boolean }) {
   return (
     <div className="dock">
       {shown && (
-        <div className="suggest" data-testid="suggest" style={spot}>
+        <div className={`suggest${P.prose ? ' prose' : ''}`} data-testid="suggest" style={spot}>
           {offers.map((o) => (
             <button key={o.text} onPointerDown={keep} onClick={() => { editor.replace(o.text); platform().buzz('tick'); }}>{o.label}</button>
           ))}
@@ -133,7 +135,7 @@ export function Pill({ wide = false }: { wide?: boolean }) {
       {P.id === 'game' && <Suspense fallback={null}><StoryBar /></Suspense>}
       <div className="pill" ref={pillRef} role="toolbar" aria-label="Elements" data-testid="pill">
         {tools.map((t) => (!t ? (inRow(real[ELEMENTS.length + (P.dual ? 1 : 0) + (P.lyric ? 1 : 0)]) && <span key="sep" className="sep" />) : inRow(t) && (
-          <button key={t.key} className={t.on ? 'on' : ''} title={t.title} aria-label={t.el ? undefined : t.name} aria-pressed={t.on} disabled={t.off}
+          <button key={t.key} className={`${t.on ? 'on' : ''}${t.label && !t.el ? ` t-${t.key}` : ''}`} title={t.title} aria-label={t.el ? undefined : t.name} aria-pressed={t.on} disabled={t.off}
             onPointerDown={keep} onClick={t.run} data-tool="" {...(t.el ? { 'data-el': t.el } : { 'data-act': t.key })}>{t.icon ?? t.label}</button>
         )))}
         {rest.length > 0 && <button className={rest.some((t) => t.on) ? 'on' : ''} aria-label="More buttons" title="More" aria-haspopup="menu" aria-expanded={more} onPointerDown={keep} onClick={() => setMore(!more)} data-act="more-tools"><IconMore /></button>}

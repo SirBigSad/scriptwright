@@ -51,7 +51,7 @@ function useDone(step: Step | undefined, n: number | null): boolean {
   const was = useRef<{ n: number | null; made: Set<string> }>({ n: null, made: new Set() });
   const d: Done | undefined = step?.done;
   useEffect(() => {
-    const fits = (b: Block) => (d && 'made' in d ? b.type === d.made && b.text.replace(/[()]/g, '').trim().length > 1 : d && 'sung' in d ? isLyric(profileOf(format), b) && b.text.trim().length > 2 : false);
+    const fits = (b: Block) => (d && 'made' in d ? b.type === d.made && ((b.type === 'transition' && format === 'book') || b.text.replace(/[()]/g, '').trim().length > 1) : d && 'sung' in d ? isLyric(profileOf(format), b) && b.text.trim().length > 2 : false);
     if (was.current.n !== n) { was.current = { n, made: new Set(d && 'drawn' in d ? drawings(plan) : d && 'linked' in d ? led(game) : blocks.filter(fits).map((b) => b.id)) }; setOk(false); return; }
     if (!d) return;
     if ('view' in d) { if (view === d.view) setOk(true); return; }

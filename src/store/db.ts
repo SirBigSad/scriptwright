@@ -4,7 +4,8 @@ import { openDB } from 'idb';
 import type { DBSchema, IDBPDatabase } from 'idb';
 import type { Script } from '../model/ast';
 import { artIds, sketchIds } from '../model/planner';
-import type { ComicPlan } from '../model/planner';
+import { bookWords, chapters, isBreak } from '../model/book';
+import { isBarks } from '../model/game';
 import { tidyScript } from '../model/tidy';
 import type { ScratchNote, Show } from '../features/shows';
 import type { Sketch } from '../spen/ink';
@@ -15,7 +16,7 @@ import type { Kept, Library } from '../sync/merge';
 import { revived } from '../features/bin';
 import type { Binned } from '../features/bin';
 
-export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number; /** For the word it counts by: scenes or pages. */ format?: string }
+export interface ScriptMeta { id: string; title: string; updatedAt: string; createdAt: string; words: number; scenes: number; /** For the word it counts by: scenes or pages. */ format?: string; /** A game's row counted without its barks. */ v?: 2 }
 /** A named copy of a whole script, made on purpose. They stay on the device they were made on. */
 export interface Snapshot { id: string; scriptId: string; name: string; at: string; script: Script }
 interface VersionRow { key: string; id: string; rev: number; savedAt: string; script: Script }
@@ -84,10 +85,13 @@ export async function closeDb(): Promise<void> { if (dbp) { (await dbp).close();
 export function metaOf(s: Script): ScriptMeta {
   let words = 0, scenes = 0;
   for (const b of s.blocks) {
-    if (b.type === 'scene') scenes++;
-    if (b.type !== 'note' && b.text.trim()) words += b.text.trim().split(/\s+/).length;
+    // A game's lists of barks are not places in the story: the map does not count them, and neither does this.
+    if (b.type === 'scene' && !(s.format === 'game' && isBarks(b.text))) scenes++;
+    if (b.type !== 'note' && b.text.trim() && !(b.type === 'transition' && isBreak(b.text))) words += b.text.trim().split(/\s+/).length;
   }
-  return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes, ...(s.format ? { format: s.format } : {}) };
+  // A book is counted as everywhere else in it: the words of the text, and the chapters of the story (not a dedication).
+  if (s.format === 'book') { words = bookWords(s.blocks); scenes = chapters(s.blocks).filter((c) => c.no > 0 || c.role.role === 'prologue' || c.role.role === 'epilogue').length; }
+  return { id: s.id, title: s.title, updatedAt: s.updatedAt, createdAt: s.createdAt, words, scenes, ...(s.format ? { format: s.format } : {}), ...(s.format === 'game' ? { v: 2 as const } : {}) };
 }
 
 /** Saves a script. The version it replaces is kept (the newest three). All in one transaction: all or nothing. */
@@ -116,6 +120,11 @@ export async function loadScript(id: string): Promise<Script | null> {
 /** Scripts, the one written in most recently first. */
 export async function listScripts(): Promise<ScriptMeta[]> {
   const all = await (await db()).getAll('meta');
+  // A game script's row from an earlier build counted its barks as scenes: it is counted once more.
+  for (const [k, m] of all.entries()) if (m.format === 'game' && m.v !== 2) {
+    const s = await loadScript(m.id);
+    if (s) { all[k] = metaOf(s); await w((async () => { await (await db()).put('meta', all[k]); })()); }
+  }
   return all.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
 }
 
@@ -220,7 +229,11 @@ export async function restoreBin(id: string, at: string, newId: string): Promise
       }
       comic = { ...comic, pages, panels };
     }
-    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, scenes, ...(comic ? { comic } : {}), rev: 1, createdAt: at, updatedAt: at } };
+    // And the cover of a book.
+    let book = s.book;
+    const front = book?.cover && await d.get('pictures', book.cover);
+    if (front) { const id = `${newId}-pic${n + 1}`; copies.push({ ...front, id, scriptId: newId }); book = { ...book, cover: id }; }
+    out = { how: 'copy', script: { ...s, id: newId, title, titlePage: { ...s.titlePage, title }, scenes, ...(comic ? { comic } : {}), ...(book ? { book } : {}), rev: 1, createdAt: at, updatedAt: at } };
     await w((async () => { const tx = d.transaction('pictures', 'readwrite'); for (const c of copies) await tx.store.put(c); await tx.done; })());
     await saveScript(out.script);
   } else {
@@ -378,7 +391,7 @@ export async function getPictures(ids: readonly string[]): Promise<Map<string, P
   return out;
 }
 export async function deletePicture(id: string): Promise<void> { await (await db()).delete('pictures', id); }
-/** The pictures of comic pages that were taken off or replaced: kept until the app is next opened, so that Undo can bring them back. */
+/** The pictures of comic pages, and the covers of books, that were taken off or replaced: kept until the app is next opened, so that Undo can bring them back. */
 const DROPPED = 'artDropped';
 export async function dropArt(ids: readonly string[]): Promise<void> {
   if (ids.length) await putSetting(DROPPED, [...new Set([...await getSetting<string[]>(DROPPED, []), ...ids])]);
@@ -388,7 +401,7 @@ export async function sweepArt(): Promise<void> {
   const ids = await getSetting<string[]>(DROPPED, []);
   if (!ids.length) return;
   // Named by a script, by a snapshot of one, or by one that waits in the bin.
-  const d = await db(), named = (x: unknown): string[] => { const s = x as { comic?: ComicPlan; script?: { comic?: ComicPlan } }; return [...artIds(s.comic), ...artIds(s.script?.comic)]; };
+  const d = await db(), named = (x: unknown): string[] => { const s = x as Pick<Script, 'comic' | 'book'> & { script?: Pick<Script, 'comic' | 'book'> }; return [...artIds(s.comic), ...artIds(s.script?.comic), ...[s.book?.cover, s.script?.book?.cover].filter((c): c is string => !!c)]; };
   const used = new Set([...await d.getAll('scripts'), ...await d.getAll('snapshots'), ...(await listBin())].flatMap(named));
   // The last saves and the kept copies go by themselves in time: what only they name is looked at again at the next start.
   const older = JSON.stringify([await d.getAll('versions'), await d.getAll('conflicts')]), wait = ids.filter((id) => !used.has(id) && older.includes(id));

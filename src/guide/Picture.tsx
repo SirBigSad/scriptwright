@@ -11,6 +11,7 @@ import type { Guide, PagePart } from './types';
 
 const Drawn = lazy(() => import('./ComicSheet').then((m) => ({ default: m.Drawn })));
 const StoryDrawn = lazy(() => import('./GameSheet').then((m) => ({ default: m.StoryDrawn })));
+const BookPicture = lazy(() => import('./BookPicture').then((m) => ({ default: m.BookPicture })));
 const RIGHT = 7.5, W = PAPER.letter.w * PX, H = PAPER.letter.h * PX;
 /** The app's own lines under a choice, told apart by how they begin. */
 const NOTE: Partial<Record<NonNullable<PagePart['what']>, RegExp>> = { leads: /^→/, sets: /^Then /, if: /^Only if / };
@@ -57,6 +58,9 @@ function CloseUp({ s, page, draw, room }: { s: Spot; page: Page; draw: (p: Page)
   );
 }
 export function Picture({ guide }: { guide: Guide }) {
+  return guide.book ? <Suspense fallback={null}><BookPicture guide={guide} /></Suspense> : <ScriptPicture guide={guide} />;
+}
+function ScriptPicture({ guide }: { guide: Guide }) {
   const { page, spots, P, numbers, header } = useMemo(() => spotsOf(guide), [guide]);
   const [on, setOn] = useState<number | null>(null);
   const box = useRef<HTMLDivElement>(null), list = useRef<HTMLOListElement>(null);

@@ -59,6 +59,9 @@ importers:
       fflate:
         specifier: ^0.8.4
         version: 0.8.4
+      hyphen:
+        specifier: 1.14.1
+        version: 1.14.1
       idb:
         specifier: ^8.0.4
         version: 8.0.4
@@ -1178,6 +1181,9 @@ packages:
   hookified@3.3.0:
     resolution: {integrity: sha512-7itCHBx6OrPuJRWo+0DpqQUg5D065a+njwbfZnjg6+Hkhvrsgbo5B9ZLRVn6EaAIzy94pqPp9YuOPPtfQsBg0Q==}
     engines: {node: '>=22.18.0'}
+
+  hyphen@1.14.1:
+    resolution: {integrity: sha512-kvL8xYl5QMTh+LwohVN72ciOxC0OEV79IPdJSTwEXok9y9QHebXGdFgrED4sWfiax/ODx++CAMk3hMy4XPJPOw==}
 
   idb@8.0.4:
     resolution: {integrity: sha512-jd0ITCrN+Zah4J7R/Z2jnR3W7A4BXDAjmo62MwWuSjxCiueUAf7X5rbodEdidWzeknwXHmLpdZkoiiCppNi30Q==}
@@ -2800,6 +2806,8 @@ snapshots:
   hookified@1.15.1: {}
 
   hookified@3.3.0: {}
+
+  hyphen@1.14.1: {}
 
   idb@8.0.4: {}
 

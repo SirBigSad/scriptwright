@@ -10,13 +10,18 @@ import type { PrintedType } from '../model/formats';
 import { hintFor } from '../model/hints';
 import { tidyScript } from '../model/tidy';
 import { COMMANDS } from '../wide/commandList';
+import { loadDivider } from '../book/hyphens';
+import { printPages, typedPages } from '../book/pages';
+import { family } from '../book/pdf';
+import { Letters } from '../book/type';
+import { bookSpot, firstPage } from './bookspots';
 import { spotsOf } from './Picture';
 import { GUIDES, bits, sentences } from './index';
 import type { Guide } from './types';
 
 const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
-const menu = src('ui/Panel.tsx'), pcMenu = src('wide/Navigator.tsx'), sheets = src('ui/Sheets.tsx');
-const tools = ['ui/App.tsx', 'wide/Bars.tsx', 'comic/Planner.tsx', 'comic/Reader.tsx', 'game/Map.tsx', 'game/Play.tsx'].map(src);
+const menu = src('ui/Panel.tsx'), pcMenu = src('wide/Navigator.tsx') + src('model/bookwords.ts'), sheets = src('ui/Sheets.tsx') + src('book/Sheets.tsx') + src('book/Out.tsx') + src('planning/PlanSheets.tsx');
+const tools = ['ui/App.tsx', 'wide/Bars.tsx', 'comic/Planner.tsx', 'comic/Reader.tsx', 'game/Map.tsx', 'game/Play.tsx', 'book/Pages.tsx', 'editor/Pill.tsx'].map(src);
 const PAGE_KEYS = ['Enter', 'Tab', 'Shift+Tab'];
 const KINDS: PrintedType[] = ['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'];
 const guides = Object.values(GUIDES) as Guide[];
@@ -33,15 +38,18 @@ describe('the guides', () => {
         for (const m of marks) {
           if (m.k === 'line') expect(KINDS, m.t).toContain(m.t);
           if (m.k === 'key') expect(PAGE_KEYS.includes(m.t) || COMMANDS.some((c) => c.keys?.includes(m.t)), m.t).toBe(true);
-          if (m.k === 'menu') { expect(menu, m.t).toContain(`<b>${m.t}</b>`); expect(pcMenu.includes(`'${m.t}'`) || pcMenu.includes(`>${m.t}</b>`), `${m.t} on a PC`).toBe(true); }
-          if (m.k === 'in') { expect(sheets.includes(`data-act="${m.act}"`) || sheets.includes(` act="${m.act}"`) || (m.act.startsWith('page-') && sheets.includes(`k: '${m.act.slice(5)}'`)), m.act).toBe(true); expect(sheets, m.t).toContain(m.t); }
+          if (m.k === 'menu') { expect(menu.includes(`<b>${m.t}</b>`) || menu.includes(`<b>{B ? '${m.t}' : `) || menu.includes(`: '${m.t}'}</b>`), m.t).toBe(true); expect(pcMenu.includes(`'${m.t}'`) || pcMenu.includes(`>${m.t}</b>`), `${m.t} on a PC`).toBe(true); }
+          if (m.k === 'in') { expect(sheets.includes(`data-act="${m.act}"`) || sheets.includes(` act="${m.act}"`) || sheets.includes(`'${m.act}')`) || (m.act.startsWith('page-') && sheets.includes(`k: '${m.act.slice(5)}'`)), m.act).toBe(true); expect(sheets, m.t).toContain(m.t); }
         }
-        for (const m of marks) if (m.k === 'top') { expect(COMMANDS.some((c) => c.id === m.act) || tools.some((s) => s.includes(`data-act="${m.act}"`) || s.includes(`'${m.act}'`) || s.includes(`act: '${m.act}'`)) || (g.format === 'game' && src('game/StoryBar.tsx').includes(`act: '${m.act}'`) && src('game/StoryBar.tsx').includes(`'${m.t}'`)), m.act).toBe(true); }
+        for (const m of marks) if (m.k === 'top') { expect(COMMANDS.some((c) => c.id === m.act) || tools.some((s) => s.includes(`data-act="${m.act}"`) || s.includes(`'${m.act}'`) || s.includes(`act: '${m.act}'`) || s.includes(`key: '${m.act}'`)) || (g.format === 'game' && src('game/StoryBar.tsx').includes(`act: '${m.act}'`) && src('game/StoryBar.tsx').includes(`'${m.t}'`)), m.act).toBe(true); }
         // A mark that was mistyped would be shown as it stands.
         for (const s of marks.filter((m) => m.k === 'text')) expect(s.t).not.toMatch(/[[\]`]|\bclick/i);
       });
       it('says what every kind of line is for, and points only at lines that are on the page', () => {
         for (const t of KINDS) expect(g.kinds[t], t).toBeTruthy();
+        expect(new Set(g.parts.map((p) => p.name)).size).toBe(g.parts.length);
+        // The book's picture is two pages of its own making: looked at below.
+        if (g.book) return;
         const { spots, page } = spotsOf(g);
         expect(spots.map((s) => s.part.name)).toEqual(g.parts.map((p) => p.name));
         for (const s of spots) { expect(s.to).toBeLessThan(page.rows.length); expect(s.right).toBeGreaterThan(s.left); expect(s.right).toBeLessThanOrEqual(7.6); }
@@ -68,6 +76,11 @@ describe('the guides', () => {
     for (const w of ['Read', 'Mark pages', 'Panel by panel', 'Picture', 'Rough', 'Left to right', 'Small panel over the others', 'Add a picture of the drawn page', 'Leave ', 'Turn ']) expect(planner, w).toContain(w);
     const text = sentences(GUIDES.comic!).join(' ');
     for (const w of ['Read', 'Mark pages', 'Panel by panel', 'Left to right', 'Small panel over the others']) { expect(text, w).toContain(w); expect(help, w).toContain(w); }
+  });
+  it('the book guide’s two pages show every part it names, and the same part on both where both have it', async () => {
+    const g = GUIDES.book!, s = g.sample(), of = (f: string) => new Letters(family(Object.fromEntries((['r', 'i', 'b', 'bi'] as const).map((l, k) => [l, new Uint8Array(readFileSync(`public/fonts/${f}-${['Regular', 'Italic', 'Bold', 'BoldItalic'][k]}.ttf`))])) as never));
+    const typed = firstPage((await typedPages(s, { type: of('Tinos') })).sheets), print = firstPage((await printPages(s, { type: of('EBGaramond'), divide: await loadDivider('en-us') })).sheets);
+    for (const p of g.parts) expect([p.name, !!bookSpot(p, typed, s.blocks), !!bookSpot(p, print, s.blocks)]).toEqual([p.name, p.what !== 'folio', p.what !== 'head']);
   });
   it('two guides are not the same guide', () => {
     expect(new Set(guides.map((g) => g.lead)).size).toBe(guides.length);

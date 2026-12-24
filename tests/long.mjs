@@ -1,5 +1,5 @@
-// The long-script check in a real browser: a 120-page screenplay, a 200-page graphic novel and a game of 300 scenes are
-// opened in the built app, and it measures opening, typing a letter in the middle, the page view,
+// The long-script check in a real browser: a 120-page screenplay, a 200-page graphic novel, a game of 300 scenes and a
+// novel of 150,000 words are opened in the built app, and it measures opening, typing a letter in the middle, the page view,
 // the PDF and saving. Run it by hand after a change to the editor or the page view:
 //   pnpm build && node tests/long.mjs            (412x915; SLOW=4 makes the processor 4 times slower, like a phone)
 // It fails when a letter typed in the middle takes more than LIMIT ms (100) to be on the page at
@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asBackup, longComic, longGame, longScreenplay } from './longscript.mjs';
+import { asBackup, longComic, longGame, longNovel, longScreenplay } from './longscript.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -30,7 +30,7 @@ let failed = 0;
 const run = async () => {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://localhost:${PORT}/`)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 250)); }
   const dir = mkdtempSync(join(tmpdir(), 'sw-long-'));
-  const scripts = [longScreenplay(), longComic(), longGame()];
+  const scripts = [longScreenplay(), longComic(), longGame(), ...(process.env.OLD ? [] : [longNovel()])];   // OLD=1: a build from before there were books
   const file = join(dir, 'long.scriptwright-backup.json');
   writeFileSync(file, asBackup(scripts));
 
@@ -53,7 +53,9 @@ const run = async () => {
   await tab('scripts');
   const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${scope} [data-act=import]`)]);
   await ch.setFiles(file);
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid=script-list] b').length >= 4);
+  await page.waitForFunction((t) => document.querySelector('[data-testid=title]')?.textContent !== t, await page.textContent('[data-testid=title]'), { timeout: 5000 }).catch(() => {});
+  await menu(); await tab('scripts');
+  await page.waitForFunction((n) => document.querySelectorAll('[data-testid=script-list] b').length > n, scripts.length);
   console.log(`Long scripts at ${W}x${H}; "slowed" means the processor ${SLOW} times slower, about a phone.`);
 
   // The time from a key going down to the letter being painted, measured inside the page.
@@ -111,9 +113,9 @@ const run = async () => {
       const view = await page.evaluate(async () => {
         const t = performance.now();
         document.querySelector('[data-act=pages]').click();
-        for (let i = 0; i < 2000 && !document.querySelector('.sheet-page'); i++) await new Promise((r) => setTimeout(r, 5));
+        for (let i = 0; i < 2000 && !document.querySelector('.sheet-page, .bk-page'); i++) await new Promise((r) => setTimeout(r, 5));
         await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
-        return { ms: performance.now() - t, sheets: document.querySelectorAll('.sheet-page').length, rows: document.querySelectorAll('.sheet-page .r').length };
+        return { ms: performance.now() - t, sheets: document.querySelectorAll('.sheet-page, .bk-page').length, rows: document.querySelectorAll('.sheet-page .r, .bk-ln').length };
       });
       const status = await page.textContent('[data-testid=status]');
       // ----- the branch map of a game, and going from one scene to the next on it -----
@@ -134,9 +136,22 @@ const run = async () => {
       // ----- the PDF -----
       await speed(1); await menu(); await tab('tools'); await page.click(`${scope} .row:has-text("Export")`); await speed(rate);
       const t2 = Date.now();
-      const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 180000 }), page.click('[data-act=export-pdf]')]);
+      if (s.format === 'book') {
+        // A book goes out as a printed book, a manuscript for Word and an e-book, each from its own sheet.
+        const times = [];
+        for (const [sheet, act] of [['out-print', 'book-print'], ['out-typed', 'book-word'], ['out-epub', 'book-epub']]) {
+          if (!(await page.$(`[data-act=${sheet}]`))) { if (await page.$('[data-testid=sheet]')) { await page.click('[data-testid=sheet] [aria-label=Close]'); await page.waitForSelector('[data-testid=sheet]', { state: 'detached' }); } await menu(); await tab('tools'); await page.click(`${scope} .row:has-text("Export")`); }
+          const t = Date.now();
+          await page.click(`[data-act=${sheet}]`);
+          const [d] = await Promise.all([page.waitForEvent('download', { timeout: 180000 }), page.click(`[data-act=${act}]`, { timeout: 180000 })]);
+          await d.path(); times.push(`${act.slice(5)} ${ms(Date.now() - t)}`); await page.waitForTimeout(400);
+        }
+        map = ` · ${times.join(', ')} (each with its sheet)`;
+      }
+      const [dl] = s.format === 'book' ? [null] : await Promise.all([page.waitForEvent('download', { timeout: 180000 }), page.click('[data-act=export-pdf]')]);
       const pdf = Date.now() - t2;
-      await dl.path();
+      await dl?.path();
+      if (s.format === 'book' && await page.$('[data-testid=sheet]')) await page.click('[data-testid=sheet] [aria-label=Close]');
       await page.waitForSelector('[data-testid=sheet]', { state: 'detached' });
       console.log(`  ${s.title} (${s.blocks.length} lines; ${status.replace(/ ·.*/, '')}), ${tag}:`);
       console.log(`    open ${ms(open)} · a letter in the middle: ${ms(median(work))} of work (worst ${ms(Math.max(...work))}), on the page after ${ms(median(shown))} (worst ${ms(Math.max(...shown))}) · saved ${ms(saved)} after the last letter · page view ${ms(view.ms)} (${view.sheets} pages drawn, ${view.rows} lines) · PDF ${ms(pdf)}${map}`);

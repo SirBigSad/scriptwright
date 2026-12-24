@@ -4,6 +4,7 @@
 // Courier Prime 12 pt: 10 letters to the inch, 6 lines to the inch.
 import { toRuns } from '../formats/emphasis';
 import type { Block, BlockType, PageSet, Paper } from '../model/ast';
+import { isBreak } from '../model/book';
 import { depths, lineIds, lineNotes } from '../model/game';
 import type { GameData, Note } from '../model/game';
 import { SCREENPLAY, STEP_IN, STEP_LETTERS, autoHeads, entrances, headLine, isLyric, isPrinted, nameRoom, profileOf, speakers, whoLine } from '../model/formats';
@@ -170,6 +171,7 @@ export function printed(b: Block, cont = false, P: Profile = SCREENPLAY, auto?: 
   if (sung) x = x.replace(/^\s*~\s*/, '');
   // The same reading of *emphasis* as everywhere else, so a stray asterisk never eats words.
   x = toRuns(x).map((r) => r.text).join('').replace(/\s+$/, '');
+  if (P.prose) return auto !== undefined ? headLine(auto, x) : b.type === 'transition' && isBreak(x) ? '#' : x;
   if (b.type === 'character') { x = x.replace(/\^\s*$/, '').trimEnd().toUpperCase(); if (cont) x += " (CONT'D)"; }
   else if (sung || (P.id === 'screenplay' ? UPPER[b.type] : el?.caps)) x = x.toUpperCase();
   if (auto !== undefined) x = headLine(auto, x);

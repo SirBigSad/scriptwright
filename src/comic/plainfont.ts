@@ -3,11 +3,12 @@
 // form that has only even ones, and letters went missing. Here every shape is moved to an even place
 // and what only a screen uses (the other weights, joined letters) is left out. Pure.
 const DROP = new Set(['fvar', 'gvar', 'avar', 'HVAR', 'MVAR', 'VVAR', 'STAT', 'GSUB', 'GPOS', 'GDEF', 'DSIG', 'cvar']);
-export function plainFont(ttf: Uint8Array): Uint8Array {
+/** `shaped`: keeps what joins and kerns letters, for the pages of a book. */
+export function plainFont(ttf: Uint8Array, shaped = false): Uint8Array {
   const v = new DataView(ttf.buffer, ttf.byteOffset, ttf.byteLength), tables = new Map<string, Uint8Array>();
   for (let i = 0; i < v.getUint16(4); i++) {
     const at = 12 + i * 16, tag = String.fromCharCode(...ttf.subarray(at, at + 4));
-    if (!DROP.has(tag)) tables.set(tag, ttf.slice(v.getUint32(at + 8), v.getUint32(at + 8) + v.getUint32(at + 12)));
+    if (!DROP.has(tag) || (shaped && (tag === 'GSUB' || tag === 'GPOS' || tag === 'GDEF'))) tables.set(tag, ttf.slice(v.getUint32(at + 8), v.getUint32(at + 8) + v.getUint32(at + 12)));
   }
   const head = tables.get('head'), loca = tables.get('loca'), glyf = tables.get('glyf');
   if (!head || !loca || !glyf) return ttf;

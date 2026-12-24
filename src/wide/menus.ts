@@ -3,6 +3,7 @@
 import type { SceneStatus } from '../model/ast';
 import { profileOf } from '../model/formats';
 import { addNote, addSceneAfter, apply, branchScene, deleteBeat, deleteUnit, editor, goToBlock, keepLineTake, moveBeat, moveScenes, nudgeScene, omitScene, openScript, openSheet, removeScript, sceneForBeat, setElement, setScenesMeta, toast, updateBeat } from '../ui/actions';
+import { joinWithPrevious, splitHere } from '../ui/book';
 import { app } from '../ui/state';
 import { addBookmark } from '../ui/studio';
 import type { CommandId } from './commandList';
@@ -47,7 +48,7 @@ export function lineMenu(id: string): Omit<OpenMenu, 'x' | 'y'> | null {
   };
   const isHead = b.type === 'scene';
   return {
-    title: `Line: ${b.type === 'note' ? 'Note' : b.type === 'synopsis' ? 'Summary line' : b.type === 'pageBreak' ? 'Page break' : P.el[b.type].name}`,
+    title: `Line: ${b.type === 'note' ? 'Note' : b.type === 'synopsis' ? 'Summary line' : b.type === 'pageBreak' ? 'Page break' : P.el[b.type].name}`.replace(/^Line: /, P.prose ? '' : 'Line: '),
     foot: 'For spelling, hold Shift and press the right button.',
     items: tidy([
       chosen && item('Cut', by(() => document.execCommand('cut'))), chosen && item('Copy', by(() => document.execCommand('copy'))),
@@ -56,7 +57,7 @@ export function lineMenu(id: string): Omit<OpenMenu, 'x' | 'y'> | null {
       inThis && item('Bold', by(() => mark('**')), { by: 'bold' }), inThis && item('Italic', by(() => mark('*')), { by: 'italic' }), inThis && item('Underline', by(() => mark('_')), { by: 'underline' }),
       LINE,
       b.type !== 'pageBreak' && {
-        kind: 'choices', label: 'Kind of line',
+        kind: 'choices', label: P.prose ? 'What it is' : 'Kind of line',
         options: (['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'] as const).map((t) => ({ id: t, label: P.el[t].short, on: b.type === t, run: here(() => setElement(t)) })),
       },
       LINE,
@@ -64,17 +65,19 @@ export function lineMenu(id: string): Omit<OpenMenu, 'x' | 'y'> | null {
         b.type === 'shot' && item('Where it leads…', () => openSheet('line', `${id}|to`), { by: 'story-to' }), item(b.type === 'shot' || b.type === 'transition' ? 'Conditions and changes…' : 'This line in the story…', () => openSheet('line', id)),
         isHead && item('Play from here', () => playScene(id), { by: 'play-here' }), LINE,
       ] : []),
+      P.prose && b.type === 'action' && item('Begin a new chapter here', by(splitHere), { by: 'novel-split' }), P.prose && LINE,
       item('Add a note under it', here(addNote), { by: 'note' }), item('Bookmark it', here(() => addBookmark('')), { by: 'bookmark' }),
       !isHead && !!b.text.trim() && item('Keep this wording as a take', () => keepLineTake(id), { by: 'line-take' }),
       item(st.script?.pins.some((p) => p.blockId === id) ? 'Open the margin drawing' : 'Draw in the margin', () => openSheet('ink', `pin|${id}`)),
       LINE,
       isHead ? item(`Open the ${P.unit[0]} card`, () => openSheet('scene', id), { by: 'scene-card' }) : null,
-      isHead ? item(b.omitted ? `Bring the ${P.unit[0]} back` : `Omit the ${P.unit[0]}`, () => omitScene(id, !b.omitted)) : null,
-      isHead ? item(`Duplicate the ${P.unit[0]}`, () => copyScene(id)) : item('Duplicate the line', () => copyLine(id)),
-      isHead ? item('Move earlier', () => nudgeScene(id, -1), { by: 'scene-up' }) : i > 0 && item('Move the line up', () => { apply(moveLine(editor.getBlocks(), id, -1)); }),
-      isHead ? item('Move later', () => nudgeScene(id, 1), { by: 'scene-down' }) : i < editor.peek().length - 1 && item('Move the line down', () => { apply(moveLine(editor.getBlocks(), id, 1)); }),
+      isHead ? item(b.omitted ? `Bring the ${P.unit[0]} back` : P.prose ? 'Leave the chapter out' : `Omit the ${P.unit[0]}`, () => omitScene(id, !b.omitted)) : null,
+      isHead && P.prose && item('Join with the chapter before', () => joinWithPrevious(id), { by: 'novel-join' }),
+      isHead ? item(`Duplicate the ${P.unit[0]}`, () => copyScene(id)) : item(`Duplicate the ${P.prose ? 'paragraph' : 'line'}`, () => copyLine(id)),
+      isHead ? item('Move earlier', () => nudgeScene(id, -1), { by: 'scene-up' }) : i > 0 && item(P.prose ? 'Move it up' : 'Move the line up', () => { apply(moveLine(editor.getBlocks(), id, -1)); }),
+      isHead ? item('Move later', () => nudgeScene(id, 1), { by: 'scene-down' }) : i < editor.peek().length - 1 && item(P.prose ? 'Move it down' : 'Move the line down', () => { apply(moveLine(editor.getBlocks(), id, 1)); }),
       LINE,
-      !isHead && editor.peek().length > 1 && item('Delete the line', () => { apply(removeLine(editor.getBlocks(), id)); }, { danger: true }),
+      !isHead && editor.peek().length > 1 && item(P.prose ? 'Delete the paragraph' : 'Delete the line', () => { apply(removeLine(editor.getBlocks(), id)); }, { danger: true }),
     ]),
   };
 }
@@ -86,7 +89,7 @@ export function sceneMenu(ids: string[]): Omit<OpenMenu, 'x' | 'y'> | null {
   if (!found.length) return null;
   const id = ids[0], first = found[0];
   if (first.type === 'section') {
-    return { title: first.text || 'Act', items: tidy([
+    return { title: first.text || P.el.section.name, items: tidy([
       item('Rename it', () => openSheet('scene', id)), item('Go to it', () => goToBlock(id)), LINE,
       item('Move earlier', () => nudgeScene(id, -1)), item('Move later', () => nudgeScene(id, 1)), LINE,
       item(`Delete this title (its ${many} stay)`, () => deleteUnit(id), { danger: true }),
@@ -98,7 +101,7 @@ export function sceneMenu(ids: string[]): Omit<OpenMenu, 'x' | 'y'> | null {
   const row = st.scenes.find((s) => s.id === id), k = st.scenes.findIndex((s) => s.id === id);
   const out = found.every((b) => b.omitted);
   return {
-    title: n > 1 ? `${n} ${many}` : P.id === 'game' ? `Scene ${row?.n ?? ''}: ${row?.head || 'no name yet'}` : P.auto.scene ? row?.head ?? '' : `${one.replace(/^./, (c) => c.toUpperCase())} ${row?.n ?? ''}`,
+    title: n > 1 ? `${n} ${many}` : P.id === 'game' ? `Scene ${row?.n ?? ''}: ${row?.head || 'no name yet'}` : P.prose ? (row?.n ? `Chapter ${row.n}` : row?.head ?? '') : P.auto.scene ? row?.head ?? '' : `${one.replace(/^./, (c) => c.toUpperCase())} ${row?.n ?? ''}`,
     items: tidy([
       n === 1 && item('Open the card', () => openSheet('scene', id), { by: 'scene-card' }), n === 1 && item(`Write this ${one}`, () => goToBlock(id)), n === 1 && P.id === 'game' && item('Play from here', () => playScene(id)),
       LINE,
@@ -109,7 +112,8 @@ export function sceneMenu(ids: string[]): Omit<OpenMenu, 'x' | 'y'> | null {
       n > 1 && item('Move to the start', () => moveScenes(ids, st.scenes[0]?.id ?? null)), n > 1 && item('Move to the end', () => moveScenes(ids, null)),
       LINE,
       n === 1 && item(`New ${one} after it`, () => goToBlock(addSceneAfter(id))), n === 1 && item('Duplicate', () => copyScene(id)), n === 1 && item('Keep as a take', () => branchScene(id)),
-      item(out ? 'Bring back (no longer omitted)' : 'Omit', () => { for (const x of ids) omitScene(x, !out); }),
+      n === 1 && k > 0 && P.prose && item('Join with the one before', () => joinWithPrevious(id)),
+      item(out ? (P.prose ? 'Bring back' : 'Bring back (no longer omitted)') : P.prose ? 'Leave out' : 'Omit', () => { for (const x of ids) omitScene(x, !out); }),
       LINE,
       n === 1 && item(`Delete the ${one}`, () => deleteUnit(id), { danger: true }),
     ]),

@@ -3,6 +3,8 @@
 import { carryGame, emptyGame, orNoGame } from '../model/game';
 import type { GameData } from '../model/game';
 import { now, uid } from '../model/ast';
+import { changeBook } from '../model/book';
+import type { BookData } from '../model/book';
 import type { Beat, CharCard, Pin, PlaceCard, Plot, SceneMeta, Script } from '../model/ast';
 import type { BibleEntry, ScratchNote } from '../features/shows';
 import { emptyPlan, orNone } from '../model/planner';
@@ -264,6 +266,10 @@ export async function restoreKept(k: Kept): Promise<void> {
         }
         if (Object.keys(was).length) await swap({ places: was }, Object.keys(was).join(', '));
         await saveScript(bump(script, { places }));
+      } else if (v.book) {
+        const back = v.book as BookData, was = Object.fromEntries((Object.keys(back) as (keyof BookData)[]).filter((x) => script.book?.[x] !== undefined).map((x) => [x, script.book![x]])) as BookData;
+        if (Object.keys(was).length) await swap({ book: was }, 'Choices for the book');
+        await saveScript(bump(script, { book: changeBook(script.book, back) }));
       } else if (v.game) {
         // Something remembered, or some parts of one line, laid over what is there now.
         const back = v.game as GameData, now = script.game ?? emptyGame(), was: GameData = { vars: [], lines: {} }, next: GameData = { ...now, vars: now.vars.slice(), lines: { ...now.lines } };

@@ -20,3 +20,9 @@ export const wideNow = (): WideUi | null => (query.matches ? ui : null);
 export function useWideUi(): WideUi | null {
   return useSyncExternalStore((f) => { told.add(f); return () => told.delete(f); }, wideNow);
 }
+
+const plain = window.matchMedia('(min-width: 900px)');
+/** Whether the plain layout has room for its list at the side (style.css). Under that it is not drawn at all: a hidden list costs time at every letter. */
+export function useSideRoom(): boolean {
+  return useSyncExternalStore((f) => { plain.addEventListener('change', f); return () => plain.removeEventListener('change', f); }, () => plain.matches);
+}

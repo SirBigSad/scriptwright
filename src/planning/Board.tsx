@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { profileOf, wordsOf } from '../model/formats';
 import type { Beat, Script } from '../model/ast';
 import type { SceneRow } from '../model/rules';
+import { chapters } from '../model/book';
 import { eighths } from '../pagination/paginate';
 import type { PageLayout } from '../pagination/paginate';
 import { addAct, addBeat, addSceneAfter, editor, goToBlock, moveBeat, moveScene, moveScenes, nudgeScene, openSheet, setBoardTab } from '../ui/actions';
@@ -42,7 +43,8 @@ function useBoard() {
   const len = useMemo(() => lengths(scenes, layout, blocks.map((b) => b.id)), [scenes, layout, blocks]);
   const beatOf = useMemo(() => new Map(script.beats.map((b) => [b.id, b])), [script.beats]);
   const P = profileOf(script.format);
-  return { script, scenes, layout, blocks, len, beatOf, comic: P.id === 'comic', w: wordsOf(P) };
+  const words = useMemo(() => (P.prose ? new Map(chapters(blocks).map((c) => [c.id, c.words])) : null), [P, blocks]);
+  return { words, script, scenes, layout, blocks, len: words ?? len, beatOf, comic: P.id === 'comic', w: wordsOf(P) };
 }
 
 /** What the PC workspace adds to the board; a phone has none of it. `here` is the scene the caret is in. */
@@ -59,7 +61,7 @@ const STATUS = { idea: 'Idea', draft: 'Draft', done: 'Done' } as const;
 
 // ---------- cards ----------
 function Cards() {
-  const { script, scenes, layout, blocks, len, beatOf, comic, w: W } = useBoard();
+  const { words, script, scenes, layout, blocks, len, beatOf, comic, w: W } = useBoard();
   const order = useMemo(() => scenes.map((s) => s.id), [scenes]);
   const wide = useContext(WideBoardContext);
   const sel = useApp((s) => s.cardSel);
@@ -74,19 +76,20 @@ function Cards() {
         return (
           <article key={s.id} {...w.tab} className={`card${drag.cls(s.id)}${omitted ? ' omitted' : ''}${w.cls}`} data-card-id={s.id} aria-label={wide ? `${W.One} ${s.n}: ${s.head || `Untitled ${W.one}`}` : undefined} style={{ '--ribbon': m?.color ?? 'var(--line)' } as React.CSSProperties}>
             <header>
-              <span className="no">{s.n}</span>
+              {s.n !== '' && <span className="no">{s.n}</span>}
               <button className="head" onClick={() => openSheet('scene', s.id)}>{s.head || `Untitled ${W.one}`}</button>
               <Grip />
             </header>
             {comic && <button className="page-thumb" aria-hidden="true" tabIndex={-1} onClick={() => openSheet('scene', s.id)}><Suspense fallback={null}><PageThumb id={s.id} /></Suspense></button>}
-            <button className="text" onClick={() => openSheet('scene', s.id)}>{omitted ? 'Omitted' : m?.synopsis || s.syn || (wide ? 'Say what happens.' : 'Tap to say what happens.')}</button>
+            <button className="text" onClick={() => openSheet('scene', s.id)}>{omitted ? (words ? 'Left out' : 'Omitted') : m?.synopsis || s.syn || (wide ? 'Say what happens.' : 'Tap to say what happens.')}</button>
             <footer>
-              <span>{comic ? 'sheet ' : 'p.'}{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1}{comic ? '' : ` · ${eighths(len.get(s.id) ?? 0, layout?.perPage)}`}</span>
+              {words ? <span>{(words.get(s.id) ?? 0).toLocaleString()}{m?.goal ? ` of ${m.goal.toLocaleString()}` : ''} words</span> : <span>{comic ? 'sheet ' : 'p.'}{layout?.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1}{comic ? '' : ` · ${eighths(len.get(s.id) ?? 0, layout?.perPage)}`}</span>}
               {(m?.plots ?? []).map((pid) => { const p = script.plots.find((x) => x.id === pid); return p ? <span key={pid} className="tag plot" style={{ '--ribbon': p.color } as React.CSSProperties}><i />{p.name}</span> : null; })}
               {beat && <span className="tag">{beat.title || 'Beat'}</span>}
               {m?.status && <span className={`tag st-${m.status}`}>{STATUS[m.status]}</span>}
               {m?.takes?.length ? <span className="tag">{m.takes.length} {m.takes.length === 1 ? 'take' : 'takes'}</span> : null}
             </footer>
+            {words && m?.goal ? <i className="card-goal" style={{ '--done': Math.min(1, (words.get(s.id) ?? 0) / m.goal) } as React.CSSProperties} /> : null}
           </article>
         );
       })}
@@ -97,7 +100,7 @@ function Cards() {
 
 // ---------- beats ----------
 function Beats() {
-  const { script, scenes, w: W } = useBoard();
+  const { words, script, scenes, w: W } = useBoard();
   const order = useMemo(() => script.beats.map((b) => b.id), [script.beats]);
   const wide = useContext(WideBoardContext);
   const sel = useApp((s) => s.cardSel);
@@ -125,7 +128,7 @@ function Beats() {
                   <button className="text" onClick={() => openSheet('beat', b.id)}>{b.text || (wide ? 'Write this beat.' : 'Tap to write this beat.')}</button>
                   <footer>
                     {b.at !== undefined && <span>about {Math.round(b.at * 100)}%</span>}
-                    {sc.map((s) => <button key={s.id} className="tag link" onClick={() => goToBlock(s.id)}>{W.One} {s.n}</button>)}
+                    {sc.map((s) => <button key={s.id} className="tag link" onClick={() => goToBlock(s.id)}>{s.n || !words ? `${W.One} ${s.n}` : s.head}</button>)}
                     {!sc.length && <span>no {W.one} yet</span>}
                   </footer>
                 </article>
@@ -139,14 +142,14 @@ function Beats() {
 
 // ---------- outline ----------
 function Outline() {
-  const { script, scenes, blocks, layout, comic, w: W } = useBoard();
+  const { words, script, scenes, blocks, layout, comic, w: W } = useBoard();
   const wide = useContext(WideBoardContext);
   const byId = new Map(scenes.map((s) => [s.id, s]));
   const us = units(blocks).filter((u) => u.kind !== 'pre');
   return (
     <>
       <div className="board-actions">
-        <button className="btn" onClick={() => { const t = window.prompt(comic ? 'Name of the chapter' : 'Name of the act or sequence', `${W.Act} One`); if (t !== null) addAct(us[0]?.id ?? null, t); }} data-act="add-act">New {W.act}</button>
+        <button className="btn" onClick={() => { const t = window.prompt(words ? 'Name of the part' : comic ? 'Name of the chapter' : 'Name of the act or sequence', `${W.Act} One`); if (t !== null) addAct(us[0]?.id ?? null, t); }} data-act="add-act">New {W.act}</button>
         <button className="btn" onClick={() => openSheet('scene', addSceneAfter(scenes[scenes.length - 1]?.id ?? null))}>New {W.one}</button>
       </div>
       {!us.length && <Empty text="Nothing to outline yet." />}
@@ -166,12 +169,12 @@ function Outline() {
           const m = script.scenes[u.id];
           return (
             <div key={u.id} className={`ol-row${wide?.here === u.id ? ' here' : ''}`} data-unit={u.id} style={{ '--ribbon': m?.color ?? 'transparent' } as React.CSSProperties}>
-              <span className="no">{s.n}</span>
+              {s.n !== '' && <span className="no">{s.n}</span>}
               <button className="grow" onClick={() => openSheet('scene', u.id)}>
                 <b>{s.head || `Untitled ${W.one}`}</b>
-                <small>{blocks[u.from].omitted ? 'Omitted' : m?.synopsis || s.syn || ' '}</small>
+                <small>{blocks[u.from].omitted ? (words ? 'Left out' : 'Omitted') : m?.synopsis || s.syn || ' '}</small>
               </button>
-              <span className="pg">{comic ? 'sheet ' : 'p.'}{layout?.pages[(layout.start.get(u.id) ?? 1) - 1]?.label ?? 1}</span>{up}{down}
+              <span className="pg">{words ? (words.get(u.id) ?? 0).toLocaleString() : comic ? 'sheet ' : 'p.'}{words ? '' : layout?.pages[(layout.start.get(u.id) ?? 1) - 1]?.label ?? 1}</span>{up}{down}
             </div>
           );
         })}
@@ -182,7 +185,7 @@ function Outline() {
 
 // ---------- map ----------
 function StoryMap() {
-  const { script, scenes, blocks, len, layout, comic, w: W } = useBoard();
+  const { words, script, scenes, blocks, len, layout, comic, w: W } = useBoard();
   const total = Math.max(1, [...len.values()].reduce((a, b) => a + b, 0));
   if (!scenes.length) return <Empty text={`The map draws itself once there are ${W.many}.`} />;
   // Where each scene sits along the script, from 0 to 1.
@@ -193,8 +196,10 @@ function StoryMap() {
     const next = scenes.find((s) => s.i > u.from);
     return { id: u.id, title: blocks[u.from].text, x: next ? spans.find((p) => p.s.id === next.id)!.x : 1 };
   });
-  const pages = layout?.pages.length ?? 1;
-  const ticks = [...new Set(Array.from({ length: Math.min(pages, 12) + 1 }, (_, k) => Math.round((k * pages) / Math.min(pages, 12))))];
+  const pages = words ? Math.max(1, total) : layout?.pages.length ?? 1;
+  // A book is measured in words, at round numbers of them.
+  const by = words ? [500, 1000, 2000, 5000, 10000, 20000, 50000].find((n) => pages / n <= 12) ?? 100000 : 0;
+  const ticks = by ? Array.from({ length: Math.floor(pages / by) + 1 }, (_, k) => k * by) : [...new Set(Array.from({ length: Math.min(pages, 12) + 1 }, (_, k) => Math.round((k * pages) / Math.min(pages, 12))))];
   const pct = (v: number) => `${(v * 100).toFixed(3)}%`;
   return (
     <div className="map" data-testid="map">
@@ -217,7 +222,7 @@ function StoryMap() {
           <div className="map-strip">
             {spans.map(({ s, x, w }) => (
               <button key={s.id} className="map-scene" style={{ left: pct(x), width: pct(w), background: script.scenes[s.id]?.color ?? undefined }}
-                title={`${s.n}. ${s.head}`} onClick={() => goToBlock(s.id)} data-scene={s.id}><span>{s.n}</span></button>
+                title={`${s.n ? `${s.n}. ` : ''}${s.head}${words ? `: ${(words.get(s.id) ?? 0).toLocaleString()} words` : ''}`} onClick={() => goToBlock(s.id)} data-scene={s.id}><span>{s.n}</span></button>
             ))}
           </div>
           {script.plots.map((p) => (
@@ -229,7 +234,7 @@ function StoryMap() {
             </div>
           ))}
           <div className="map-ruler">
-            {ticks.map((t, k) => <span key={k} style={{ left: pct(t / pages) }}>{t === 0 ? 'p.1' : t}</span>)}
+            {ticks.map((t, k) => <span key={k} style={{ left: pct(t / pages) }}>{words ? (t === 0 ? 'words' : t.toLocaleString()) : t === 0 ? 'p.1' : t}</span>)}
           </div>
         </div>
       </div>

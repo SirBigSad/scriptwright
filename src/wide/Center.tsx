@@ -14,6 +14,7 @@ import { openMenu } from './Navigator';
 import { Splitter, useHere } from './parts';
 import { setPc, useArranged, useWide } from './store';
 
+const BookPages = lazy(() => import('../book/Pages'));
 const Planner = lazy(() => import('../comic/Planner'));
 const StoryMap = lazy(() => import('../game/Map'));
 const Play = lazy(() => import('../game/Play'));
@@ -104,7 +105,8 @@ export function BoardArea() {
 export function PagesArea() {
   const { pageZoom, spread } = useApp((s) => s.settings.pc);
   const id = useApp((s) => s.blocks[Math.min(s.caret.i, s.blocks.length - 1)]?.id ?? null);
-  const onFit = useCallback((percent: number, cols: number) => useWide.setState({ fit: { percent, cols } }), []);
+  const onFit = useCallback((percent: number, cols: number) => useWide.setState({ fit: { percent, cols } }), []), book = useApp((s) => s.script?.format === 'book');
+  if (book) return <Suspense fallback={null}><BookPages wide={{ zoom: pageZoom, spread, follow: id, onFit }} /></Suspense>;
   return <PageView wide={{ zoom: pageZoom, spread, follow: id, onFit }} />;
 }
 
@@ -124,7 +126,7 @@ export function SidePane() {
   const kind = useApp((s) => s.settings.pc.splitId), splits = splitsFor(useApp((s) => s.script?.format)), tab = splits.some((s) => s.id === kind) ? kind : 'cards';
   const at = useWide((s) => s.drag?.splitAt), kept = useApp((s) => s.settings.pc.splitAt);
   const line = useApp((s) => s.blocks[Math.min(s.caret.i, s.blocks.length - 1)]?.id ?? null);
-  const here = useHere().id;
+  const here = useHere().id, book = useApp((s) => s.script?.format === 'book');
   const small = useMemo(() => ({ ...PLANNER, aside: true }), []);
   const box = useRef<HTMLDivElement>(null);
   const value = useMemo(() => ({ here }), [here]);
@@ -149,7 +151,7 @@ export function SidePane() {
         <div className="half-body" onClickCapture={toCaret} onDoubleClick={(e) => { const id = idOf(e.target)?.dataset.cardId; if (id && tab === 'cards') openSheet('scene', id); }}
           onContextMenu={(e) => { if (tab === 'planner' || tab === 'story' || tab === 'play') return; const c = idOf(e.target), id = c?.dataset.cardId ?? c?.dataset.unit; if (id) openMenu(e, tab === 'beats' ? beatMenu(id) : sceneMenu([id])); }}>
           <WideBoardContext.Provider value={value}>
-            {tab === 'pages' ? <PageView wide={{ zoom: 0, spread: 'one', follow: line, near: true }} /> : tab === 'planner' ? <Suspense fallback={null}><Planner wide={small} small /></Suspense> : tab === 'story' ? <Suspense fallback={null}><StoryMap wide={STORY} small /></Suspense> : tab === 'play' ? <Suspense fallback={null}><Play small /></Suspense> : <Board only={tab} />}
+            {tab === 'pages' && book ? <Suspense fallback={null}><BookPages wide={{ zoom: 0, spread: 'one', follow: line, near: true }} /></Suspense> : tab === 'pages' ? <PageView wide={{ zoom: 0, spread: 'one', follow: line, near: true }} /> : tab === 'planner' ? <Suspense fallback={null}><Planner wide={small} small /></Suspense> : tab === 'story' ? <Suspense fallback={null}><StoryMap wide={STORY} small /></Suspense> : tab === 'play' ? <Suspense fallback={null}><Play small /></Suspense> : <Board only={tab} />}
           </WideBoardContext.Provider>
         </div>
       </section>

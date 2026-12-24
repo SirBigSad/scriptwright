@@ -17,7 +17,8 @@ function BibleRef() {
   const shows = useApp((s) => s.shows);
   const id = useApp((s) => s.script?.id);
   const show = shows.find((s) => s.episodes.some((e) => e.scriptId === id));
-  if (!show) return <p className="hint">This script is not an episode of a series yet. <button className="tag link" onClick={() => setView('series')}>Open Series</button></p>;
+  const doc = useApp((s) => (s.script?.format === 'book' ? 'book' : 'script'));
+  if (!show) return <p className="hint">This {doc} is not part of a series yet. <button className="tag link" onClick={() => setView('series')}>Open Series</button></p>;
   if (!show.bible.length) return <p className="hint">The bible of “{show.title}” is empty. <button className="tag link" onClick={() => { setSeriesTab('bible'); setView('series'); }}>Write it</button></p>;
   return <>{show.bible.map((b) => <div key={b.id} className="entry flat"><b>{b.name}</b><span>{b.text}</span></div>)}</>;
 }
@@ -53,13 +54,13 @@ function TakesRef() {
   const line = blocks[Math.min(caret.i, blocks.length - 1)];
   const takes = (row && script?.scenes[row.id]?.takes) || [];
   const live = useMemo(() => (row ? sceneBlocks(blocks, row.id).length : 0), [blocks, row]);
-  if (!takes.length && !line?.takes?.length) return <p className="hint">No takes for this line or scene. The Takes button beside the kinds of line keeps one.</p>;
+  if (!takes.length && !line?.takes?.length) return <p className="hint">No takes {script?.format === 'book' ? 'for this paragraph or chapter. The Takes button beside the kinds of text' : 'for this line or scene. The Takes button beside the kinds of line'} keeps one.</p>;
   return (
     <>
-      {(line?.takes ?? []).map((t) => <div key={t.id} className="entry flat"><b>Another wording of this line</b><span className="mono">{t.text}</span></div>)}
+      {(line?.takes ?? []).map((t) => <div key={t.id} className="entry flat"><b>Another wording of this {script?.format === 'book' ? 'paragraph' : 'line'}</b><span className="mono">{t.text}</span></div>)}
       {takes.map((t) => (
         <div key={t.id} className="entry flat">
-          <b>{t.label}</b><small>{t.blocks.length} lines; the script has {live}</small>
+          <b>{t.label}</b><small>{t.blocks.length} lines; the {script?.format === 'book' ? 'book' : 'script'} has {live}</small>
           {t.blocks.slice(1).map((b) => <div key={b.id} className="mini" data-t={b.type}>{b.text}</div>)}
         </div>
       ))}

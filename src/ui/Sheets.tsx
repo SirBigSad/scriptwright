@@ -6,8 +6,10 @@ import type { PageSet, TitlePage } from '../model/ast';
 import { ToolSheets } from '../features/ToolSheets';
 import { PlanSheets } from '../planning/PlanSheets';
 import { revisionCounts } from '../features/production';
-import { FORMAT_IDS, GUIDED, PAGE_CHOICES, PROFILES, profileOf } from '../model/formats';
+import { LANGS, langOf } from '../model/book';
+import { FORMAT_IDS, GUIDED, PAGE_CHOICES, PROFILES, profileOf, wordsOf } from '../model/formats';
 import type { FormatId } from '../model/formats';
+import { bringBook, setBook } from './book';
 import { closeSheet, createScript, editor, exportPdf, exportScript, hooks, openSheet, setFormat, setPageChoice, setPaper, setSettings, setTitlePage, TEXT_SIZES } from './actions';
 import { IconCast, IconCheck, IconHelp, IconClose } from './icons';
 import { app, useApp } from './state';
@@ -84,6 +86,9 @@ const CHOICES: { k: keyof PageSet; label: string; hint: string; off?: true }[] =
   { k: 'noNumbers', label: 'Number the balloons', hint: 'Every balloon, caption and sound effect has a number, starting again on each comic page, so an artist or a letterer can say “page 4, balloon 2”.', off: true },
   { k: 'noHeader', label: 'Title and writer on every sheet', hint: 'At the top, with the issue if you set one on the title page. Sheets get separated; this says where each one belongs. A header of your own takes its place.', off: true },
   { k: 'lineIds', label: 'Show the line ids', hint: 'A short id beside every spoken line and choice, on the page and in print. It names the voice file and the translation, and never changes, whatever you edit or move. Off: they are still there, only not shown.' },
+  { k: 'chapterWords', label: 'Chapter numbers in words', hint: 'Chapter Four, or Chapter 4.' },
+  { k: 'chapterPlain', label: 'The number alone', hint: '4, or Four with the choice above, without the word Chapter.' },
+  { k: 'noChapterNo', label: 'Number the chapters', hint: 'Off: only their titles are shown. A chapter with no title still shows its number, so it has a name.', off: true },
   { k: 'namesBeside', label: 'Names beside the balloons', hint: 'The layout this app used for comics at first: names at the left, the words next to them, and no panel count. Off: the full-script layout most publishers know, where the words are easy to copy into the lettering.' },
 ];
 
@@ -91,7 +96,8 @@ function Look() {
   const s = useApp((st) => st.settings);
   const paper = useApp((st) => st.script?.paper ?? 'letter');
   const P = profileOf(useApp((st) => st.script?.format));
-  const pageSet = useApp((st) => st.script?.pageSet);
+  const pageSet = useApp((st) => st.script?.pageSet), lang = useApp((st) => langOf(st.script?.book).id);
+  const W = wordsOf(P), book = P.id === 'book';
   return (
     <Sheet title="Look">
       <div className="lbl">Paper</div>
@@ -106,24 +112,33 @@ function Look() {
       <div className="seg" role="group" aria-label="Text size" data-testid="text-size">
         {TEXT_SIZES.map((n) => <button key={n} className={s.textSize === n ? 'on' : ''} aria-pressed={s.textSize === n} onClick={() => setSettings({ textSize: n })} data-size={n}>{n === 100 ? 'Normal' : `${n}%`}</button>)}
       </div>
-      <p className="hint">Makes the words of the app and of the page you write in larger. The page view and the PDF stay as they print: 12 point Courier. On this device only.</p>
+      <p className="hint">Makes the words of the app and of the page you write in larger. The page view and the PDF stay as they print{book ? '' : ': 12 point Courier'}. On this device only.</p>
       <div className="lbl">Writing</div>
       <Toggle label="Focus fade" hint="Everything but the line you are writing steps back." on={s.focusFade} set={(v) => setSettings({ focusFade: v })} />
       <Toggle label="Typewriter" hint="The line you are writing stays at one height." on={s.typewriter} set={(v) => setSettings({ typewriter: v })} />
       <Toggle label="Tips on empty lines" hint="The empty line you are on says what belongs there. It goes as soon as you type." on={s.hints} set={(v) => setSettings({ hints: v })} act="hints" />
+      {book && <Toggle label="Curly quotes and dashes" hint="“ ” and ’ as you type, and two hyphens become a dash. Undo right after gives back what you typed." on={s.smart} set={(v) => setSettings({ smart: v })} act="smart" />}
       {P.id === 'comic' && <Toggle label="Say when a page is crowded" hint="In the page planner and in Check the format: more words or panels than usually fit. Habits, not rules." on={s.habits} set={(v) => setSettings({ habits: v })} act="habits" />}
-      <div className="lbl">Page size for this script</div>
+      {book && (
+        <>
+          <div className="lbl">Language of this book</div>
+          <label className="field"><span>For its quotation marks, for dividing words at the end of a line, and for reading devices</span>
+            <select value={lang} onChange={(e) => setBook({ lang: e.target.value })} data-testid="book-lang">{LANGS.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
+          </label>
+        </>
+      )}
+      <div className="lbl">{book ? 'Paper for the manuscript' : 'Page size for this script'}</div>
       <div className="seg">
         <button className={paper === 'letter' ? 'on' : ''} onClick={() => setPaper('letter')}>US Letter</button>
         <button className={paper === 'a4' ? 'on' : ''} onClick={() => setPaper('a4')}>A4</button>
       </div>
-      <div className="lbl">Format of this script</div>
-      <label className="field"><span>What kind of script it is</span>
+      <div className="lbl">Format of this {W.doc}</div>
+      <label className="field"><span>What you are writing</span>
         <select value={P.id} onChange={(e) => setFormat(e.target.value as FormatId)} data-testid="look-format">{FORMAT_IDS.map((id) => <option key={id} value={id}>{PROFILES[id].name}</option>)}</select>
       </label>
       <p className="hint" data-testid="look-format-about">{P.about} Changing the format keeps every line: only what the lines are called and how the page is set out changes.</p>
       {GUIDED.includes(P.id) && <button className="row" onClick={() => openSheet('guide', P.id)} data-act="look-guide"><IconHelp /><span className="grow"><b>How {aOf(P.id)} works</b><small>A real page with every part explained</small></span></button>}
-      {PAGE_CHOICES[P.id].length > 0 && <div className="lbl">How this script’s pages are set out</div>}
+      {PAGE_CHOICES[P.id].length > 0 && <div className="lbl">{book ? 'How the chapters are numbered' : 'How this script’s pages are set out'}</div>}
       {CHOICES.filter((c) => PAGE_CHOICES[P.id].includes(c.k)).map((c) => {
         const set = !!pageSet?.[c.k];
         return <Toggle key={c.k} label={c.label} hint={c.hint} on={c.off ? !set : set} set={(v) => setPageChoice(c.k, c.off ? !v : v)} act={`page-${c.k}`} />;
@@ -238,14 +253,18 @@ const TP_FIELDS: { k: keyof TitlePage; label: string; many?: boolean }[] = [
 
 const ISSUE: { k: keyof TitlePage; label: string; many?: boolean } = { k: 'issue', label: 'Issue or volume (if it has one)' };
 
+const SUBTITLE: typeof ISSUE = { k: 'issue', label: 'Subtitle (if it has one)' };
+
 function Title() {
   const script = useApp((s) => s.script);
   const [tp, setTp] = useState<TitlePage>(() => ({ ...script!.titlePage }));
-  const comic = script?.format === 'comic';
+  const comic = script?.format === 'comic', book = script?.format === 'book';
+  // A book has a subtitle, and seldom a credit line or a source: those stay where something is written in them.
+  const rest = TP_FIELDS.slice(1).filter((f) => !book || (f.k !== 'credit' && f.k !== 'source') || (f.k === 'source' && !!tp.source));
   const change = (k: keyof TitlePage, v: string) => { const next = { ...tp, [k]: v }; if (!next.issue) delete next.issue; setTp(next); setTitlePage(next); };
   return (
     <Sheet title="Title page">
-      {[TP_FIELDS[0], ...(comic || tp.issue ? [ISSUE] : []), ...TP_FIELDS.slice(1)].map((f) => (
+      {[TP_FIELDS[0], ...(book ? [SUBTITLE] : comic || tp.issue ? [ISSUE] : []), ...rest].map((f) => (
         <label key={f.k} className="field">
           <span>{f.label}</span>
           {f.many
@@ -253,6 +272,7 @@ function Title() {
             : <input value={tp[f.k] ?? ''} onChange={(e) => change(f.k, e.target.value)} />}
         </label>
       ))}
+      {book && <p className="hint">The manuscript shows your name and contact at the top left. The printed book and the e-book show the title, the subtitle and the author.</p>}
     </Sheet>
   );
 }
@@ -268,10 +288,10 @@ function NewScript() {
   const [start, setStart] = useState('blank');
   const STARTERS = PROFILES[format].starters;
   return (
-    <Sheet title="New script">
-      <form onSubmit={(e) => { e.preventDefault(); void createScript(title, STARTERS.find((s) => s.id === start)?.acts, format); }}>
+    <Sheet title="New script or book">
+      <form onSubmit={(e) => { e.preventDefault(); const s = STARTERS.find((x) => x.id === start); void createScript(title, s?.acts, format, s?.heads); }}>
         <label className="field"><span>Title</span><input autoFocus value={title} placeholder="Untitled" onChange={(e) => setTitle(e.target.value)} data-testid="new-title" /></label>
-        <label className="field"><span>Format</span>
+        <label className="field"><span>What you are writing</span>
           <select value={format} onChange={(e) => { setFormat(e.target.value as FormatId); setStart('blank'); }} data-testid="new-format">{FORMAT_IDS.map((id) => <option key={id} value={id}>{PROFILES[id].name}</option>)}</select>
         </label>
         <p className="hint" data-testid="new-format-about">{PROFILES[format].about}</p>
@@ -279,23 +299,43 @@ function NewScript() {
         <label className="field"><span>Start with</span>
           <select value={start} onChange={(e) => setStart(e.target.value)} data-testid="new-start">{STARTERS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </label>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}><button className="btn primary" type="submit">Start writing</button></div>
+        <div className="btns" style={{ justifyContent: 'flex-end' }}>
+          {format === 'book' && <button className="btn" type="button" onClick={() => void bringBook()} data-act="new-book-file">Bring in a Word or text file</button>}
+          <button className="btn primary" type="submit">Start writing</button>
+        </div>
       </form>
     </Sheet>
   );
 }
 
+/** Help for a book: at the top while one is open, further down otherwise. */
+const BookHelp = () => (
+  <>
+    <tr><td>Book</td><td>For a novel, a memoir or any other book. You write in a column of ordinary prose: <kbd>Enter</kbd> makes the next paragraph, and the first line is set in by itself. <b>Chapter</b> begins a chapter; its number is counted, and a title is up to you. In the middle of a paragraph it cuts the text there. <b>Break</b> is a pause between two moments, <b>Quote</b> a letter or a long quotation, <b>Verse</b> a line of a poem, <b>Centred</b> a line in the middle, <b>Heading</b> a heading inside a chapter. A part, over several chapters, is made on the outline or in the list at the left. Typed on a line of their own, <kbd># A title</kbd> makes a chapter and <kbd>* * *</kbd> a break.</td></tr>
+    <tr><td>Book: quotes, dashes, slanted words</td><td>Straight quotation marks turn into curly ones as you type, in the way of the book’s language, and two hyphens into a dash. One undo puts back what you typed, and the switch is in Look. <b>I</b> and <b>B</b> by the kinds of text make words slanted or bold: the ones you chose, or the word the caret is in. The faint marks around them show where they begin and end, and are never printed.</td></tr>
+    <tr><td>Book: chapters</td><td>The chapters are listed in the menu, or at the left on a PC, with their words. Drag one to move it with all its text. A chapter’s card holds what happens in it, how far along it is, a target in words, and <b>Join with the one before</b>. The board, the outline and the beats are the same ones scripts have.</td></tr>
+    <tr><td>Book target</td><td>In the menu. How many words the book should come to and the day it should be finished; it tells you how many words a day that means. A target for each chapter is on the same sheet, or on the chapter’s card.</td></tr>
+    <tr><td>Before and after the story</td><td>In the menu. Copyright page, dedication, epigraph, foreword, prologue, epilogue, thanks, about the author. Each is a chapter with a name of its own and no number, put where it belongs. The app knows these by their English names. The title page and the contents are made for you.</td></tr>
+    <tr><td>The pages of a book</td><td>The page button at the top. <b>Printed book</b> shows facing pages exactly as they will be in the PDF; <b>Manuscript</b> shows the typed pages for an agent. Press a line to go there and write. <b>Set up and save</b> has the size of the page, the letters, the ornament and more.</td></tr>
+    <tr><td>Book: files</td><td>In Export. <b>Manuscript</b>, for Word or as a PDF: double spaced, your name, a word of the title and the page number on every page, each chapter on a new page. <b>Printed book</b>: the inside pages as a PDF in their real size, with a wider margin by the spine the thicker the book is. The cover for print is made elsewhere. <b>E-book</b>: an EPUB, with the cover picture you choose. Also a word-processor file, a web page, Markdown and plain text. A long book takes some seconds; you can stop it. If the letters have no shape for a character, a “?” is printed there and you are told how many.</td></tr>
+    <tr><td>Bringing a book in</td><td>New script or book, Book, <b>Bring in a Word or text file</b>. The chapters are found by their headings, by “Chapter One” or by plain numbers. You see what was found, and choose, before anything is made. The file itself is never changed.</td></tr>
+    <tr><td>Check the manuscript</td><td>In the menu while a book is open. Double spaces, a word twice in a row, straight quotes among curly ones, empty chapters, and a chapter much longer than the others. It counts slips and says nothing about your style.</td></tr>
+  </>
+);
+
 function Help() {
+  const book = useApp((s) => s.script?.format === 'book');
   return (
     <Sheet title="Help">
       <div className="help">
-        <p>Write in the page. The pill at the bottom says which element you are in; tap another to change it. On a PC the same buttons stand above the page.</p>
+        <p>Write in the page. The pill at the bottom says which {book ? 'kind of text' : 'element'} you are in; tap another to change it. On a PC the same buttons stand above the page.</p>
         <table><tbody>
+          {book && <BookHelp />}
           <tr><td><kbd>Enter</kbd></td><td>The next element: a heading leads to action, a name to what they say. On an empty line it steps back to action.</td></tr>
           <tr><td><kbd>Tab</kbd></td><td>Action becomes a character name. In a speech it adds a parenthetical. <kbd>Shift+Tab</kbd> goes the other way.</td></tr>
           <tr><td>Type <kbd>INT.</kbd> or <kbd>EXT.</kbd></td><td>The line becomes a scene heading. Places and times of day you used before are offered above the pill.</td></tr>
-          <tr><td>How this format works</td><td>In the menu, and beside the format in New script. A guide to screenplays, stage plays, sitcoms, radio shows and graphic novels: a real page with every part explained, which button makes each line, what readers expect, how long a script runs, common slips, and the words people use. Take the short tour opens a small practice script and goes through it with you, step by step; at the end you keep it or throw it away. It is offered once, the first time you start a script in a format. Tips on empty lines, in Look, turns the hints on the line you are on off or on.</td></tr>
-          <tr><td>Formats</td><td>A script can be a screenplay, a stage play, a multi-camera sitcom, a radio show or a graphic novel. Pick one in New script, or change it later in Look: every line is kept, only what the lines are called and how the page is set out changes. Stage play: acts and scenes centred, names centred, speeches the full width, stage directions set in, in brackets, with a clear line round them. Sitcom: speeches double-spaced with (HOW) run into them, action in capitals, scenes lettered A, B, C, who is in the scene listed under its heading, entrances and exits underlined, every act and scene on a new page. Radio show: the name at the left with the speech beside it, every speech and sound numbered down each page, sound and music on underlined lines. Graphic novel: page and panel headings are counted for you and count again when you move things, and each page says how many panels it has; a description, then numbered balloons, with CAPTION and SFX offered as names. The pill, the page view, the PDF, the word-processor file, the web page, the checker and the reports all follow the format. Scenes in a stage play or radio show are numbered for you too; type the word yourself (“SCENE 2, later”) and the line is left as you typed it.</td></tr>
+          <tr><td>How this format works</td><td>In the menu, and beside the format in New script. A guide to screenplays, stage plays, sitcoms, radio shows, graphic novels, game scripts and books: a real page with every part explained, which button makes each line, what readers expect, how long a script runs, common slips, and the words people use. Take the short tour opens a small practice script and goes through it with you, step by step; at the end you keep it or throw it away. It is offered once, the first time you start a script in a format. Tips on empty lines, in Look, turns the hints on the line you are on off or on.</td></tr>
+          <tr><td>Formats</td><td>A script can be a screenplay, a stage play, a multi-camera sitcom, a radio show, a graphic novel, a game script or a book. Pick one in New script, or change it later in Look: every line is kept, only what the lines are called and how the page is set out changes. Stage play: acts and scenes centred, names centred, speeches the full width, stage directions set in, in brackets, with a clear line round them. Sitcom: speeches double-spaced with (HOW) run into them, action in capitals, scenes lettered A, B, C, who is in the scene listed under its heading, entrances and exits underlined, every act and scene on a new page. Radio show: the name at the left with the speech beside it, every speech and sound numbered down each page, sound and music on underlined lines. Graphic novel: page and panel headings are counted for you and count again when you move things, and each page says how many panels it has; a description, then numbered balloons, with CAPTION and SFX offered as names. The pill, the page view, the PDF, the word-processor file, the web page, the checker and the reports all follow the format. Scenes in a stage play or radio show are numbered for you too; type the word yourself (“SCENE 2, later”) and the line is left as you typed it.</td></tr>
           <tr><td>How the pages are set out</td><td>Look has the choices your format has. Screenplay: bold or plain headings. Stage play: pages numbered 16, or I-2-16. Sitcom: the list of who is in each scene, and the underlined entrances and exits, on or off. To write that list yourself, make the first action line one in brackets: (NORA, SAM). Radio show: numbered cues, or plain scenes with no numbers. Graphic novel: balloon numbers, and the title and writer on every sheet, on or off; names above the balloons, or beside them. None of them changes a word you wrote.</td></tr>
           <tr><td>Stage play: cast page and songs</td><td>Cast, place and time, in the menu, makes the page after the title page. It lists everyone who speaks, with what their character card says; change the words or the order, or leave someone off. For a song, put the caret in a speech and tap Sung on the pill: the line prints in capitals, set in. <kbd>Enter</kbd> goes on to the next line of the song. A sung line starts with <kbd>~</kbd> in the script; the mark never prints.</td></tr>
           <tr><td>Graphic novel: the script page</td><td>Every page of the comic starts a new sheet, with a heading like PAGE FOUR (FIVE PANELS). Panels count from 1 on each page, and so do the balloons. Type <kbd>Spread</kbd> as a page’s heading for one picture over two pages: it becomes PAGES TWO AND THREE, and should begin on an even page. A quiet count under a line, and Check the format, say when a balloon, panel or page holds more than is comfortable. Those are habits, not rules.</td></tr>
@@ -349,6 +389,7 @@ function Help() {
           <tr><td>Game script: line ids and voices</td><td>Every spoken line and every choice has a short id that never changes and is never used again, whatever you edit or move. Voice files and translations are named after it. Show the line ids, in Look, puts them beside the lines and in the margin in print. Export has a recording script with a part for each actor, and a list of every line for Excel or any spreadsheet with a column for a translation.</td></tr>
           <tr><td>Game script: barks</td><td>Short lines people say while the player does something else. Name a scene <kbd>Barks:</kbd> and a place. In it, say when on a What Happens line (<kbd>When: the player stands still</kbd>), then the speaker and the line. Barks stand apart on the map and are not part of the play-through.</td></tr>
           <tr><td>Game script: for the people who build it</td><td>Export has Ink and Yarn Spinner files with the scenes, choices, conditions and endings in them. Words that mean something to those tools are written so that they stay your words. A Final Draft or Fountain file keeps where choices lead, but the conditions only as words you can read.</td></tr>
+          {!book && <BookHelp />}
           <tr><td>Check the format</td><td>In the menu. First, what to put right before you send the script: a missing name or contact, no cast page in a play, a script much longer than usual. Then it lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself. It goes by the script’s format: only a screenplay or a sitcom is asked for INT. or EXT., a radio show is told about a sound line that says only “noises” or “effects”, and a comic is checked for empty pages and panels.</td></tr>
           <tr><td>Breakdown</td><td>In the menu, or Needs on a scene's card. Write down what each scene needs (props, wardrobe, vehicles, extras, effects, sound and more). The speaking cast is read from the script. The whole list saves as text or a PDF.</td></tr>
           <tr><td>Go to, bookmarks, notes</td><td>In the menu. Type a scene number, or “page 30”, to go there. A bookmark keeps a named place on the line you are on. Every note in the script is listed, and each can be filed as Fix, Research, Idea, Question or Cut?</td></tr>
@@ -361,7 +402,8 @@ function Help() {
           <tr><td>Locations</td><td>Pitch and production. A card for each place named in a scene heading: address, contact, getting in, when it is free, notes, and the scenes set there. Rename this place changes every heading and moves the card. If you retype a heading yourself, the old card is listed under Cards with no scene now, where you can move it to the new name. The report saves as a PDF or as text.</td></tr>
           <tr><td>Header, footer and CONTINUED</td><td>Export, or Pitch and production. A line above and below each script page, with the title, date, page, draft or revision filled in, and (CONTINUED) and CONTINUED: where a scene runs over a page. They print in the margins, so the page count never changes; they show in the page view and the PDF. All off until you turn them on. CONTINUED is for a screenplay or a sitcom. A new sitcom starts with a header that prints its title and draft.</td></tr>
           <tr><td>Research</td><td>On a scene’s card, or Pitch and production. Links and pictures kept with a scene, never printed. A link opens in your browser. A picture is made smaller and kept on this device and in backup files; pictures do not travel with Sync (links and the pictures’ names do), so on your other device the scene says how many pictures are elsewhere.</td></tr>
-          <tr><td>Starting a script</td><td>New script asks for a format, then can start blank or with the acts that kind of script usually has (a feature, a TV hour or half-hour, a short, a play in one to three acts, a sitcom with cold open and tag, a radio episode, a comic issue) already laid out as sections.</td></tr>
+          <tr><td>Letters and licences</td><td>Courier Prime, Inter, Literata, EB Garamond and Tinos are free letters under the SIL Open Font License. The places where long words may be cut come from the hyphen package (ISC licence) and the patterns made for TeX. The licences are inside the app.</td></tr>
+          <tr><td>Starting a script</td><td>New script asks for a format, then can start blank or with the acts that kind of script usually has (a feature, a TV hour or half-hour, a short, a play in one to three acts, a sitcom with cold open and tag, a radio episode, a comic issue, a novel in three parts) already laid out as sections.</td></tr>
           <tr><td>Groups</td><td>A character card has a line for groups, in any words you choose, with commas. Reports, Groups then shows how much of the talk each group gets.</td></tr>
           <tr><td>Sync</td><td>In the menu, Sync and backup. Your scripts travel between phone and PC through a private GitHub repo that only you can open; the sheet walks you through setting it up. Press Sync now on one device, then on the other, or turn on Sync by itself and it runs when the app opens and when you come back to it. If both devices changed different lines of one scene, both changes are kept. If both changed the same line, the newer one goes into the script and the other version of the scene is kept as a take on that scene and under Kept copies. If one device deleted something the other was still writing, it stays.</td></tr>
           <tr><td>Backup</td><td>Save a backup makes one file with everything, with a password if you want one. There is no way to reset a forgotten password. Open a backup adds what is in it to what is here. Backups from the old Scriptwright open too.</td></tr>
@@ -395,12 +437,14 @@ const FrontSheet = lazy(() => import('../guide/FrontSheet'));
 const GameSheets = lazy(() => import('../game/LineSheet'));
 const StoryCheck = lazy(() => import('../game/CheckSheet'));
 const Reader = lazy(() => import('../comic/Reader'));
+const BookSheets = lazy(() => import('../book/Sheets'));
 const WaySheet = lazy(() => import('../comic/BookSheets').then((m) => ({ default: m.WaySheet })));
 const BookSheet = lazy(() => import('../comic/BookSheets').then((m) => ({ default: m.BookSheet })));
 
 export function Sheets() {
-  const sheet = useApp((s) => s.sheet), arg = useApp((s) => s.sheetArg);
+  const sheet = useApp((s) => s.sheet), arg = useApp((s) => s.sheetArg), book = useApp((s) => s.script?.format === 'book');
   if (sheet === 'look') return <Look />;
+  if (((sheet === 'files' || sheet === 'check' || sheet === 'reports') && book) || sheet === 'target' || sheet === 'matter' || sheet === 'bookout' || sheet === 'bookread') return <Suspense fallback={null}><BookSheets /></Suspense>;
   if (sheet === 'files') return <Files />;
   if (sheet === 'title') return <Title />;
   if (sheet === 'new') return <NewScript />;

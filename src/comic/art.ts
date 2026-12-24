@@ -31,13 +31,13 @@ function paper(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext
   return [c, g];
 }
 /** A picked picture, scaled down, with a very small copy for the lists. The reading is done beside the app's own work wherever the browser can. */
-export async function shrinkArt(file: Blob): Promise<Pick<Picture, 'w' | 'h' | 'data' | 'small'>> {
+export async function shrinkArt(file: Blob, most = ART_MAX): Promise<Pick<Picture, 'w' | 'h' | 'data' | 'small'>> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     // Only its size is read here; the picture itself is not unpacked yet.
     await new Promise<void>((done, fail) => { img.onload = () => done(); img.onerror = () => fail(new Error('picture')); img.src = url; });
-    const W = img.naturalWidth, H = img.naturalHeight, { w, h } = fitSize(W, H, ART_MAX), [c, g] = paper(w, h);
+    const W = img.naturalWidth, H = img.naturalHeight, { w, h } = fitSize(W, H, most), [c, g] = paper(w, h);
     let drawn = false;
     if (W * H <= HUGE && typeof createImageBitmap === 'function') {
       try {
@@ -57,8 +57,8 @@ export async function shrinkArt(file: Blob): Promise<Pick<Picture, 'w' | 'h' | '
   } finally { URL.revokeObjectURL(url); }
 }
 /** Keeps a picture on this device and answers what the script holds of it. */
-export async function keepArt(scriptId: string, file: File): Promise<ArtRef> {
-  const pic: Picture = { id: uid(), scriptId, sceneId: ART_OF, ...(await shrinkArt(file)), at: now() };
+export async function keepArt(scriptId: string, file: File, most?: number): Promise<ArtRef> {
+  const pic: Picture = { id: uid(), scriptId, sceneId: ART_OF, ...(await shrinkArt(file, most)), at: now() };
   await putPicture(pic);
   remember(pic);
   return { id: pic.id, name: file.name.replace(/\.[^.]+$/, '').slice(0, 60) };

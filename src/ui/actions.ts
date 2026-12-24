@@ -82,7 +82,9 @@ function relayout(): void {
   const blocks = editor.peek();
   // Enter, Tab and dual dialogue follow the script's format.
   const profile = profileOf(script?.format, script?.pageSet);
+  const turned = !!editor.profile.prose !== !!profile.prose;
   editor.profile = profile;
+  if (turned) editor.redraw(); // slanted words are drawn as such in a book only
   app.setState({
     blocks,
     layout: paginate(blocks, { paper: script?.paper, lock: script?.lockedPages, format: script?.format, set: script?.pageSet, game: script?.game }),
@@ -166,8 +168,10 @@ export async function openScript(id: string): Promise<void> {
   await show(s);
 }
 
-export async function createScript(title: string, acts: readonly string[] = [], format?: FormatId): Promise<void> {
-  const s = newScript(title.trim() || 'Untitled', acts.length ? acts.flatMap((a) => [makeBlock('section', a), makeBlock('scene', '')]) : undefined);
+/** `heads`: the headings each act begins with (one with no words, left out), or those of the whole script where it has no acts. */
+export async function createScript(title: string, acts: readonly string[] = [], format?: FormatId, heads: readonly string[] = ['']): Promise<void> {
+  const under = () => heads.flatMap((h) => [makeBlock('scene', h), ...(profileOf(format).prose ? [makeBlock('action', '')] : [])]);
+  const s = newScript(title.trim() || 'Untitled', acts.length ? acts.flatMap((a) => [makeBlock('section', a), ...under()]) : profileOf(format).prose ? under() : undefined);
   const f = tidyFormat(format);
   if (f) s.format = f;
   // A sitcom's pages say which episode and which draft they are; Export, Header and footer changes it.
@@ -240,13 +244,13 @@ export async function refreshFromStore(always = false): Promise<void> {
 }
 
 /** A change to the script that is not in its blocks: the title page, the paper size. */
-export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks' | 'schedule' | 'places' | 'print' | 'pitch' | 'pageSet' | 'front' | 'comic' | 'game'>>): void {
+export function updateScript(change: Partial<Pick<Script, 'title' | 'titlePage' | 'paper' | 'format' | 'scenes' | 'beats' | 'beatTemplate' | 'revisions' | 'lockedPages' | 'pins' | 'voices' | 'plots' | 'cast' | 'bookmarks' | 'schedule' | 'places' | 'print' | 'pitch' | 'pageSet' | 'front' | 'comic' | 'game' | 'book'>>): void {
   const st = app.getState();
   if (!st.script) return;
   const script = { ...st.script, ...change };
   if (!script.format) delete script.format;
   // Left out while there is nothing in them, so a script that never used them is stored as it always was.
-  for (const k of ['schedule', 'places', 'print', 'pitch', 'pageSet', 'front', 'comic', 'game'] as const) if (script[k] === undefined) delete script[k];
+  for (const k of ['schedule', 'places', 'print', 'pitch', 'pageSet', 'front', 'comic', 'game', 'book'] as const) if (script[k] === undefined) delete script[k];
   app.setState({ script });
   dirty();
   relayout();
@@ -355,7 +359,7 @@ export function setFormat(id: FormatId): void {
     const r = asLinks(editor.getBlocks(), app.getState().script?.game, now());
     if (r) { setGame(r.game, { blocks: r.blocks }); toast('This is now a game script. Lines that said where the story goes are links now; Undo gives back the words.'); return; }
   }
-  toast(`This is now a ${p.name.toLowerCase()}. Nothing was changed in your lines.`);
+  toast(`This is now a ${p.name.toLowerCase()}. Nothing was changed in your ${p.prose ? 'words' : 'lines'}.`);
 }
 
 // ---------- files in and out ----------
@@ -373,13 +377,16 @@ export function scriptFromFile(file: PickedFile): Script {
   return looksGame(s.blocks) ? asGame(s) : s;
 }
 
-export async function importFile(file: PickedFile): Promise<void> {
+/** `asScript`: a text or Word file is read as a script without asking whether it is a book. */
+export async function importFile(file: PickedFile, asScript = false): Promise<void> {
   // A backup is not one script: it is merged into everything here (src/ui/syncing.ts).
   if (!file.bytes && (await hooks.backupFile(file.text))) return;
   // A reader's notes go into the script they were written on (src/ui/desk.ts).
   if (!file.bytes && (await hooks.notesFile(file.text))) return;
   // A Word file from before 2007 (.doc) is not a zip and cannot be read here.
   if (!file.bytes && /\.doc$/i.test(file.name)) { toast('Old Word files (.doc) cannot be read. Open it in Word and save it as .docx first.'); platform().buzz('reject'); return; }
+  // Prose in a Word or a text file may be a book: what was found in it is shown before anything is made (src/ui/book.ts).
+  if (!asScript && (await hooks.bookFile(file).catch(() => false))) return;
   try {
     const word = isZip(file.bytes);
     const s = file.bytes ? (word ? await hooks.docxFile(file) : await hooks.pdfFile(file)) : scriptFromFile(file);
@@ -531,7 +538,7 @@ export function addSceneAfter(afterId: string | null, heading = ''): string {
   apply(r.blocks);
   return r.scene.id;
 }
-export function addAct(beforeId: string | null, title: string): void { apply(structure.addSection(editor.getBlocks(), beforeId, title.trim() || 'New act').blocks); }
+export function addAct(beforeId: string | null, title: string): void { apply(structure.addSection(editor.getBlocks(), beforeId, title.trim() || (editor.profile.prose ? 'New part' : 'New act')).blocks); }
 export function deleteUnit(id: string): void {
   const s = app.getState().script;
   // A link to it remembers what it was called.
@@ -620,7 +627,7 @@ const blockById = (id: string) => editor.getBlocks().find((b) => b.id === id);
 export function keepLineTake(blockId: string): void {
   const b = blockById(blockId);
   if (!b) return;
-  if (!b.text.trim()) { toast('Write the line first.'); return; }
+  if (!b.text.trim()) { toast('Write something there first.'); return; }
   const next = takes.keepLineTake(b);
   if (next === b) { toast('This wording is already kept.'); return; }
   replaceBlock(next);
@@ -679,7 +686,7 @@ export function mergeTake(sceneId: string, takeId: string, pick: ('mine' | 'thei
   apply(structure.replaceScene(blocks, sceneId, r.blocks));
   carryTo(sceneId, structure.sceneBlocks(blocks, sceneId), r.meta.takes![r.meta.takes!.length - 1]);
   openSheet('takes', sceneId);
-  toast('Merged. The scene as it was is kept as a take.');
+  toast(`Merged. The ${editor.profile.unit[0]} as it was is kept as a take.`);
   platform().buzz('confirm');
 }
 export function dropSceneTake(sceneId: string, takeId: string): void {
@@ -730,6 +737,8 @@ export const hooks = {
   wrote: (_before: readonly Block[], _after: readonly Block[]) => {}, bootMore: async (_firstRun: boolean) => {},
   /** Filled in by src/ui/desk.ts: a reader's notes file. Answers true when the file was one (whether or not its script is here). */
   notesFile: async (_text: string): Promise<boolean> => false,
+  /** Filled in by src/ui/book.ts: a Word or text file that reads like a book. Answers true when it is being shown to the writer. */
+  bookFile: async (_file: PickedFile): Promise<boolean> => false,
   /** Filled in by src/ui/kit.ts: the bin's count for the menu; a Word file into a script; words written (for a sprint). */
   binChanged: async () => {},
   docxFile: async (_file: PickedFile): Promise<Script> => { throw new Error('That file could not be read.'); },

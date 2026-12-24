@@ -6,13 +6,20 @@ export interface PickedFile { name: string; text: string; bytes?: Uint8Array }
 /** Whether these bytes start like a zip, which is what a Word file (.docx) is. */
 export const isZip = (bytes: Uint8Array | undefined): boolean => !!bytes && bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
 
+/** The words of a text file. Older Windows programs wrote them in other ways than UTF-8: those are read too, so no curly quote or accent is lost. */
+export function textOf(bytes: Uint8Array): string {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return new TextDecoder('windows-1252').decode(bytes); }
+}
+
 /** A picked file from its bytes: read as text, or kept as bytes when it is a PDF or a zip. */
 export function picked(name: string, bytes: Uint8Array): PickedFile {
   if (isZip(bytes)) return { name, text: '', bytes };
   // "%PDF" near the start (a few bytes may come before it).
   let pdf = false;
   for (let i = 0; i < Math.min(bytes.length - 4, 1024) && !pdf; i++) pdf = bytes[i] === 0x25 && bytes[i + 1] === 0x50 && bytes[i + 2] === 0x44 && bytes[i + 3] === 0x46;
-  return pdf ? { name, text: '', bytes } : { name, text: new TextDecoder('utf-8').decode(bytes) };
+  return pdf ? { name, text: '', bytes } : { name, text: textOf(bytes) };
 }
 
 /** A file in the folder the app keeps by itself. `at` is when it was last written (ms), 0 when the device does not say. */

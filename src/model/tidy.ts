@@ -1,6 +1,7 @@
 // Repairs any script read from storage, a backup or an older version, so old saves always open.
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
+import { goalOf, tidyBook } from './book';
 import { tidyFormat } from './formats';
 import { tidyGame } from './game';
 import { tidyPlan } from './planner';
@@ -126,6 +127,8 @@ export function tidyScript(raw: unknown): Script {
         });
         if (shots.length) sm.shots = shots;
       }
+      const goal = goalOf(m.goal);
+      if (goal) sm.goal = goal;
       if (typeof m.timed === 'number' && m.timed > 0) sm.timed = Math.round(m.timed);
       if (Array.isArray(m.plots)) { const pl = m.plots.filter((x): x is string => typeof x === 'string' && !!x); if (pl.length) sm.plots = [...new Set(pl)]; }
       if (Array.isArray(m.items)) {
@@ -240,7 +243,7 @@ export function tidyScript(raw: unknown): Script {
   }
   if (isObj(p.pageSet)) {
     const ps: PageSet = {};
-    for (const k of ['plainHeads', 'actPages', 'sceneStyle', 'noWho', 'noEntrances', 'noNumbers', 'noHeader', 'namesBeside', 'lineIds'] as const) if (p.pageSet[k] === true) ps[k] = true;
+    for (const k of ['plainHeads', 'actPages', 'sceneStyle', 'noWho', 'noEntrances', 'noNumbers', 'noHeader', 'namesBeside', 'lineIds', 'chapterWords', 'chapterPlain', 'noChapterNo'] as const) if (p.pageSet[k] === true) ps[k] = true;
     if (Object.keys(ps).length) s.pageSet = ps;
   }
   if (isObj(p.front)) {
@@ -258,6 +261,8 @@ export function tidyScript(raw: unknown): Script {
   if (plan) s.comic = plan;
   const game = tidyGame(p.game, safeId, t);
   if (game) s.game = game;
+  const book = tidyBook(p.book);
+  if (book) s.book = book;
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
   if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? safeId(x) : null));

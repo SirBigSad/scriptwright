@@ -5,7 +5,7 @@ import type { Block, BlockType } from '../model/ast';
 import type { PageLayout } from '../pagination/paginate';
 import type { SceneRow } from '../model/rules';
 import type { Profile } from '../model/formats';
-import { autoHeads, headJoin, headRest, isLyric, isPrinted, whoLine } from '../model/formats';
+import { profileOf, autoHeads, headJoin, headRest, isLyric, isPrinted, whoLine } from '../model/formats';
 import { BALLOON, wordsIn } from '../model/comic';
 import { hintFor } from '../model/hints';
 import { depths, lineIds, lineNotes } from '../model/game';
@@ -81,7 +81,7 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     marked.set(el, { P, b, num, no, head, contd, story });
     setAttr(el, 'data-n', num);
     setAttr(el, 'data-contd', contd ? '1' : null);
-    setAttr(el, 'data-pre', head ? (b.text.trim() || (own && (b.type === 'shot' || b.type === 'scene')) ? `${head}${headJoin(head)}` : head) : null);
+    setAttr(el, 'data-pre', head ? (b.text.trim() || (own && (b.type === 'shot' || b.type === 'scene')) ? `${head}${P.prose ? '' : headJoin(head)}` : head) : null);
     setAttr(el, 'data-no', no && `${no}.`);
     // A comic page marked as a spread by the one word: its heading says PAGES already.
     setAttr(el, 'data-mark', head && b.text.trim() && !headRest(head, b.text) ? '1' : null);
@@ -119,7 +119,8 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     const y = inside ? el.offsetTop + el.offsetHeight : el.offsetTop - 10;
     html += `<div class="pgmark${inside ? ' in' : ''}" style="top:${y}px"><span>${inside ? '↓ ' : ''}${esc(label)}</span></div>`;
   };
-  for (const pg of layout.pages) {
+  // A book has no page breaks here: its pages are the printed ones, under Pages.
+  if (!P.prose) for (const pg of layout.pages) {
     const first = pg.rows.find((r) => r.kind !== 'blank');
     const id = first ? (first.kind === 'dual' ? first.l?.blockId ?? first.r?.blockId : first.blockId) : null;
     if (id) mark(id, pg.n, layout.start.get(id) !== pg.n);
@@ -174,7 +175,7 @@ export function Editor({ hidden, zoom }: { hidden: boolean; zoom?: number }) {
   }, [reading, layout]);
   const fade = useApp((s) => s.settings.focusFade);
   const typewriter = useApp((s) => s.settings.typewriter);
-  const textSize = useApp((s) => s.settings.textSize);
+  const textSize = useApp((s) => s.settings.textSize), book = useApp((s) => s.script?.format === 'book'), lang = useApp((s) => (s.script?.format === 'book' ? s.script.book?.lang ?? 'en-US' : undefined));
 
   useLayoutEffect(() => {
     editor.mount(rootRef.current!);
@@ -184,7 +185,7 @@ export function Editor({ hidden, zoom }: { hidden: boolean; zoom?: number }) {
   // A script was opened: put it on the page.
   useLayoutEffect(() => {
     const s = useApp.getState().script;
-    if (s) { editor.load(s.blocks, sideOf(s)); scrollRef.current!.scrollTop = 0; }
+    if (s) { editor.profile = profileOf(s.format, s.pageSet); editor.load(s.blocks, sideOf(s)); scrollRef.current!.scrollTop = 0; }
   }, [loadToken]);
 
   // Keep the caret in sight: above the pill, or held at one height in typewriter mode.
@@ -233,9 +234,9 @@ export function Editor({ hidden, zoom }: { hidden: boolean; zoom?: number }) {
 
   return (
     <div ref={scrollRef} className={`scroll${fade ? ' fade' : ''}`} style={hidden ? { display: 'none' } : undefined} data-testid="write-view">
-      <div className="paper" style={zoom && zoom !== 1 ? { '--ts': String((textSize / 100) * zoom) } as React.CSSProperties : undefined}>
+      <div className={`paper${book ? ' prose' : ''}`} style={zoom && zoom !== 1 ? { '--ts': String((textSize / 100) * zoom) } as React.CSSProperties : undefined}>
         <div ref={marksRef} className="marks" onClick={(e) => { const id = (e.target as HTMLElement).closest<HTMLElement>('[data-pin]')?.dataset.pin; if (id) openSheet('ink', `pin|${id}`); }} />
-        <div ref={rootRef} className="script" role="textbox" aria-multiline="true" aria-label="Script" data-testid="script" />
+        <div ref={rootRef} className="script" role="textbox" aria-multiline="true" aria-label={book ? 'Book' : 'Script'} lang={lang} spellCheck data-testid="script" />
       </div>
     </div>
   );

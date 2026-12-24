@@ -3,6 +3,10 @@
 @font-face { font-family: "Courier Prime"; src: url("/fonts/CourierPrime-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: block; }
 @font-face { font-family: "Courier Prime"; src: url("/fonts/CourierPrime-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: block; }
 @font-face { font-family: "Courier Prime"; src: url("/fonts/CourierPrime-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: "Literata"; src: url("/fonts/Literata-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: "Literata"; src: url("/fonts/Literata-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: "Literata"; src: url("/fonts/Literata-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: "Literata"; src: url("/fonts/Literata-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: block; }
 @font-face { font-family: "Inter"; src: url("/fonts/Inter.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 
 /* The three papers. Terracotta, sage and slate are the only accents. */
@@ -163,6 +167,46 @@ button:disabled { opacity: .35; cursor: default; }
 .lineid { position: absolute; right: calc(8px + var(--safe-r)); transform: translateY(-100%); font: calc(10.5px * var(--ts, 1))/1.5 "Courier Prime", monospace; color: var(--ink-2); }
 .sheet-page .idmark { font-size: 12px; color: var(--ink-2); }
 
+/* A book: prose in a reading face on a narrow column, set as a page of a novel is. */
+.paper.prose { width: min(100%, 43em); padding: 34px calc(24px + var(--safe-r)) 45vh calc(24px + var(--safe-l)); font-family: "Literata", Georgia, serif; font-size: calc(18px * var(--ts, 1)); line-height: 1.62; font-kerning: normal; }
+.script[data-fmt="book"] .b { min-height: 1.62em; margin: 0; width: auto; text-transform: none; }
+.script[data-fmt="book"] .b[data-t="action"] + .b[data-t="action"], .script[data-fmt="book"] .b[data-t="action"] + .b[data-t="note"] + .b[data-t="action"] { text-indent: 1.6em; }
+.script[data-fmt="book"] .b[data-t="scene"] { margin: 5.2em 0 2.4em; text-align: center; font-weight: 400; font-size: 1.55em; line-height: 1.3; min-height: 1.3em; text-wrap: balance; }
+.script[data-fmt="book"] .b[data-t="scene"]:first-child, .script[data-fmt="book"] .b[data-t="section"]:first-child { margin-top: 1.6em; }
+.script[data-fmt="book"] .b[data-t="section"] + .b[data-t="scene"] { margin-top: 2.6em; }
+/* The number the app counts stands small above the title; with no title it is the title. */
+.script[data-fmt="book"] .b[data-t="scene"][data-pre]::before { content: attr(data-pre); display: block; margin-bottom: .8em; font: 600 calc(11.5px * var(--ts, 1))/1.4 "Inter", system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; color: var(--ink-2); }
+.script[data-fmt="book"] .b[data-t="scene"][data-pre]:has(> br:only-child):not(.cur)::before { margin: 0 0 -1.3em; font: 400 1em/1.3 "Literata", Georgia, serif; letter-spacing: 0; text-transform: none; color: inherit; }
+.script[data-fmt="book"] .b.cur[data-t="scene"]:has(> br:only-child)::after { content: "Title, if it has one"; display: block; margin-top: -1.3em; color: var(--ink-3); pointer-events: none; }
+.script[data-fmt="book"] .b[data-t="scene"][data-tip]:not([data-pre])::before { position: static; }
+.script[data-fmt="book"] .b[data-t="section"] { margin: 6em 0 2em; text-align: center; font: 400 2em/1.3 "Literata", Georgia, serif; color: inherit; }
+.script[data-fmt="book"] .b[data-t="shot"] { margin: 1.8em 0 .5em; font-weight: 700; }
+.script[data-fmt="book"] .b[data-t="transition"] { margin: 1.1em 0; text-align: center; letter-spacing: .35em; }
+.script[data-fmt="book"] .b[data-t="transition"]:has(> br:only-child)::before { content: "✻ ✻ ✻"; position: absolute; left: 0; right: 0; color: var(--ink-2); font-size: .8em; line-height: 2; pointer-events: none; }
+.script[data-fmt="book"] .b[data-t="character"] { margin: .8em 0; text-align: center; }
+.script[data-fmt="book"] .b[data-t="character"] + .b[data-t="character"] { margin-top: -.8em; }
+.script[data-fmt="book"] .b[data-t="dialogue"] { margin: 0 2em; font-size: .95em; }
+.script[data-fmt="book"] .b[data-t="paren"] { margin-left: 2.4em; padding-left: 1.6em; text-indent: -1.6em; }
+.script[data-fmt="book"] .b:not([data-t="dialogue"]) + .b[data-t="dialogue"], .script[data-fmt="book"] .b[data-t="dialogue"] + .b[data-t="action"],
+.script[data-fmt="book"] .b:not([data-t="paren"]) + .b[data-t="paren"], .script[data-fmt="book"] .b[data-t="paren"] + .b[data-t="action"] { margin-top: 1em; }
+.script[data-fmt="book"] .b[data-t="dialogue"] + .b[data-t="dialogue"] { text-indent: 1.6em; }
+.script[data-fmt="book"] .b[data-t="note"] { margin: 1em 0; line-height: 1.45; text-indent: 0; }
+.script[data-fmt="book"] .b[data-omit] { text-decoration: none; opacity: .5; }
+/* *Slanted* and **bold** words look it, with their marks still there, but faint. */
+.em-i { font-style: italic; } .em-b { font-weight: 700; } .em-u { text-decoration: underline; text-underline-offset: .15em; }
+.em .mk { color: var(--ink-3); font-style: normal; font-weight: 400; opacity: .55; }
+.theme-contrast .em .mk { opacity: 1; }
+.pill .t-italic, .pill .t-bold { font: 700 calc(17px * var(--ts, 1)) "Literata", Georgia, serif !important; min-width: 40px; }
+.pill .t-italic { font-style: italic !important; font-weight: 400 !important; }
+.suggest.prose button { font-family: "Literata", Georgia, serif; }
+.is-book .field input, .is-book .field textarea, .is-book .scratch > textarea, .is-book .note textarea, .is-book .take .words, .is-book .mini, .is-book .row.hit .snip, .is-book .strip-main b { font-family: "Literata", Georgia, serif; }
+.is-book .card .head { font: 400 calc(16px * var(--ts, 1))/1.3 "Literata", Georgia, serif; text-transform: none; }
+.is-book .mini[data-t] { margin-left: 0; text-align: left; text-transform: none; }
+.is-book .row .n, .is-book .card .no, .is-book .ol-row .no { font-family: "Literata", Georgia, serif; }
+.script[data-fmt="book"] .b[data-t="synopsis"] { margin: 0 0 1.3em; font-size: .86em; line-height: 1.5; text-indent: 0; }
+.row .n.wd { width: auto; min-width: 34px; }
+.card-goal { position: absolute; left: 12px; right: 12px; bottom: 4px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--sage) calc(var(--done) * 100%), var(--line) 0); }
+
 /* Focus fade: everything but the line being written steps back. */
 .fade .script:focus .b { opacity: .32; }
 .fade .script:focus .b.cur { opacity: 1; }
@@ -255,6 +299,7 @@ button:disabled { opacity: .35; cursor: default; }
 @media (min-width: 900px) {
   .side { display: flex; flex-direction: column; flex: none; width: 300px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 6px 8px 24px calc(8px + var(--safe-l)); }
   .only-narrow { display: none !important; }
+  .paper.prose { padding: 64px 4.6em 45vh !important; }
   .paper { margin-top: 20px; margin-bottom: 0; padding-left: 9ch; padding-right: 6ch; box-shadow: 0 1px 0 var(--line), 0 8px 28px rgb(0 0 0 / .08); min-height: calc(100% - 20px); }
   .theme-black .paper { outline: 1px solid var(--line); }
   .b[data-n]::before { font-size: calc(14px * var(--ts, 1)); margin-right: 2ch; }

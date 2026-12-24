@@ -2,7 +2,8 @@ import { Editor } from '../editor/Editor';
 import { Pill } from '../editor/Pill';
 import { Component, Suspense, lazy, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { useWideUi, wideNow } from '../wide/load';
+import { useSideRoom, useWideUi, wideNow } from '../wide/load';
+import { bookWords } from '../model/book';
 import { openSheet, redo, setDrawer, setView, undo } from './actions';
 import { LockScreen, useSprintLeft } from '../features/KitSheets';
 import { RefDrawer } from '../features/RefDrawer';
@@ -22,6 +23,8 @@ const Planner = lazy(() => import('../comic/Planner'));
 // The branch map and the play-through of a game script, and the row of chips over its line buttons.
 const StoryMap = lazy(() => import('../game/Map'));
 const Play = lazy(() => import('../game/Play'));
+// The pages of a book: facing, as they are printed.
+const BookPages = lazy(() => import('../book/Pages'));
 const Coach = lazy(() => import('../guide/Coach'));
 
 function TopBar() {
@@ -50,7 +53,7 @@ function TopBar() {
       <div className="title">
         <b data-testid="title">{script?.title ?? ''}</b>
         {/* Two parts, so on a narrow screen with large text the page count gives way and "saved" is always whole. */}
-        <span className="status" data-testid="status"><span className="pg"><span className="pw">Page </span>{label} of {pages}</span><span className="sv">{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' || writing > 0 ? ' · saving…' : ' · saved'}</span></span>
+        <span className="status" data-testid="status">{script?.format === 'book' ? <span className="pg">{bookWords(blocks).toLocaleString()}{script.book?.goal ? ` of ${script.book.goal.toLocaleString()}` : ''}<span className="pw"> words</span></span> : <span className="pg"><span className="pw">Page </span>{label} of {pages}</span>}<span className="sv">{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' || writing > 0 ? ' · saving…' : ' · saved'}</span></span>
       </div>
       {left !== null && <button className="sprint-chip" aria-label={`Writing sprint: ${clock(left)} left. Opens the sprint.`} onClick={() => openSheet('sprint')} data-act="sprint-chip">{clock(left)}</button>}
       <button className="icon-btn only-wide" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={undo}><IconUndo /></button>
@@ -70,13 +73,14 @@ function ReadBar() {
   const readState = useApp((s) => s.readState);
   const reading = useApp((s) => s.reading);
   const blocks = useApp((s) => s.blocks);
+  const book = useApp((s) => s.script?.format === 'book');
   const i = blocks.findIndex((b) => b.id === reading);
   let who = 'Narrator';
   if (i >= 0 && blocks[i].type === 'dialogue') for (let k = i - 1; k >= 0; k--) if (blocks[k].type === 'character') { who = blocks[k].text.replace(/\s*\(.*$/, ''); break; }
   return (
     <div className="dock">
-      <div className="pill readbar" role="toolbar" aria-label="Table read" data-testid="readbar">
-        <span className="who">{readState === 'paused' ? 'Paused' : who}</span>
+      <div className="pill readbar" role="toolbar" aria-label={book ? 'Read aloud' : 'Table read'} data-testid="readbar">
+        <span className="who">{readState === 'paused' ? 'Paused' : book ? 'Reading' : who}</span>
         {readState === 'paused'
           ? <button className="on" onClick={resumeRead} data-act="read-resume">Go on</button>
           : <button onClick={pauseRead} data-act="read-pause">Pause</button>}
@@ -128,21 +132,21 @@ function Shell() {
   const coach = useApp((s) => !!s.coach);
   // The PC workspace, in a wide window: bars and panels round the same page. The Editor keeps its
   // place in this tree when a window is made wide or narrow, so nothing typed is ever loaded again.
-  const wide = useWideUi();
+  const wide = useWideUi(), room = useSideRoom(), book = useApp((s) => s.script?.format === 'book');
   if (!ready) return null;
   return (
     <>
     {/* While locked, everything behind the lock screen is out of reach of taps, keys and screen readers. */}
-    <div className={wide ? 'app pc' : 'app'} inert={locked}>
+    <div className={`app${wide ? ' pc' : ''}${book ? ' is-book' : ''}`} inert={locked}>
       {wide ? <wide.Bar /> : <TopBar />}
       <div className="body">
-        {wide ? <wide.Side /> : <aside className="side"><Panel /></aside>}
+        {wide ? <wide.Side /> : room ? <aside className="side"><Panel /></aside> : null}
         <main className={`main${refOpen && !wide ? ' with-ref' : ''}`}>
           <div className="halves">
             <div className="stage">
               {coach && !locked ? <Suspense fallback={null}><Coach /></Suspense> : null}
               <Editor hidden={view !== 'write'} zoom={wide ? zoom / 100 : undefined} />
-              {view === 'pages' && (wide ? <wide.PagesArea /> : <PageView />)}
+              {view === 'pages' && (wide ? <wide.PagesArea /> : book ? <Suspense fallback={null}><BookPages /></Suspense> : <PageView />)}
               {view === 'board' && (wide ? <wide.BoardArea /> : <Board />)}
               {view === 'planner' && <Suspense fallback={null}>{wide ? <wide.PlannerArea /> : <Planner />}</Suspense>}
               {view === 'story' && <Suspense fallback={null}>{wide ? <wide.StoryArea /> : <StoryMap />}</Suspense>}

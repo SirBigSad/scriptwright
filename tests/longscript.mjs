@@ -69,6 +69,32 @@ export function longGame(scenes = 300) {
   return { ...script('long-game', 'The Long Game', blocks, 'game'), game: { vars, lines } };
 }
 
+/** A novel of `words` words, about 3,700 to a chapter: talk, short paragraphs, long ones, breaks, a letter here and there, and a few words in italics. */
+export function longNovel(words = 150000) {
+  n = 0;
+  const blocks = [], low = (s) => s[0] + s.slice(1).toLowerCase(), who = NAMES.map(low);
+  const more = ['There had been a winter, years ago, when the harbour froze and people walked out to the lighthouse with lanterns and came back quieter than they went', 'It is a strange thing to be waited for by somebody who will not say so', 'The rain had thinned to something you could only see against the lamps', 'Every house on the hill had one window lit, and in every window somebody was looking at the same dark piece of water', 'What she remembered afterwards was not the noise but the moment before it, when the whole street seemed to draw breath', 'He had the *particular* patience of a man who has already decided', 'Nothing in the ledger was wrong, exactly; it was only that every sum had been made to come out even'];
+  let k = 0, count = 0, seed = 7;
+  const roll = (m) => { seed = (seed * 48271) % 2147483647; return seed % m; };
+  const put = (type, text) => { count += text.split(/\s+/).filter(Boolean).length; blocks.push(block(type, text)); };
+  for (let c = 0; count < words; c++) {
+    if (c % 14 === 0) blocks.push(block('section', `Part ${['One', 'Two', 'Three', 'Four', 'Five'][c / 14] ?? c / 14 + 1}`));
+    blocks.push(block('scene', c % 3 ? `The ${low(PLACES[c % PLACES.length]).toLowerCase()}` : ''));
+    for (const until = count + 3700; count < until && count < words; k++) {
+      const a = who[roll(6)], b = who[roll(6)];
+      if (roll(17) === 0) { blocks.push(block('transition', '')); continue; }
+      if (roll(41) === 0) { put('dialogue', `Dear ${a}, ${more[roll(7)][0].toLowerCase()}${more[0].slice(1)}. ${SAYS[roll(5)]}`); continue; }
+      if (roll(3)) { put('action', `“${SAYS[roll(5)]}” ${a} ${DOES[roll(5)]}.${roll(2) ? ` “${SAYS[roll(5)]}”` : ''}`); continue; }
+      const text = [];
+      for (let q = 2 + roll(6); q > 0; q--) text.push(roll(3) ? `${more[roll(7)]}.` : `${b} ${DOES[roll(5)]}.`);
+      put('action', text.join(' '));
+    }
+  }
+  // One paragraph of several thousand words, as some books have.
+  put('action', Array.from({ length: 160 }, (_, i) => `${more[i % 7]}.`).join(' '));
+  return script('long-novel', 'The Long Novel', blocks, 'book');
+}
+
 /** The scripts as a backup file the app opens with Open a file. */
 export function asBackup(scripts) {
   return JSON.stringify({ app: 'scriptwright', kind: 'backup', v: 2, at: AT, device: 'Long-script check', library: { scripts, shows: [], scratch: [], sketches: [], deleted: {} } });

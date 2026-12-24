@@ -79,7 +79,7 @@ export function addBookmark(name: string): void {
   if (!st.script || !b) return;
   const mark: Bookmark = { id: uid(), blockId: b.id, name: name.trim() || b.text.trim().slice(0, 40) || 'Bookmark', rev: 1, updatedAt: now() };
   updateScript({ bookmarks: [...st.script.bookmarks, mark] });
-  toast('Bookmark kept on the line you are on.');
+  toast(st.script.format === 'book' ? 'Bookmark kept on this paragraph.' : 'Bookmark kept on the line you are on.');
 }
 export function dropBookmark(id: string): void {
   const s = app.getState().script;
@@ -88,7 +88,7 @@ export function dropBookmark(id: string): void {
 export function goToPlace(query: string): boolean {
   const st = app.getState();
   const hit = goTo(editor.getBlocks(), st.layout, query, !!st.layout?.profile.letters);
-  if (!hit) { toast('There is no scene or page with that number.'); return false; }
+  if (!hit) { toast(st.script?.format === 'book' ? 'There is no chapter with that number or title.' : 'There is no scene or page with that number.'); return false; }
   closeSheet();
   goToBlock(hit.blockId);
   toast(hit.what);

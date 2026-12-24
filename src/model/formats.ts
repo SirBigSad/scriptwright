@@ -6,9 +6,11 @@ import { EMPTY_ENTER, ENTER, TRANSITIONS, charName, scenes, suggest } from './ru
 import type { SceneRow, Suggestion } from './rules';
 import { GO as GO_TO, depths, gameHeads, gameWritten, sceneNames } from './game';
 import type { GameData } from './game';
+import { MATTER, bookHeads, chapterNumbers, isBreak, roleOf } from './book';
+import type { NumberStyle } from './book';
 
-export type FormatId = 'screenplay' | 'stage' | 'sitcom' | 'radio' | 'comic' | 'game';
-export const FORMAT_IDS: readonly FormatId[] = ['screenplay', 'stage', 'sitcom', 'radio', 'comic', 'game'];
+export type FormatId = 'screenplay' | 'stage' | 'sitcom' | 'radio' | 'comic' | 'game' | 'book';
+export const FORMAT_IDS: readonly FormatId[] = ['screenplay', 'stage', 'sitcom', 'radio', 'comic', 'game', 'book'];
 
 /** The kinds of block that can be printed. Acts (sections) print only where the format says so. */
 export type PrintedType = 'scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot' | 'section';
@@ -58,7 +60,7 @@ export interface AutoHead {
   holds?: [string, string];
 }
 
-export interface Starter { id: string; name: string; acts: string[] }
+export interface Starter { id: string; name: string; acts: string[]; /** The headings under every act, or of the whole where there are no acts. Left out: one empty one. */ heads?: string[] }
 
 export interface Profile {
   id: FormatId;
@@ -105,6 +107,8 @@ export interface Profile {
   actPages?: boolean;
   /** The id of every spoken line and choice stands in the left margin. */
   ids?: boolean;
+  /** A book: written as prose, with how its chapters are numbered. Nothing goes in brackets or capitals by itself, and speech is not told from who says it. */
+  prose?: NumberStyle;
   /** Said in Look: what changed in how this format prints, when an older script may count differently now. */
   changed?: string;
   transitions: readonly string[];
@@ -308,10 +312,38 @@ export const GAME: Profile = {
   fileNote: 'each scene as a scene heading and each choice as a shot, with their numbers, where they lead and their conditions written out in words, and what happens as action. The line ids and the branch map are not in the file',
 };
 
-export const PROFILES: Record<FormatId, Profile> = { screenplay: SCREENPLAY, stage: STAGE, sitcom: SITCOM, radio: RADIO, comic: COMIC, game: GAME };
+/** A novel or any other book of prose. The figures here are its pages as a typed manuscript; the printed book is set by src/book. */
+export const BOOK: Profile = {
+  id: 'book', name: 'Book', about: 'A novel, a memoir or any other book: parts and chapters, prose that reads like a page of a book, and its own manuscript, printed pages and e-book.',
+  el: {
+    scene: { name: 'Chapter', short: 'Chapter', hint: '', left: 1.5, width: 60, before: 4, align: 'center', newPage: true },
+    action: { name: 'Paragraph', short: 'Prose', hint: '', left: 1.5, width: 60, before: 1, double: true },
+    character: { name: 'Centred Line', short: 'Centred', hint: 'A line in the middle', left: 1.5, width: 60, before: 1, align: 'center' },
+    paren: { name: 'Verse', short: 'Verse', hint: 'A line of a poem or a song', left: 2.0, width: 50, before: 1 },
+    dialogue: { name: 'Quote or Letter', short: 'Quote', hint: 'A letter, a quotation, a page of a diary', left: 2.0, width: 50, before: 1, double: true },
+    transition: { name: 'Scene Break', short: 'Break', hint: '', left: 1.5, width: 60, before: 1, align: 'center' },
+    shot: { name: 'Subheading', short: 'Heading', hint: 'A heading inside the chapter', left: 1.5, width: 60, before: 2, bold: true },
+    section: { name: 'Part', short: 'Part', hint: 'Part One', left: 1.5, width: 60, before: 4, align: 'center', newPage: true },
+  },
+  printSection: true,
+  enter: { ...ENTER, character: 'action', paren: 'paren', dialogue: 'dialogue', transition: 'action', shot: 'action', section: 'scene' },
+  emptyEnter: { dialogue: 'action', paren: 'action', character: 'action', shot: 'action' },
+  beside: false, prose: 'digits', auto: { scene: { word: 'Chapter', style: 'digits' } },
+  dual: false, contd: false, intExt: false, sceneNumbers: false,
+  transitions: [], cueNames: [], shotStarts: [], unit: ['chapter', 'chapters'],
+  length: { say: 'Count words, not pages. A novel for adults is often 70,000 to 100,000 words, a short one from 40,000; a fantasy can be longer, a book for children much shorter.' },
+  starters: [
+    { id: 'blank', name: 'A blank page', acts: [] },
+    { id: 'framed', name: 'Prologue, chapters, epilogue', acts: [], heads: ['Prologue', '', 'Epilogue'] },
+    { id: 'parts', name: 'A novel in three parts', acts: ['Part One', 'Part Two', 'Part Three'] },
+  ],
+  fileNote: 'the parts as sections, each chapter as a scene heading with its number written out, and everything else as action, breaks as * * * in the middle',
+};
+
+export const PROFILES: Record<FormatId, Profile> = { screenplay: SCREENPLAY, stage: STAGE, sitcom: SITCOM, radio: RADIO, comic: COMIC, game: GAME, book: BOOK };
 
 /** The formats that have a guide (src/guide). */
-export const GUIDED: readonly FormatId[] = ['screenplay', 'stage', 'sitcom', 'radio', 'comic', 'game'];
+export const GUIDED: readonly FormatId[] = ['screenplay', 'stage', 'sitcom', 'radio', 'comic', 'game', 'book'];
 
 /** A profile with the writer's own choices put in. */
 function chosen(P: Profile, set: PageSet): Profile {
@@ -319,6 +351,7 @@ function chosen(P: Profile, set: PageSet): Profile {
   if (P.id === 'stage') return { ...P, actPages: true };
   if (P.id === 'sitcom') return { ...P, who: !set.noWho, entrances: !set.noEntrances };
   if (P.id === 'comic') { const c = set.namesBeside ? COMIC_BESIDE : P; return { ...c, number: set.noNumbers ? undefined : c.number, header: !set.noHeader }; }
+  if (P.id === 'book') return { ...P, prose: set.noChapterNo ? 'none' : set.chapterPlain ? 'plain' : 'words' };
   // Line ids in the margin: only the page itself knows them (pagination/paginate.ts).
   if (P.id === 'game') return { ...P, ids: true };
   // Radio in scenes: no numbers, the names on the left edge, speeches wider, sound in plain capitals.
@@ -331,7 +364,7 @@ function chosen(P: Profile, set: PageSet): Profile {
   };
 }
 /** Which of the choices mean something in each format. */
-export const PAGE_CHOICES: Record<FormatId, readonly (keyof PageSet)[]> = { screenplay: ['plainHeads'], stage: ['actPages'], sitcom: ['noWho', 'noEntrances'], radio: ['sceneStyle'], comic: ['noNumbers', 'noHeader', 'namesBeside'], game: ['lineIds'] };
+export const PAGE_CHOICES: Record<FormatId, readonly (keyof PageSet)[]> = { screenplay: ['plainHeads'], stage: ['actPages'], sitcom: ['noWho', 'noEntrances'], radio: ['sceneStyle'], comic: ['noNumbers', 'noHeader', 'namesBeside'], game: ['lineIds'], book: ['chapterWords', 'chapterPlain', 'noChapterNo'] };
 // One object per set of choices: wrapped lines are remembered by profile (pagination/paginate.ts).
 const variants = new Map<string, Profile>();
 
@@ -350,9 +383,9 @@ export function profileOf(id: unknown, set?: PageSet): Profile {
   return v;
 }
 /** What a part of the script and a line that groups parts are called, for sentences: "page" and "chapter" in a comic. */
-export function wordsOf(P: Profile): { one: string; many: string; One: string; Many: string; act: string; Act: string } {
-  const up = (s: string) => s.replace(/^./, (c) => c.toUpperCase()), [one, many] = P.unit, act = P.id === 'comic' || P.id === 'game' ? 'chapter' : 'act';
-  return { one, many, One: up(one), Many: up(many), act, Act: up(act) };
+export function wordsOf(P: Profile): { one: string; many: string; One: string; Many: string; act: string; Act: string; /** What the whole of it is called: a script, or a book. */ doc: string; Doc: string } {
+  const up = (s: string) => s.replace(/^./, (c) => c.toUpperCase()), [one, many] = P.unit, act = P.id === 'comic' || P.id === 'game' ? 'chapter' : P.id === 'book' ? 'part' : 'act';
+  return { one, many, One: up(one), Many: up(many), act, Act: up(act), ...(P.id === 'book' ? { doc: 'book', Doc: 'Book' } : { doc: 'script', Doc: 'Script' }) };
 }
 /** A stored format id put right: undefined for a screenplay, so old saves and new ones read the same. */
 export function tidyFormat(id: unknown): Exclude<FormatId, 'screenplay'> | undefined {
@@ -407,6 +440,7 @@ const spans = (p: Profile, b: Block): 1 | 2 => (p.auto.shot && p.auto.scene && i
  */
 export function autoHeads(blocks: readonly Block[], p: Profile, full = false, game?: GameData): Map<string, string> {
   if (p.id === 'game') return !p.auto.scene ? new Map() : gameHeads(blocks, game, full);
+  if (p.prose) return bookHeads(blocks, p.prose);
   const out = new Map<string, string>();
   const { scene, shot } = p.auto;
   if (!scene && !shot) return out;
@@ -450,8 +484,23 @@ export const headJoin = (auto: string): string => (auto.endsWith('.') ? ' ' : ':
 /** The blocks with their counted headings written into the words, for a file that has no formats. */
 export function writtenOut(blocks: readonly Block[], p: Profile, game?: GameData): Block[] {
   if (p.id === 'game') return gameWritten(blocks, game);
+  if (p.prose) return proseWritten(blocks, p);
   const heads = autoHeads(blocks, p);
   return heads.size ? blocks.map((b) => (heads.has(b.id) ? { ...b, text: headLine(heads.get(b.id), b.text) } : b)) : blocks.slice();
+}
+
+/**
+ * A book for a file that knows only screenplays. A quotation, a verse or a centred line there would be
+ * read as somebody speaking, so each goes in as an ordinary line; no word is changed or left out.
+ */
+function proseWritten(blocks: readonly Block[], p: Profile): Block[] {
+  const heads = autoHeads(blocks, p);
+  return blocks.map((b): Block => {
+    if (b.type === 'scene') return heads.has(b.id) ? { ...b, text: headLine(heads.get(b.id), b.text) } : b;
+    if (b.type === 'transition') return { ...b, type: 'action', text: `> ${isBreak(b.text) ? '* * *' : b.text} <` };
+    if (b.type === 'character') return b.text.trim() ? { ...b, type: 'action', text: `> ${b.text.trim()} <` } : { ...b, type: 'action' };
+    return b.type === 'dialogue' || b.type === 'paren' || b.type === 'shot' ? { ...b, type: 'action' } : b;
+  });
 }
 
 /** A game script whose numbers, links and conditions already stand in the words. */
@@ -470,6 +519,12 @@ export function forFile(script: Script, P: Profile): { script: Script; P: Profil
 export function scenesFor(blocks: readonly Block[], p: Profile): SceneRow[] {
   const rows = scenes(blocks, !!p.letters);
   const heads = autoHeads(blocks, p);
+  if (p.prose) {
+    // A chapter goes by its title, or by its number where it has none. Nobody "speaks" in it.
+    const nos = chapterNumbers(blocks);
+    for (const r of rows) { const t = blocks[r.i].text.replace(/[*_]/g, '').trim(); r.n = nos.has(r.id) ? String(nos.get(r.id)) : ''; r.head = t || heads.get(r.id) || ''; r.who = []; }
+    return rows;
+  }
   if (heads.size && p.id !== 'game') for (const r of rows) if (heads.has(r.id)) r.head = headLine(heads.get(r.id), r.head);
   // A game's scene goes by its own name: its number always stands beside it. Barks are not counted.
   if (p.id === 'game') { const names = sceneNames(blocks); rows.forEach((r, k) => { r.n = names[k].n; r.head = blocks[r.i].text.trim(); }); }
@@ -489,6 +544,11 @@ export function suggestFor(p: Profile, blocks: readonly Block[], i: number): Sug
   if (p.id === 'screenplay') return suggest(blocks, i);
   const b = blocks[i];
   if (!b) return [];
+  if (p.prose) {
+    // The names a book has for its other pages, once the first letters of one are there.
+    const s = b.text.trim().toLowerCase();
+    return b.type === 'scene' && s.length > 1 ? MATTER.filter((m) => m.name.toLowerCase().startsWith(s) && m.name.toLowerCase() !== s && roleOf(m.name).role !== 'chapter').slice(0, 4).map((m) => ({ text: m.name, label: m.name })) : [];
+  }
   if (b.type === 'character') {
     const names = suggest(blocks, i);
     const fixed = starts(p.cueNames, b.text).filter((f) => !names.some((n) => n.text === f.text));

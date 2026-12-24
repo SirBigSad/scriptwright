@@ -13,6 +13,8 @@ import {
 import { toggleScenePlot } from '../ui/more';
 import { Sheet, Toggle } from '../ui/Sheets';
 import { useApp } from '../ui/state';
+import { chapters, goalOf } from '../model/book';
+import { joinWithPrevious } from '../ui/book';
 import { sceneBlocks } from './structure';
 import { TEMPLATES } from './templates';
 
@@ -58,13 +60,13 @@ function SceneCard({ id }: { id: string }) {
   const blocks = useApp((s) => s.blocks);
   const scenes = useApp((s) => s.scenes);
   const head = blocks.find((b) => b.id === id);
-  const P = profileOf(script.format), W = wordsOf(P), comic = P.id === 'comic', game = P.id === 'game';
-  if (!head) return <Sheet title={W.One}><p className="hint">This {W.one} is no longer in the script.</p></Sheet>;
+  const P = profileOf(script.format), W = wordsOf(P), comic = P.id === 'comic', game = P.id === 'game', book = P.id === 'book';
+  if (!head) return <Sheet title={W.One}><p className="hint">This {W.one} is no longer in the {W.doc}.</p></Sheet>;
   if (head.type === 'section') {
     return (
-      <Sheet title={comic ? 'Chapter' : 'Act or sequence'}>
+      <Sheet title={book ? 'Part' : comic ? 'Chapter' : 'Act or sequence'}>
         <Late key={id} label="Name" value={head.text} commit={(v) => renameUnit(id, v)} />
-        <p className="hint">{comic ? 'Deleting a chapter removes only its title line. The pages' : 'Deleting an act removes only its title line. The scenes'} under it stay.</p>
+        <p className="hint">{book ? 'Deleting a part removes only its title. The chapters' : comic ? 'Deleting a chapter removes only its title line. The pages' : 'Deleting an act removes only its title line. The scenes'} under it stay.</p>
         <div className="btns"><button className="btn danger" onClick={() => deleteUnit(id)}>Delete this title</button></div>
       </Sheet>
     );
@@ -74,9 +76,10 @@ function SceneCard({ id }: { id: string }) {
   const set = (change: Partial<SceneMeta>) => setSceneMeta(id, change);
   const k = scenes.findIndex((s) => s.id === id);
   return (
-    <Sheet title={`${W.One} ${row?.n ?? ''}`}>
-      <Late key={id + 'h'} label={comic ? 'Added to the heading' : game ? 'Name of the scene' : 'Heading'} value={head.text} placeholder={comic ? 'Spread, or a name of your own' : game ? 'The lamp room' : 'INT. PLACE - DAY'} commit={(v) => renameUnit(id, v)} testid="scene-heading" />
+    <Sheet title={book && !row?.n ? row?.head || W.One : `${W.One} ${row?.n ?? ''}`}>
+      <Late key={id + 'h'} label={book ? 'Title' : comic ? 'Added to the heading' : game ? 'Name of the scene' : 'Heading'} value={head.text} placeholder={book ? 'None, only its number' : comic ? 'Spread, or a name of your own' : game ? 'The lamp room' : 'INT. PLACE - DAY'} commit={(v) => renameUnit(id, v)} testid="scene-heading" />
       <Late key={id + 's'} label="What happens" value={m?.synopsis ?? ''} placeholder={row?.syn || 'One or two lines for the card.'} many commit={(v) => set({ synopsis: v })} testid="scene-synopsis" />
+      {book && <Late key={`${id}g`} label={`Target in words. It has ${(chapters(blocks).find((c) => c.id === id)?.words ?? 0).toLocaleString()} now`} value={m?.goal ? String(m.goal) : ''} placeholder="None" commit={(v) => set({ goal: goalOf(Number(v.replace(/[^\d]/g, ''))) })} testid="scene-goal" />}
       <div className="lbl">Colour</div>
       <Colors value={m?.color} set={(color) => set({ color })} />
       <div className="lbl">How far along</div>
@@ -104,13 +107,14 @@ function SceneCard({ id }: { id: string }) {
       <div className="btns">
         <button className="btn primary" onClick={() => { closeSheet(); goToBlock(id); }} data-act="scene-write">Write this {W.one}</button>
         <button className="btn" onClick={() => openSheet('takes', id)} data-act="scene-takes">Takes{m?.takes?.length ? ` (${m.takes.length})` : ''}</button>
-        <button className="btn" onClick={() => openSheet('shots', id)} data-act="scene-shots">{comic ? 'Shot list' : 'Shots'}{m?.shots?.length ? ` (${m.shots.length})` : ''}</button>
-        <button className="btn" onClick={() => openSheet('breakdown', id)} data-act="scene-breakdown">Needs{m?.items?.length ? ` (${m.items.length})` : ''}</button>
+        {!book && <button className="btn" onClick={() => openSheet('shots', id)} data-act="scene-shots">{comic ? 'Shot list' : 'Shots'}{m?.shots?.length ? ` (${m.shots.length})` : ''}</button>}
+        {!book && <button className="btn" onClick={() => openSheet('breakdown', id)} data-act="scene-breakdown">Needs{m?.items?.length ? ` (${m.items.length})` : ''}</button>}
         <button className="btn" onClick={() => openSheet('research', id)} data-act="scene-research">Research{(m?.links?.length ?? 0) + (m?.pics?.length ?? 0) ? ` (${(m?.links?.length ?? 0) + (m?.pics?.length ?? 0)})` : ''}</button>
         <button className="btn" disabled={k <= 0} onClick={() => nudgeScene(id, -1)}>Move earlier</button>
         <button className="btn" disabled={k < 0 || k >= scenes.length - 1} onClick={() => nudgeScene(id, 1)}>Move later</button>
+        {book && <button className="btn" disabled={k <= 0} onClick={() => joinWithPrevious(id)} data-act="scene-join">Join with the one before</button>}
       </div>
-      <Toggle label="Omitted" hint={`Keeps the ${W.one} number and prints OMITTED in its place.`} on={!!head.omitted} set={(v) => omitScene(id, v)} />
+      <Toggle label={book ? 'Left out' : 'Omitted'} hint={book ? 'It stays here, but is not counted, numbered or printed.' : `Keeps the ${W.one} number and prints OMITTED in its place.`} on={!!head.omitted} set={(v) => omitScene(id, v)} />
       <div className="btns"><button className="btn danger" onClick={() => deleteUnit(id)} data-act="scene-delete">Delete the {W.one}</button></div>
     </Sheet>
   );
@@ -144,16 +148,17 @@ function BeatCard({ id }: { id: string }) {
 
 // ---------- story templates ----------
 function Templates() {
+  const P = profileOf(useApp((s) => s.script?.format));
   const has = useApp((s) => (s.script?.beats.length ?? 0) > 0);
   return (
     <Sheet title="Story templates">
-      <p className="hint">A template puts its beats on the board, each with a line about what belongs there. On an empty script it also lays out the acts. The words are yours to change.</p>
+      <p className="hint">A template puts its beats on the board, each with a line about what belongs there. On an empty {P.prose ? 'book it also lays out the parts' : 'script it also lays out the acts'}. The words are yours to change.</p>
       {TEMPLATES.map((t) => (
         <div key={t.id} className="tpl" data-tpl={t.id}>
           <b>{t.name}</b><small>{t.beats.length} beats · {t.about}</small>
           <div className="btns">
             {has
-              ? <><button className="btn" onClick={() => applyTemplate(t.id, 'add')}>Add to my beats</button><button className="btn" onClick={() => { if (window.confirm('Replace the beats on the board with this template? Scenes are not touched.')) applyTemplate(t.id, 'replace'); }}>Replace my beats</button></>
+              ? <><button className="btn" onClick={() => applyTemplate(t.id, 'add')}>Add to my beats</button><button className="btn" onClick={() => { if (window.confirm('Replace the beats on the board with this template? ' + (P.prose ? 'Chapters' : 'Scenes') + ' are not touched.')) applyTemplate(t.id, 'replace'); }}>Replace my beats</button></>
               : <button className="btn primary" onClick={() => applyTemplate(t.id, 'replace')} data-act="use-template">Use this</button>}
           </div>
         </div>
@@ -180,10 +185,10 @@ function Takes({ sceneId }: { sceneId: string | null }) {
   const live = useMemo(() => (sceneId ? sceneBlocks(blocks, sceneId) : []), [blocks, sceneId]);
   return (
     <Sheet title="Takes">
-      <p className="hint">A take is another version kept beside the one in the script. Nothing is copied into the script until you choose it.</p>
+      <p className="hint">A take is another version kept beside the one in the {W.doc}. Nothing is copied into the {W.doc} until you choose it.</p>
       {lineHere && (
         <>
-          <div className="lbl">The line you are on</div>
+          <div className="lbl">The {script.format === 'book' ? 'paragraph' : 'line'} you are on</div>
           <div className="mini live" data-t={lineHere.type}>{lineHere.text || ' '}</div>
           {(lineHere.takes ?? []).map((t) => (
             <div key={t.id} className="take" data-take={t.id}>
@@ -199,13 +204,13 @@ function Takes({ sceneId }: { sceneId: string | null }) {
       )}
       {row && sceneId && (
         <>
-          <div className="lbl">{W.One} {row.n}: {row.head || `Untitled ${W.one}`}</div>
+          <div className="lbl">{row.n || script.format !== 'book' ? `${W.One} ${row.n}: ` : ''}{row.head || `Untitled ${W.one}`}</div>
           {(m?.takes ?? []).map((t) => {
             const n = changeCount(sceneDiff(live, t.blocks));
             return (
               <div key={t.id} className="take" data-take={t.id}>
                 <b>{t.label}{t.from === 'conflict' ? ' · from another device' : ''}</b>
-                <small>{day(t.createdAt)} · {n === 0 ? 'the same as the script' : `differs in ${n} ${n === 1 ? 'place' : 'places'}`}</small>
+                <small>{day(t.createdAt)} · {n === 0 ? `the same as the ${W.doc}` : `differs in ${n} ${n === 1 ? 'place' : 'places'}`}</small>
                 <div className="btns">
                   <button className="btn" disabled={n === 0} onClick={() => openSheet('merge', `${sceneId}|${t.id}`)} data-act="take-compare">Compare and merge</button>
                   <button className="btn" disabled={n === 0} onClick={() => switchTake(sceneId, t.id)} data-act="take-switch">Switch to it</button>
@@ -224,7 +229,7 @@ function Takes({ sceneId }: { sceneId: string | null }) {
 
 function Merge({ arg }: { arg: string }) {
   const [sceneId, takeId] = arg.split('|');
-  const script = useApp((s) => s.script)!;
+  const script = useApp((s) => s.script)!, W = wordsOf(profileOf(script.format));
   const blocks = useApp((s) => s.blocks);
   const take = script.scenes[sceneId]?.takes?.find((t) => t.id === takeId);
   const hunks = useMemo(() => (take ? sceneDiff(sceneBlocks(blocks, sceneId), take.blocks) : []), [blocks, sceneId, take]);
@@ -235,7 +240,7 @@ function Merge({ arg }: { arg: string }) {
   const theirs = pick.filter((p) => p === 'theirs').length;
   return (
     <Sheet title={`Compare with ${take.label}`}>
-      <p className="hint">Where the two differ, tap the version you want. Then merge. The scene as it is now is kept as a take, so nothing is lost.</p>
+      <p className="hint">Where the two differ, tap the version you want. Then merge. The {W.one} as it is now is kept as a take, so nothing is lost.</p>
       {hunks.map((h, i) => {
         if (h.kind === 'same') return <div key={i} className="same">{h.blocks.length === 1 ? h.blocks[0].text || '1 line the same' : `${h.blocks.length} lines the same`}</div>;
         const n = ++k;
@@ -243,7 +248,7 @@ function Merge({ arg }: { arg: string }) {
         const choose = (s: 'mine' | 'theirs') => setPick((p) => { const out = Array.from({ length: total }, (_, j) => p[j] ?? 'mine'); out[n] = s; return out; });
         return (
           <div key={i} className="hunk" data-hunk={n}>
-            <button className={`side${side === 'mine' ? ' on' : ''}`} aria-pressed={side === 'mine'} onClick={() => choose('mine')}><i>In the script</i><Mini blocks={h.mine} /></button>
+            <button className={`side${side === 'mine' ? ' on' : ''}`} aria-pressed={side === 'mine'} onClick={() => choose('mine')}><i>In the {W.doc}</i><Mini blocks={h.mine} /></button>
             <button className={`side${side === 'theirs' ? ' on' : ''}`} aria-pressed={side === 'theirs'} onClick={() => choose('theirs')} data-side="theirs"><i>{take.label}</i><Mini blocks={h.theirs} /></button>
           </div>
         );

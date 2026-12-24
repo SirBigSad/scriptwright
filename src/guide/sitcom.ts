@@ -29,7 +29,7 @@ export const SITCOM_GUIDE: Guide = {
     { id: 'lines', title: 'Making each line', parts: [
       { p: 'Write in ordinary letters. Capitals, underlines, double spacing and new pages are all put on when it prints. The buttons at the foot of the page on a phone, and above it on a PC, name the kinds.' },
       { kinds: true },
-      { p: 'An act is a line of its own. Choose one when you start in [menu:New script], under Start with.' },
+      { p: 'An act is a line of its own. Choose one when you start in [menu:New script or book], under Start with.' },
     ] },
     { id: 'shape', title: 'The shape of an episode', parts: [
       { list: [

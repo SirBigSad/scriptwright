@@ -15,7 +15,7 @@ import type { CharCard, Plot, Script } from '../model/ast';
 import { platform } from '../platform';
 import { deleteSnapshot, getSetting, listSnapshots, listVersions, putSetting, putSnapshot, sweepArt } from '../store/db';
 import type { Snapshot } from '../store/db';
-import { apply, closeSheet, editor, hooks, loadPdfFonts, openSheet, safeName, saveNow, setPlan, setSceneMeta, setSettings, toast, updateScript } from './actions';
+import { amendGame, apply, closeSheet, editor, hooks, loadPdfFonts, openSheet, safeName, saveNow, setPlan, setSceneMeta, setSettings, toast, updateScript } from './actions';
 import { NEWS } from './news';
 import { app } from './state';
 
@@ -41,14 +41,16 @@ let uncounted = false;
 /** Makes an older copy the script again. The script as it is now is kept as a snapshot first, and undo works. */
 export async function goBackTo(copy: Script, label: string): Promise<void> {
   await takeSnapshot(`Before going back to “${label}”`, true);
-  const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch, pageSet, front, comic } = copy;
+  const { title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch, pageSet, front, comic, game, book } = copy;
   // Going back is not a day's writing (or un-writing).
   uncounted = true;
   setRevision(revisions.active);
-  updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch, pageSet, front });
+  updateScript({ title, titlePage, paper, format, scenes, beats, beatTemplate, revisions, lockedPages, pins, voices, plots, cast, bookmarks, schedule, places, print, pitch, pageSet, front, book });
   setPlan(comic, { blocks: copy.blocks.slice() });
+  // Where the choices of a game script lead goes back with its lines.
+  if (game || app.getState().script?.game) { amendGame(game); updateScript({}); }
   closeSheet();
-  toast('The script is as it was then. How it was a moment ago is kept as a snapshot.');
+  toast('Everything is as it was then. How it was a moment ago is kept as a snapshot.');
   platform().buzz('confirm');
 }
 
@@ -82,7 +84,7 @@ export function renameCharacter(from: string, to: string): number {
   if (cast !== s.cast || voices !== s.voices) updateScript({ cast, voices });
   if (r.count) apply(r.blocks);
   const moved = cast !== s.cast;
-  toast(r.count ? `${a} is now ${b} in ${r.count} ${r.count === 1 ? 'place' : 'places'}. Undo puts the lines back.` : moved ? `${a}’s card is now ${b}’s. The name is not in the script.` : `${a} is not in the script.`);
+  toast(r.count ? `${a} is now ${b} in ${r.count} ${r.count === 1 ? 'place' : 'places'}. Undo puts the lines back.` : moved ? `${a}’s card is now ${b}’s. The name is not in the text.` : `${a} is not in the text.`);
   return r.count || (moved ? 1 : 0);
 }
 
@@ -115,7 +117,7 @@ export async function exportPlan(kind: 'cards' | 'beats' | 'outline'): Promise<v
     if (kind === 'outline') bytes = await linesPdf(`${script.title}: outline`, outlineLines(blocks, layout, script, profileOf(script.format)), fonts, script.paper);
     else {
       const cards = kind === 'cards' ? sceneCards(blocks, layout, script, profileOf(script.format)) : beatCards(blocks, script, !!profileOf(script.format).letters);
-      if (!cards.length) { toast(kind === 'cards' ? 'There are no scenes to print yet.' : 'There are no beats to print yet.'); return; }
+      if (!cards.length) { toast(kind === 'cards' ? `There are no ${profileOf(app.getState().script?.format).unit[1]} to print yet.` : 'There are no beats to print yet.'); return; }
       bytes = await cardsPdf(`${script.title}: ${kind === 'cards' ? 'scene cards' : 'beats'}`, cards, fonts, script.paper);
     }
     const r = await platform().saveBytes(`${safeName(script.title)} ${kind}.pdf`, 'application/pdf', bytes);

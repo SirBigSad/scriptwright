@@ -6,8 +6,9 @@ import { GUIDED, profileOf, wordsOf } from '../model/formats';
 import { backupDue } from '../features/stats';
 import { useDragSort } from '../planning/useDragSort';
 import { addAct, addSceneAfter, moveScene, openScript, openSheet, pickAndImport, removeScript, setView } from '../ui/actions';
-import { IconBranch, IconPlay, IconBug, IconCast, IconCheck, IconClock, IconClose, IconCompare, IconDesk, IconDrawer, IconExport, IconFind, IconGoal, IconGoto, IconHelp, IconList, IconLock, IconLook, IconMic, IconNote, IconOpen, IconPlot, IconPlus, IconRadar, IconReport, IconScript, IconSeries, IconSettings, IconSnap, IconSync, IconTitle, IconTools, IconTrash, IconVoice } from '../ui/icons';
+import { IconBranch, IconPlay, IconBug, IconCast, IconCheck, IconClock, IconClose, IconCompare, IconDesk, IconDrawer, IconExport, IconFind, IconGoal, IconGoto, IconHelp, IconList, IconLock, IconLook, IconMic, IconNote, IconOpen, IconPages, IconPlot, IconPlus, IconRadar, IconReport, IconScript, IconSeries, IconSettings, IconSnap, IconSync, IconTitle, IconTools, IconTrash, IconVoice } from '../ui/icons';
 import { openRelease, updateFound } from '../ui/kit';
+import { BOOK_NAMES, NOT_FOR_BOOKS } from '../model/bookwords';
 import { useApp } from '../ui/state';
 import type { Sheet } from '../ui/state';
 import { RUN, goScene, show, toggleReference } from './commands';
@@ -36,20 +37,20 @@ type SceneNav = Extract<NavRow, { kind: 'scene' }>;
 function sameRow(a: { r: SceneNav }, b: { r: SceneNav }): boolean {
   const x = a.r, y = b.r, rest = b as unknown as Record<string, unknown>;
   return Object.entries(a).every(([k, v]) => k === 'r' || Object.is(v, rest[k]))
-    && x.id === y.id && x.n === y.n && x.head === y.head && x.syn === y.syn && x.page === y.page && x.length === y.length && x.omitted === y.omitted
+    && x.id === y.id && x.words === y.words && x.n === y.n && x.head === y.head && x.syn === y.syn && x.page === y.page && x.length === y.length && x.omitted === y.omitted
     && x.panels.length === y.panels.length && x.panels.every((p, i) => p.id === y.panels[i].id && p.n === y.panels[i].n && p.text === y.panels[i].text);
 }
 const SceneRowView = memo(function SceneRowView({ r, m, on, panel, cls, auto, comic, none }: { r: SceneNav; m?: SceneMeta; on: boolean; /** The panel the caret is in, when this is its page. */ panel: string | null; cls: string; auto: boolean; comic: boolean; none: string }) {
   const line = m?.synopsis || r.syn;
   // A counted heading ("PAGE THREE") says nothing the number does not: the page's own summary stands there instead.
-  const main = auto ? line || r.panels[0]?.text || none : r.head || 'Untitled scene';
+  const main = auto ? line || r.panels[0]?.text || none : r.head || none;
   return (
     <div className={`nv-scene${on ? ' on' : ''}${r.omitted ? ' omitted' : ''}${cls}`} data-card-id={r.id} style={{ '--ribbon': m?.color ?? 'transparent' } as React.CSSProperties}>
       <button className="nv-row" onClick={() => goScene(r.id)} aria-current={on ? 'true' : undefined} data-nav={r.id} title={auto ? undefined : line || undefined}>
         <span className="n">{r.n}</span>
         {comic && <span className="page-thumb"><Suspense fallback={null}><PageThumb id={r.id} /></Suspense></span>}
-        <span className="grow"><b>{main}</b><small>{r.length}{m?.status ? ` · ${STATUS[m.status]}` : ''}{r.omitted ? ' · Omitted' : ''}</small></span>
-        {!auto && <span className="pg" title={`Starts on page ${r.page}`}>p. {r.page}</span>}
+        <span className="grow"><b>{main}</b><small>{r.length}{m?.goal && r.words !== undefined ? ` of ${m.goal.toLocaleString()}` : ''}{r.words !== undefined ? (r.words === 1 && !m?.goal ? ' word' : ' words') : ''}{m?.status ? ` · ${STATUS[m.status]}` : ''}{r.omitted ? (r.words !== undefined ? ' · Left out' : ' · Omitted') : ''}</small>{m?.goal && r.words !== undefined ? <i className="nv-goal" style={{ '--done': Math.min(1, r.words / m.goal) } as React.CSSProperties} /> : null}</span>
+        {!auto && r.page && <span className="pg" title={`Starts on page ${r.page}`}>p. {r.page}</span>}
       </button>
       {on && r.panels.length > 0 && (
         <div className="nv-panels">
@@ -87,13 +88,13 @@ function Scenes({ hidden }: { hidden: boolean }) {
       </div>
       <div className="nv-list scroll" ref={box} data-testid="scene-list" onPointerDown={drag.onPointerDown} onKeyDown={(e) => stepList(e, '.nv-row, .nv-panel, .nv-act')}
         onContextMenu={(e) => { const id = (e.target as HTMLElement).closest<HTMLElement>('[data-card-id]')?.dataset.cardId; if (id) openMenu(e, sceneMenu([id])); }}>
-        {rows.length === 0 && <p className="nv-none">{P.auto.scene ? `No ${many} yet.` : `No scenes yet. Start a line with ${P.intExt ? 'INT. or EXT.' : 'the kind Scene'}`}</p>}
+        {rows.length === 0 && <p className="nv-none">{P.prose ? 'No chapters yet. The + above makes one, and so does the word Chapter on a line of its own.' : P.auto.scene ? `No ${many} yet.` : `No scenes yet. Start a line with ${P.intExt ? 'INT. or EXT.' : 'the kind Scene'}`}</p>}
         {rows.length > 0 && shown.length === 0 && <p className="nv-none">Nothing matches “{q}”.</p>}
         {shown.map((r) => (r.kind === 'act'
           ? <button key={r.id} className={`nv-act${drag.cls(r.id)}`} data-card-id={r.id} onClick={() => goScene(r.id)}>{r.title}</button>
-          : <SceneRowView key={r.id} r={r} m={script?.scenes[r.id]} on={here.scene === r.id} panel={here.scene === r.id ? here.panel : null} cls={drag.cls(r.id)} auto={!!P.auto.scene && P.id !== 'game'} comic={P.id === 'comic'} none={`Empty ${one}`} />))}
+          : <SceneRowView key={r.id} r={r} m={script?.scenes[r.id]} on={here.scene === r.id} panel={here.scene === r.id ? here.panel : null} cls={drag.cls(r.id)} auto={!!P.auto.scene && P.id !== 'game' && !P.prose} comic={P.id === 'comic'} none={!!P.auto.scene && P.id !== 'game' && !P.prose ? `Empty ${one}` : `Untitled ${one}`} />))}
       </div>
-      <footer className="nv-foot"><button className="quiet" onClick={() => addAct(here.scene, '')} data-act="nav-act"><IconPlus />{wordsOf(P).Act} line before this {one}</button></footer>
+      <footer className="nv-foot"><button className="quiet" onClick={() => addAct(here.scene, '')} data-act="nav-act"><IconPlus />{P.prose ? 'New part before this chapter' : `${wordsOf(P).Act} line before this ${one}`}</button></footer>
     </section>
   );
 }
@@ -105,12 +106,12 @@ const when = (iso: string): string => {
 function Scripts({ hidden }: { hidden: boolean }) {
   const list = useApp((s) => s.list);
   const open = useApp((s) => s.script?.id);
-  const view = useApp((s) => s.settings.view);
+  const view = useApp((s) => s.settings.view), books = list.some((m) => m.format === 'book');
   return (
-    <section className="nv" id="nav-scripts" role="tabpanel" aria-label="Scripts" hidden={hidden}>
-      <header className="nv-head"><h2>Scripts</h2><span>{list.length}</span></header>
+    <section className="nv" id="nav-scripts" role="tabpanel" aria-label={books ? 'Scripts and books' : 'Scripts'} hidden={hidden}>
+      <header className="nv-head"><h2>{books ? 'Scripts and books' : 'Scripts'}</h2><span>{list.length}</span></header>
       <div className="nv-actions">
-        <button className="row" onClick={() => openSheet('new')} data-act="new"><IconPlus /><b className="grow">New script</b><Keys id="new" /></button>
+        <button className="row" onClick={() => openSheet('new')} data-act="new"><IconPlus /><b className="grow">New script or book</b><Keys id="new" /></button>
         <button className="row" onClick={() => void pickAndImport()} data-act="import"><IconOpen /><b className="grow">Open a file</b><Keys id="open" /></button>
         <button className={`row${view === 'series' ? ' on' : ''}`} onClick={() => setView('series')} data-act="series"><IconSeries /><b className="grow">Series</b><Keys id="view-series" /></button>
       </div>
@@ -125,7 +126,7 @@ function Scripts({ hidden }: { hidden: boolean }) {
           </div>
         ))}
       </div>
-      <p className="nv-none low">A script file dropped anywhere on the window opens too.</p>
+      <p className="nv-none low">A file dropped anywhere on the window opens too.</p>
     </section>
   );
 }
@@ -144,16 +145,17 @@ function Tools({ hidden }: { hidden: boolean }) {
   const found = updateFound();
   const stale = backupDue({ ...settings, backupAsked: null }, Date.now());
   const tip = useTip();
-  const row = (id: CommandId, act: string | undefined, name: string, icon: React.ReactNode, sheet: Exclude<Sheet, null> | (() => void), about: string, more: { says?: string; test?: string } = {}) => (
-    <button key={id} className="row" title={`${about}${tip(id, '').trim() ? ` ${tip(id, '').trim()}` : ''}`} onClick={() => (typeof sheet === 'function' ? sheet() : openSheet(sheet))} data-act={act}>
-      {icon}<b className="grow">{name}</b>{more.says !== undefined && <small data-testid={more.test}>{more.says}</small>}<Keys id={id} />
-    </button>
-  );
+  const B = P.id === 'book', target = useApp((s) => s.script?.book?.goal);
+  const row = (id: CommandId, act: string | undefined, name: string, icon: React.ReactNode, sheet: Exclude<Sheet, null> | (() => void), about: string, more: { says?: string; test?: string } = {}) => (B && NOT_FOR_BOOKS.has(id) ? null : <button key={id} className="row" title={`${B ? BOOK_NAMES[id]?.about?.concat('.') ?? about : about}${tip(id, '').trim() ? ` ${tip(id, '').trim()}` : ''}`} onClick={() => (typeof sheet === 'function' ? sheet() : openSheet(sheet))} data-act={act}>
+      {icon}<b className="grow">{B && id !== 'look' ? BOOK_NAMES[id]?.name ?? name : name}</b>{more.says !== undefined && <small data-testid={more.test}>{more.says}</small>}<Keys id={id} />
+    </button>);
   return (
     <section className="nv" id="nav-tools" role="tabpanel" aria-label="Tools" hidden={hidden}>
       <header className="nv-head"><h2>Tools</h2></header>
       <div className="nv-list scroll" onKeyDown={(e) => stepList(e, 'button.row')}>
-        <h3>This script</h3>
+        <h3>This {B ? 'book' : 'script'}</h3>
+        {B && row('novel-target', 'target', 'Book target', <IconGoal />, 'target', '', { says: target ? target.toLocaleString() : undefined })}
+        {B && row('novel-matter', 'matter', 'Before and after the story', <IconPages />, 'matter', '')}
         {row('title', 'title-page', 'Title page', <IconTitle />, 'title', 'Title, author and contact.')}
         {P.id === 'stage' && row('front', 'front', 'Cast, place and time', <IconCast />, 'front', 'The page after the title page.')}
         {row('export', 'export', 'Export', <IconExport />, 'files', P.id === 'game' ? 'PDF, Word, recording script, Excel, Ink, Yarn Spinner.' : 'PDF, Final Draft, Fountain, Word, web page.')}
@@ -176,7 +178,7 @@ function Tools({ hidden }: { hidden: boolean }) {
           {row('story-things', 'things', 'What the game remembers', <IconGoto />, 'things', 'Has the key, coins, a name.', { says: things ? `${things}` : undefined })}
           {row('story-check', 'story-check', 'Check the story', <IconCheck />, 'story', 'Dead ends, lost scenes, broken links.')}
         </>}
-        <h3>Making it</h3>
+        {!B && <h3>Making it</h3>}
         {row('breakdown', 'breakdown', 'Breakdown', <IconList />, 'breakdown', 'Props, wardrobe, vehicles, by scene.')}
         {row('desk', 'desk', 'Pitch and production', <IconDesk />, 'desk', 'Pitch page, reader’s copy, sides, stripboard, call sheets.')}
         {row('timing', 'timing', 'Timing', <IconClock />, 'timing', 'Running time and a stopwatch.')}
@@ -208,7 +210,7 @@ export function Side() {
   const kept = useApp((s) => s.keptCount);
   const due = kept > 0 || backupDue({ ...stale, backupAsked: null }, Date.now()) !== null;
   const tabs: { id: NavTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'scenes', label: cap(profileOf(format).unit[1]), icon: <IconList /> }, { id: 'scripts', label: 'Scripts', icon: <IconScript /> }, { id: 'tools', label: 'Tools', icon: <IconTools /> },
+    { id: 'scenes', label: cap(profileOf(format).unit[1]), icon: <IconList /> }, { id: 'scripts', label: format === 'book' ? 'Books' : 'Scripts', icon: <IconScript /> }, { id: 'tools', label: 'Tools', icon: <IconTools /> },
   ];
   return (
     <>

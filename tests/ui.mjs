@@ -13,6 +13,7 @@ import { fakeHub } from './fakehub.mjs';
 import { checkDesk, checkGuides } from './guides.mjs';
 import { checkBook } from './book.mjs';
 import { checkGame } from './game.mjs';
+import { checkNovel } from './novel.mjs';
 import { checkPlanner } from './planner.mjs';
 
 const require = createRequire(import.meta.url);
@@ -708,7 +709,14 @@ const run = async () => {
       syncNow: async () => { await pg.click('[data-act=sync-now]'); await pg.waitForSelector('[data-testid=syncing]', { state: 'detached' }); await pg.waitForSelector('[data-testid=sync-note]'); },
       lines: () => pg.$$eval('[data-testid=script] > .b', (els) => els.map((e) => `${e.dataset.t}|${e.textContent}`)),
       saved: () => pg.waitForFunction(() => /saved/.test(document.querySelector('[data-testid=status]').textContent)),
-      scripts: () => pg.$$eval('[data-testid=script-list] b', (els) => els.map((e) => e.textContent)),
+      // On a phone the list is only there while the menu is open: it is opened to be read, and put away again.
+      scripts: async () => {
+        const shut = !wide && !(await pg.$('[data-testid=drawer]'));
+        if (shut) await menuOf();
+        const list = await pg.$$eval('[data-testid=script-list] b', (els) => els.map((e) => e.textContent));
+        if (shut) { await pg.mouse.click(W - 6, H / 2); await pg.waitForSelector('[data-testid=drawer]', { state: 'detached' }); }
+        return list;
+      },
       open: async (title) => { await menuOf(); await pg.click(`${scope} [data-testid=script-list] button.row:has-text("${title}")`); await pg.waitForFunction((t) => document.querySelector('[data-testid=title]')?.textContent === t, title); },
     };
   };
@@ -848,7 +856,7 @@ const run = async () => {
   pc.once('dialog', (d) => d.accept());
   await B.menu();
   await pc.click(`${scope} [aria-label="Delete Test Draft"]`);
-  await pc.waitForFunction(() => ![...document.querySelectorAll('[data-testid=script-list] b')].some((e) => e.textContent === 'Test Draft'));
+  await pc.waitForFunction(() => { const l = [...document.querySelectorAll('[data-testid=script-list] b')]; return l.length > 0 && !l.some((e) => e.textContent === 'Test Draft'); });
   if (!wide) { await pc.mouse.click(W - 6, H / 2); await pc.waitForSelector('[data-testid=drawer]', { state: 'detached' }); }
   await B.sync(); await B.syncNow(); await B.close();
   ok(!Object.values(hub.files()).some((t) => t.includes('"title":"Test Draft"')), 'a script deleted on one device leaves the repo');
@@ -1941,7 +1949,7 @@ const run = async () => {
   await KT.menu();
   const [wch] = await Promise.all([kt.waitForEvent('filechooser'), kt.click(`${scope} [data-act=import]`)]);
   await wch.setFiles(wordFile);
-  await kt.waitForFunction(() => document.querySelectorAll('[data-testid=script-list] b').length >= 3);
+  for (let i = 0; i < 40 && (await KT.scripts()).length < 3; i++) await kt.waitForTimeout(100);
   await kt.waitForFunction(() => document.querySelector('[data-testid=title]')?.textContent === 'Kit Draft');
   await kt.waitForTimeout(200);
   eq((await KT.lines()).map((l) => l.trimEnd()), before8.map((l) => l.trimEnd()), 'the Word file opens again as the same lines');
@@ -2440,6 +2448,7 @@ const run = async () => {
   await checkPlanner({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
   await checkBook({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
   await checkGame({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
+  await checkNovel({ browser, W, H, wide, PORT, DIR, ok, eq, errors });
 
   // ---------- the PC workspace (only in a wide window) ----------
   if (wide) {

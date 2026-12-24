@@ -1,5 +1,6 @@
 // The left sidebar's list: acts, scenes, and in a graphic novel the panels under each page, in a game script the choices of each scene. Pure.
 import type { Block } from '../model/ast';
+import { chapters } from '../model/book';
 import { autoHeads } from '../model/formats';
 import type { Profile } from '../model/formats';
 import type { SceneRow } from '../model/rules';
@@ -10,12 +11,12 @@ import { units } from '../planning/structure';
 export interface PanelRow { id: string; i: number; n: string; text: string }
 export type NavRow =
   | { kind: 'act'; id: string; i: number; title: string }
-  | { kind: 'scene'; id: string; i: number; n: string; head: string; who: string[]; syn: string; page: string; length: string; omitted: boolean; panels: PanelRow[] };
+  | { kind: 'scene'; id: string; i: number; n: string; head: string; who: string[]; syn: string; page: string; length: string; /** In a book: how many words it has. */ words?: number; omitted: boolean; panels: PanelRow[] };
 
 export function navRows(blocks: readonly Block[], scenes: readonly SceneRow[], layout: PageLayout | null, P: Profile): NavRow[] {
   const by = new Map(scenes.map((s) => [s.id, s]));
   const heads = P.auto.shot ? autoHeads(blocks, P) : new Map<string, string>();
-  const out: NavRow[] = [];
+  const out: NavRow[] = [], words = P.prose ? new Map(chapters(blocks).map((c) => [c.id, c.words])) : null;
   for (const u of units(blocks)) {
     if (u.kind === 'pre') continue;
     if (u.kind === 'section') { out.push({ kind: 'act', id: u.id, i: u.from, title: blocks[u.from].text.trim() || P.el.section.name }); continue; }
@@ -30,6 +31,7 @@ export function navRows(blocks: readonly Block[], scenes: readonly SceneRow[], l
       for (let k = i + 1; !text && P.id === 'comic' && k < u.to && blocks[k].type !== 'shot'; k++) if (blocks[k].type === 'action') text = blocks[k].text.trim();
       panels.push({ id: b.id, i, n: /\d+$/.exec(heads.get(b.id) ?? '')?.[0] ?? String(panels.length + 1), text });
     }
+    if (words) { const n = words.get(s.id) ?? 0; out.push({ kind: 'scene', id: s.id, i: s.i, n: s.n, head: s.head, who: s.who, syn: s.syn, omitted: !!blocks[s.i]?.omitted, panels, page: '', length: n.toLocaleString(), words: n }); continue; }
     let lines = 0;
     if (layout) for (let i = u.from; i < u.to; i++) lines += layout.used.get(blocks[i].id) ?? 0;
     out.push({

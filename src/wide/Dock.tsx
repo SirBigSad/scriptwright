@@ -1,6 +1,7 @@
 // The right side of the PC workspace: the scene the caret is in, always at hand, and the reference
 // drawer as its second tab. A later stage adds a tab in layout.ts (DOCK_TABS) and its body here.
 import { Suspense, lazy, useMemo, useState } from 'react';
+import { chapters, goalOf, peopleIn } from '../model/book';
 import { letteringOf } from '../model/comic';
 import { profileOf } from '../model/formats';
 import { charName, sceneOf } from '../model/rules';
@@ -10,6 +11,7 @@ import { listNotes } from '../features/notes';
 import { RefBody } from '../features/RefDrawer';
 import { Colors, Late } from '../planning/PlanSheets';
 import { addNote, goToBlock, omitScene, openSheet, renameUnit, setSceneMeta } from '../ui/actions';
+import { joinWithPrevious, splitHere } from '../ui/book';
 import { dropSceneLink, openLink } from '../ui/desk';
 import { IconClose, IconPlus } from '../ui/icons';
 import { toggleScenePlot } from '../ui/more';
@@ -46,8 +48,10 @@ function Inspector() {
     for (let i = from; i < end && i < blocks.length; i++) if (blocks[i].type === 'character') { const n = charName(blocks[i].text); if (n && (P.id !== 'comic' || letteringOf(n) === 'balloon')) out.set(n, (out.get(n) ?? 0) + 1); }
     return out;
   }, [blocks, from, end, P]);
+  const people = useMemo(() => (P.id === 'book' ? peopleIn(blocks, from, end, Object.keys(script.cast ?? {})) : []), [blocks, from, end, P, script.cast]);
   const lines = useMemo(() => { let n = 0; if (layout) for (let i = from; i < end && i < blocks.length; i++) n += layout.used.get(blocks[i].id) ?? 0; return n; }, [blocks, layout, from, end]);
-  if (!row || !id) return <div className="ins-none"><p>The caret is before the first {one}.</p><p>Go to a {one}, and what you know about it stands here: its summary, colour, plotlines, notes and needs.</p></div>;
+  if (!row || !id) return <div className="ins-none"><p>The caret is before the first {one}.</p><p>Go to a {one}, and what you know about it stands here: {P.prose ? 'its length and target, summary, colour, plotlines and notes.' : 'its summary, colour, plotlines, notes and needs.'}</p></div>;
+  const book = P.id === 'book', words = book ? chapters(blocks).find((c) => c.id === id)?.words ?? 0 : 0;
   const cap = one.replace(/^./, (c) => c.toUpperCase());
   const line = blocks[Math.min(at, blocks.length - 1)];
   const page = layout?.pages[(layout.start.get(id) ?? 1) - 1]?.label ?? 1;
@@ -56,14 +60,18 @@ function Inspector() {
   return (
     <div className="ins-all" data-testid="inspector" data-scene={id}>
       <div className="ins-top">
-        <div><b>{row.n.includes('–') ? many.replace(/^./, (c) => c.toUpperCase()) : cap} {row.n}</b><small>{P.id === 'comic' ? '' : `Page ${page} · `}{eighths(lines, layout?.perPage)} {P.id === 'comic' ? 'script pages' : 'pages'}{omitted ? ' · Omitted' : ''}</small></div>
+        <div><b>{book && !row.n ? row.head : row.n.includes('–') ? many.replace(/^./, (c) => c.toUpperCase()) : cap} {book && !row.n ? '' : row.n}</b><small>{book ? `${words.toLocaleString()} ${words === 1 ? 'word' : 'words'}` : <>{P.id === 'comic' ? '' : `Page ${page} · `}{eighths(lines, layout?.perPage)} {P.id === 'comic' ? 'script pages' : 'pages'}</>}{omitted ? (book ? ' · Left out' : ' · Omitted') : ''}</small></div>
         <button className="tiny" disabled={k <= 0} aria-label={`Previous ${one}`} title={`Previous ${one} (Alt+↑)`} onClick={() => goScene(scenes[k - 1].id)}><i className="chev up" /></button>
         <button className="tiny" disabled={k >= scenes.length - 1} aria-label={`Next ${one}`} title={`Next ${one} (Alt+↓)`} onClick={() => goScene(scenes[k + 1].id)}><i className="chev down" /></button>
       </div>
       {P.id === 'comic' && <Suspense fallback={null}><Aside /></Suspense>}
-      {(!P.auto.scene || P.id === 'game') && <Late key={`${id}h`} label={P.id === 'game' ? 'Name' : 'Heading'} value={blocks[row.i]?.text ?? ''} placeholder={P.el.scene.hint} commit={(v) => renameUnit(id, v)} testid="ins-heading" />}
+      {(!P.auto.scene || P.id === 'game' || book) && <Late key={`${id}h`} label={P.id === 'game' ? 'Name' : book ? 'Title' : 'Heading'} value={blocks[row.i]?.text ?? ''} placeholder={book ? 'None, only its number' : P.el.scene.hint} commit={(v) => renameUnit(id, v)} testid="ins-heading" />}
       {P.id === 'game' && <Suspense fallback={null}><StoryAside id={id} /></Suspense>}
       <Late key={`${id}s`} label="What happens" value={m?.synopsis ?? ''} placeholder={row.syn || 'One or two lines for the card.'} many commit={(v) => setSceneMeta(id, { synopsis: v })} testid="ins-synopsis" />
+      {book && <div className="ins-goal">
+        <Late key={`${id}g${m?.goal ?? 0}`} label="Target, in words" value={m?.goal ? String(m.goal) : ''} placeholder="None" commit={(v) => setSceneMeta(id, { goal: goalOf(Number(v.replace(/[^\d]/g, ''))) })} testid="ins-goal" />
+        {m?.goal ? <span className="nv-goal" role="img" aria-label={`${Math.floor((words / m.goal) * 100)} percent of its target`} style={{ '--done': Math.min(1, words / m.goal) } as React.CSSProperties} /> : null}
+      </div>}
       <Block title="Colour"><Colors value={m?.color} set={(color) => setSceneMeta(id, { color })} /></Block>
       <Block title="How far along">
         <div className="seg" data-testid="ins-status">
@@ -87,33 +95,33 @@ function Inspector() {
           </div>
         ) : <p className="ins-say">Name the A and B stories, then mark the {many} each runs through.</p>}
       </Block>
-      <Block title="Who is in it">
-        {speeches.size ? <div className="chips" data-testid="ins-who">{[...speeches].map(([n, c]) => <button key={n} className="chip" title={`Opens the card of ${n}`} onClick={() => openSheet('char', n)}>{n}<small>{c}</small></button>)}</div> : <p className="ins-say">Nobody speaks yet.</p>}
+      <Block title="Who is in it" act={book ? 'Characters' : undefined} onAct={book ? () => openSheet('cast') : undefined}>
+        {book ? (people.length ? <div className="chips" data-testid="ins-who">{people.map((n) => <button key={n} className="chip" title={`Opens the card of ${n}`} onClick={() => openSheet('char', n)}>{n}</button>)}</div> : <p className="ins-say">{Object.keys(script.cast ?? {}).length ? 'None of your characters is named here.' : 'Make a card for each character, and whoever is named in the chapter stands here.'}</p>) : speeches.size ? <div className="chips" data-testid="ins-who">{[...speeches].map(([n, c]) => <button key={n} className="chip" title={`Opens the card of ${n}`} onClick={() => openSheet('char', n)}>{n}<small>{c}</small></button>)}</div> : <p className="ins-say">Nobody speaks yet.</p>}
       </Block>
       <Block title="Notes" act="Add" actName="Add a note under the line you are on" onAct={() => { goToBlock(line.id); addNote(); }}>
         {notes.length ? notes.map((n) => <button key={n.blockId} className="ins-line" onClick={() => goScene(n.blockId)}>{n.kind && <em>{n.kind}</em>}{n.text || 'Empty note'}</button>) : <p className="ins-say">None here.</p>}
       </Block>
       <Block title="Takes" act="Open" actName="Open the takes" onAct={() => openSheet('takes', id)}>
         {m?.takes?.length ? m.takes.map((t) => <button key={t.id} className="ins-line" onClick={() => openSheet('takes', id)}>{t.label}<small>{t.blocks.length} {t.blocks.length === 1 ? 'line' : 'lines'}</small></button>) : <p className="ins-say">No other versions of this {one}.</p>}
-        {!!line?.takes?.length && <p className="ins-say">The line you are on has {line.takes.length} other {line.takes.length === 1 ? 'wording' : 'wordings'}.</p>}
+        {!!line?.takes?.length && <p className="ins-say">The {book ? 'paragraph' : 'line'} you are on has {line.takes.length} other {line.takes.length === 1 ? 'wording' : 'wordings'}.</p>}
       </Block>
-      <Block title="Needs" act="Open" actName="Open the breakdown" onAct={() => openSheet('breakdown', id)}>
+      {!book && <Block title="Needs" act="Open" actName="Open the breakdown" onAct={() => openSheet('breakdown', id)}>
         {!!m?.items?.length && <div className="chips" data-testid="ins-items">{m.items.map((x) => <span key={x.id} className="chip kept" title={catName(x.cat)} style={{ '--ribbon': BREAKDOWN.find((c) => c.id === x.cat)?.color } as React.CSSProperties}><i />{x.name}<button aria-label={`Remove ${x.name}`} title="Remove" onClick={() => dropSceneItem(id, x.id)}><IconClose /></button></span>)}</div>}
         <form className="ins-add" onSubmit={(e) => { e.preventDefault(); if (thing.trim()) { addSceneItem(id, cat, thing); setThing(''); } }}>
           <select value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Kind of thing">{BREAKDOWN.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <input value={thing} onChange={(e) => setThing(e.target.value)} placeholder="Add a thing" aria-label="A thing this needs" data-testid="ins-thing" />
           <button className="tiny" aria-label="Add it" title="Add it (Enter)" disabled={!thing.trim()}><IconPlus /></button>
         </form>
-      </Block>
+      </Block>}
       <Block title="Research" act={m?.links?.length || pics ? 'Open' : 'Add'} actName="Open the research" onAct={() => openSheet('research', id)}>
         {(m?.links ?? []).map((l) => <span key={l.id} className="ins-line two"><button title={l.url} onClick={() => openLink(l.url)}>{l.title || l.url}</button><button className="tiny" aria-label={`Remove the link ${l.title || l.url}`} title="Remove" onClick={() => dropSceneLink(id, l.id)}><IconClose /></button></span>)}
         {pics > 0 && <button className="ins-line" onClick={() => openSheet('research', id)}>{pics} {pics === 1 ? 'picture' : 'pictures'}</button>}
         {!m?.links?.length && !pics && <p className="ins-say">No links or pictures.</p>}
       </Block>
       <div className="ins-foot">
-        <button className="btn sm" onClick={() => openSheet('shots', id)}>{P.id === 'comic' ? 'Shot list' : 'Shots'}{shots ? ` (${shots})` : ''}</button>
+        {book ? <><button className="btn sm" onClick={splitHere} title="The text from the caret on becomes a chapter of its own (Alt+Shift+Enter)" data-act="ins-split">Split at the caret</button><button className="btn sm" onClick={() => joinWithPrevious(id)} disabled={k <= 0} data-act="ins-join">Join with the one before</button></> : <button className="btn sm" onClick={() => openSheet('shots', id)}>{P.id === 'comic' ? 'Shot list' : 'Shots'}{shots ? ` (${shots})` : ''}</button>}
         <button className="btn sm" onClick={() => copyScene(id)}>Duplicate</button>
-        <button className="btn sm" onClick={() => omitScene(id, !omitted)} title="An omitted one keeps its number and prints OMITTED in its place">{omitted ? 'Bring back' : 'Omit'}</button>
+        <button className="btn sm" onClick={() => omitScene(id, !omitted)} title={book ? 'A chapter left out stays here, but is not counted, numbered or printed' : 'An omitted one keeps its number and prints OMITTED in its place'}>{omitted ? 'Bring back' : book ? 'Leave out' : 'Omit'}</button>
         <button className="btn sm" onClick={RUN['scene-up']} disabled={k <= 0} title="Move earlier (Alt+Shift+↑)">Earlier</button>
         <button className="btn sm" onClick={RUN['scene-down']} disabled={k >= scenes.length - 1} title="Move later (Alt+Shift+↓)">Later</button>
       </div>

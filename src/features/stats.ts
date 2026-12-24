@@ -1,5 +1,6 @@
 // Writing goals: how many words were written each day, a daily target, and the streak. Pure.
 import type { Block } from '../model/ast';
+import { isBreak } from '../model/book';
 
 /** Words written per day (the writer's own calendar day, YYYY-MM-DD). Cutting can take a day below zero. */
 export type Days = Record<string, number>;
@@ -10,7 +11,7 @@ export function dayOf(d: Date): string {
 /** Words a reader would see: notes to self are not counted. */
 export function wordCount(blocks: readonly Block[]): number {
   let n = 0;
-  for (const b of blocks) if (b.type !== 'note' && b.type !== 'pageBreak' && b.text.trim()) n += b.text.trim().split(/\s+/).length;
+  for (const b of blocks) if (b.type !== 'note' && b.type !== 'pageBreak' && b.text.trim() && !(b.type === 'transition' && isBreak(b.text))) n += b.text.trim().split(/\s+/).length;
   return n;
 }
 /** Adds a change in the word count to a day. Only the last 400 days are kept. */

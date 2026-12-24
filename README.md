@@ -7,6 +7,7 @@ The same app on both, built from one code base. The plan it was built to is in `
 What it does:
 
 - Write in proper screenplay format in Courier Prime, with Enter and Tab moving between elements, and names, places and times offered as you type.
+- Other formats too: stage play, sitcom, radio, graphic novel, game script, and books with their own manuscript, printed pages and e-book.
 - A pill in the thumb zone to switch elements, dual dialogue side by side, undo and redo.
 - Real page counting: page breaks, (MORE) and (CONT'D), no heading left alone at the foot of a page. A page view shows the script as it prints.
 - Open Final Draft (.fdx), Fountain and typed PDF scripts; export Final Draft, Fountain, PDF, .rtf and .html. A Final Draft file keeps everything it came with.

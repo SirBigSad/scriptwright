@@ -1,6 +1,7 @@
 // What each command does. The names and keys are in commandList.ts; the compiler holds the two together.
 import { app as store } from '../ui/state';
 import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setGame, setPageChoice, setPlan, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
+import { joinWithPrevious, markWords, splitHere } from '../ui/book';
 import { lockNow } from '../ui/kit';
 import { addBookmark } from '../ui/studio';
 import { GUIDED, profileOf, suggestFor } from '../model/formats';
@@ -9,12 +10,15 @@ import { carryGame } from '../model/game';
 import { carryPlan, setPage } from '../model/planner';
 import { sceneOf } from '../model/rules';
 import type { BoardTab, Sheet, View } from '../ui/state';
-import type { Command, CommandId } from './commandList';
+import type { Command, CommandId, Group } from './commandList';
 import { LIMITS, stepZoom } from './layout';
 import type { DockTab, Panel, SplitId } from './layout';
-import { duplicateLine, duplicateScene, emphasise } from './lines';
-import type { Mark } from './lines';
+import { duplicateLine, duplicateScene } from './lines';
 import { planner } from '../comic/store';
+import type { BookFile } from '../book/exports';
+import { useNovel } from '../book/store';
+import type { Way } from '../book/store';
+import { BOOK_NAMES, NOT_FOR_BOOKS } from '../model/bookwords';
 import type { GameFile } from '../game/exports';
 import { arranged, setPc, useWide } from './store';
 
@@ -97,12 +101,7 @@ export function zoom(dir: -1 | 0 | 1): void {
 }
 
 // ---------- writing ----------
-export function mark(m: Mark): void {
-  const s = editor.selection();
-  if (!s || s.many || s.from === s.to) { toast('Choose some words in one line first.'); return; }
-  const r = emphasise(editor.peek()[s.i].text, s.from, s.to, m);
-  if (r) editor.rewrite(s.i, r.text, r.from, r.to);
-}
+export const mark = markWords;
 export function copyLine(id: string): void { apply(duplicateLine(editor.getBlocks(), id)); }
 /** A copy of a scene after it, with its summary, colour, status, beat and plotlines. */
 export function copyScene(id: string): void {
@@ -137,7 +136,9 @@ function herePanel(): string | null {
 const plan = (f: (m: typeof import('../comic/acts')) => void) => import('../comic/acts').then(f);
 const gamePart = (f: (m: typeof import('../game/store')) => void) => () => void import('../game/store').then(f);
 const gameFile = (kind: GameFile) => () => void import('../game/exports').then((m) => m.exportGame(kind));
-const inScene = (f: (id: string) => void) => () => { const id = hereScene(); if (id) f(id); else toast('Put the caret in a scene first.'); };
+const bookFile = (kind: BookFile) => () => void import('../book/exports').then((m) => m.exportBook(kind));
+const bookPages = (way: Way): void => { useNovel.setState({ way }); show('pages'); };
+const inScene = (f: (id: string) => void) => () => { const id = hereScene(); if (id) f(id); else toast(`Put the caret in a ${profileOf(store.getState().script?.format).unit[0]} first.`); };
 const inLine = (f: (id: string) => void) => () => { editor.flush(); const b = hereLine(); if (b) f(b.id); };
 const sheet = (name: Exclude<Sheet, null>, arg: string | null = null) => () => openSheet(name, arg);
 
@@ -159,6 +160,9 @@ export const RUN: Record<CommandId, () => void> = {
   'view-planner': () => show('planner'), 'planner-book': () => { planner.setState({ mode: 'book', draw: false }); show('planner'); }, 'planner-side': () => showSplit('planner'),
   'book-read': () => openSheet('reader', hereScene()), 'book-way': sheet('way'), 'book-mark': () => { planner.setState({ mode: 'book', draw: false, marking: [] }); show('planner'); },
   'book-letters': () => void import('../comic/exports').then((m) => m.exportLetters('docx')), 'book-pdf': sheet('book', 'facing'), 'book-pack': sheet('book', 'pack'),
+  'novel-split': splitHere, 'novel-join': inScene(joinWithPrevious), 'novel-target': sheet('target'), 'novel-matter': sheet('matter'),
+  'novel-printed': () => bookPages('print'), 'novel-typed': () => bookPages('typed'), 'novel-word': bookFile('word'), 'novel-manuscript': sheet('bookout', 'typed'), 'novel-print': sheet('bookout', 'print'), 'novel-epub': sheet('bookout', 'epub'),
+  'novel-rtf': bookFile('rtf'), 'novel-html': bookFile('html'), 'novel-md': bookFile('md'), 'novel-txt': bookFile('txt'),
   'panel-new': () => void plan((m) => { const p = m.pageOfPanel(hereScene() ?? ''); if (p) m.addPanel(p, herePanel()); else toast('Put the caret in a page first.'); }),
   'panel-draw': () => { if (!herePanel()) { toast('Put the caret in a panel first.'); return; } planner.setState({ mode: 'page', draw: true, spot: null }); show('planner'); },
   'view-story': () => show('story'), 'story-side': () => showSplit('story'), 'play-side': () => showSplit('play'),
@@ -187,6 +191,8 @@ export function offered(id: CommandId): boolean {
   if (id === 'lyric') return !!P.lyric && view === 'write';
   if (/^(view-planner|planner-|panel-|book-)/.test(id)) return P.id === 'comic';
   if (/^(story-|play-|game-)/.test(id) || id === 'view-story' || id === 'line-ids') return P.id === 'game';
+  if (/^novel-/.test(id)) return P.id === 'book' && (!/-(?:split)$/.test(id) || view === 'write');
+  if (P.id === 'book' && NOT_FOR_BOOKS.has(id) && id !== 'offer') return false;
   if (id === 'front') return P.id === 'stage';
   if (id === 'guide' || id === 'tour') return GUIDED.includes(P.id);
   if (id === 'lock') return st.hasPin;
@@ -197,6 +203,9 @@ export function offered(id: CommandId): boolean {
 /** A command's name in the words of the script's format: a graphic novel has pages where a film has scenes. */
 export function nameFor(c: Command, P: Profile): string {
   if (c.el) return P.el[c.el].name;
+  if (P.id === 'book' && BOOK_NAMES[c.id]) return BOOK_NAMES[c.id].name;
   const [one] = P.unit;
   return one === 'scene' ? c.name : c.name.replace('a scene or page', 'a page').replace(/scene/g, one);
 }
+/** Where a command is filed, in the words of the format. */
+export const groupFor = (g: Group, P: Profile): string => (P.id === 'book' ? (g === 'Scenes' ? 'Chapters' : g === 'Script' ? 'Book' : g) : g);

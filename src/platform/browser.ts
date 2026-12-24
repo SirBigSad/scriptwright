@@ -7,7 +7,7 @@ export function pickWithInput(): Promise<PickedFile | null> {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = '.fdx,.fountain,.spmd,.txt,.xml,.json,.scriptwright,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/xml,application/xml,application/json';
+    input.accept = '.fdx,.fountain,.spmd,.txt,.md,.xml,.json,.scriptwright,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/xml,application/xml,application/json';
     input.style.display = 'none';
     input.setAttribute('data-file-input', '');
     input.onchange = async () => {
