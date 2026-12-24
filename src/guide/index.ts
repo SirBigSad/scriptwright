@@ -1,13 +1,14 @@
 // The guides that exist, and reading the marks in their words (types.ts says what they mean). Pure.
 import type { FormatId } from '../model/formats';
 import { COMIC_GUIDE } from './comic';
+import { GAME_GUIDE } from './game';
 import { RADIO_GUIDE } from './radio';
 import { SCREENPLAY_GUIDE } from './screenplay';
 import { SITCOM_GUIDE } from './sitcom';
 import { STAGE_GUIDE } from './stage';
 import type { Guide } from './types';
 
-export const GUIDES: Partial<Record<FormatId, Guide>> = { screenplay: SCREENPLAY_GUIDE, stage: STAGE_GUIDE, sitcom: SITCOM_GUIDE, radio: RADIO_GUIDE, comic: COMIC_GUIDE };
+export const GUIDES: Partial<Record<FormatId, Guide>> = { screenplay: SCREENPLAY_GUIDE, stage: STAGE_GUIDE, sitcom: SITCOM_GUIDE, radio: RADIO_GUIDE, comic: COMIC_GUIDE, game: GAME_GUIDE };
 
 export type Bit =
   | { k: 'text' | 'typed' | 'strong' | 'line' | 'key' | 'menu'; t: string; act?: undefined }

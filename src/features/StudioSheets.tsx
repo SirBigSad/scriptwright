@@ -1,5 +1,5 @@
 // The sheets for comparing drafts, the breakdown, the format checker, and notes, bookmarks and go to.
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import type { Block } from '../model/ast';
 import { profileOf } from '../model/formats';
 import { wayOf } from '../model/planner';
@@ -15,6 +15,8 @@ import { beforeSending } from './submit';
 import { changeTotals, compareDrafts } from './compare';
 import { wordDiff } from './diff';
 import { NOTE_KINDS, listNotes } from './notes';
+
+const StoryPart = lazy(() => import('../game/Parts').then((m) => ({ default: m.StoryPart })));
 
 const when = (iso: string): string => {
   const d = new Date(iso);
@@ -165,6 +167,7 @@ function Check() {
         {!send.length && <p className="hint">Ready to go: there is a name and a contact on the title page, and no slips.</p>}
       </div>
       <div className="btns"><button className="btn primary" onClick={() => void exportPdf({ clean: true })} data-act="check-clean">Save the clean copy as PDF</button></div>
+      {format === 'game' && <Suspense fallback={null}><StoryPart /></Suspense>}
       <div className="lbl">Line by line</div>
       <p className="hint" data-testid="check-count">{found.length ? `${found.length} ${found.length === 1 ? 'thing' : 'things'} a reader might trip on. Tap one to go to its line.` : 'Nothing found. Every heading, name, speech and transition is where a reader expects it.'}</p>
       <div data-testid="check-list">

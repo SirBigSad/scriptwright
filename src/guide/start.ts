@@ -24,6 +24,8 @@ export async function startTour(format: FormatId): Promise<void> {
   }
   // The sample's own note is about something else; the practice ends on an empty line to go on from.
   s.blocks = [...s.blocks.filter((b) => b.type !== 'note'), makeBlock('action', '')];
+  // A game's last lines are its barks: there the line to go on from is the end of the second scene.
+  if (g.game) { const third = s.blocks.filter((b) => b.type === 'scene')[2], last = s.blocks.pop()!; s.blocks.splice(s.blocks.indexOf(third), 0, last); }
   app.setState({ sheet: null, drawer: false });
   await openMade(s);
   if (app.getState().settings.view !== 'write') setView('write');
@@ -42,7 +44,7 @@ export function goStep(n: number): void {
   if (c.step === 0 && to === 1) {
     if (app.getState().settings.view !== 'write') setView('write');
     const b = app.getState().blocks;
-    if (b.length) requestAnimationFrame(() => goToBlock(b[b.length - 1].id));
+    if (b.length) requestAnimationFrame(() => goToBlock((b.findLast((x) => !x.text && x.type === 'action') ?? b[b.length - 1]).id));
   }
 }
 export async function endTour(keep: boolean): Promise<void> {

@@ -8,6 +8,8 @@ import type { Profile } from '../model/formats';
 import { autoHeads, headJoin, headRest, isLyric, isPrinted, whoLine } from '../model/formats';
 import { BALLOON, wordsIn } from '../model/comic';
 import { hintFor } from '../model/hints';
+import { depths, lineIds, lineNotes } from '../model/game';
+import type { GameData } from '../model/game';
 import { toSvg } from '../spen/ink';
 import { editor, openSheet, sideOf } from '../ui/actions';
 import { loadSketches } from '../ui/tools';
@@ -48,20 +50,22 @@ function layoutDual(root: HTMLElement): void {
 }
 
 /** What a line on the page was last marked from. A line whose words and place are as they were is left alone: a long script has thousands. */
-interface Marked { P: Profile; b: Block; num: string | null; no: string | null; head: string | undefined; contd: boolean }
+interface Marked { P: Profile; b: Block; num: string | null; no: string | null; head: string | undefined; contd: boolean; /** Game script: its notes and depth, as one text to compare. */ story: string }
 const marked = new WeakMap<Element, Marked>();
 
-function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout: PageLayout, scenes: SceneRow[], colors: Map<string, string>, pins: Map<string, string>): void {
+function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout: PageLayout, scenes: SceneRow[], colors: Map<string, string>, pins: Map<string, string>, game: GameData | undefined): void {
   const P = layout.profile;
   const numbers = new Map(P.sceneNumbers ? scenes.map((s) => [s.id, s.n]) : []);
   // Headings the format counts by itself (PAGE ONE, PANEL 2) are shown before whatever the writer adds.
-  const heads = autoHeads(blocks, P, true);
+  const heads = autoHeads(blocks, P, true, game);
   setAttr(root, 'data-fmt', P.id);
   root.classList.toggle('nodual', !P.dual);
   root.classList.toggle('namesbeside', P.id === 'comic' && P.beside);
   root.classList.toggle('plainheads', P.id === 'screenplay' && !P.el.scene.bold);
   const els = root.children;
   const n = Math.min(els.length, blocks.length);
+  // A game script: what stands over and under a line, and how deep it is in the choices.
+  const own = P.id === 'game', notes = own ? lineNotes(blocks, game) : null, deep = own ? depths(blocks, game) : null, live = own ? new Set(blocks.filter((b) => b.type === 'scene').map((b) => b.id)) : null;
   // Balloons are numbered down each comic page.
   let cue = 0;
   for (let i = 0; i < n; i++) {
@@ -70,12 +74,14 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     const no = P.number === 'scene' && b.type === 'character' && b.text.trim() ? String(++cue) : null;
     if (el.getAttribute('data-id') !== b.id) continue; // the page is ahead of the model for a moment
     const head = heads.get(b.id), num = b.type === 'scene' ? numbers.get(b.id) ?? null : null, contd = b.type === 'character' && layout.contd.has(b.id), was = marked.get(el);
+    const note = notes?.get(b.id), step = deep?.get(b.id) ?? 0, link = own ? game?.lines[b.id] : undefined;
+    const story = note || link ? `${step}|${note?.over ?? ''}|${note?.goes ?? ''}|${note?.under ?? ''}|${link?.to ?? ''}` : step ? `${step}` : '';
     // Who is in a sitcom's scene comes from the lines after it, so those headings are always looked at.
-    if (was && was.b === b && was.P === P && was.head === head && was.no === no && was.num === num && was.contd === contd && !(P.who && b.type === 'scene')) continue;
-    marked.set(el, { P, b, num, no, head, contd });
+    if (was && was.b === b && was.P === P && was.head === head && was.no === no && was.num === num && was.contd === contd && was.story === story && !(P.who && b.type === 'scene')) continue;
+    marked.set(el, { P, b, num, no, head, contd, story });
     setAttr(el, 'data-n', num);
     setAttr(el, 'data-contd', contd ? '1' : null);
-    setAttr(el, 'data-pre', head ? (b.text.trim() ? `${head}${headJoin(head)}` : head) : null);
+    setAttr(el, 'data-pre', head ? (b.text.trim() || (own && (b.type === 'shot' || b.type === 'scene')) ? `${head}${headJoin(head)}` : head) : null);
     setAttr(el, 'data-no', no && `${no}.`);
     // A comic page marked as a spread by the one word: its heading says PAGES already.
     setAttr(el, 'data-mark', head && b.text.trim() && !headRest(head, b.text) ? '1' : null);
@@ -84,6 +90,15 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     setAttr(el, 'data-long', long > BALLOON ? `${long} words` : null);
     setAttr(el, 'data-ph', b.text || head ? null : (b.type === 'section' || isPrinted(P, b.type) ? P.el[b.type as 'scene'].hint : PLACEHOLDER[b.type]) || null);
     setAttr(el, 'data-who', b.type === 'scene' && P.who ? whoLine(P, blocks, i) || null : null);
+    if (own) {
+      setAttr(el, 'data-deep', b.type === 'shot' ? (step > 1 ? String(step - 1) : null) : step ? String(step) : null);
+      // A go-to line's own words are written by the app before it, so what it waits for stands under it.
+      const over = note?.over, go = b.type === 'transition';
+      setAttr(el, 'data-over', (!go && over) || null);
+      setAttr(el, 'data-under', [note?.goes && `→ ${note.goes[0].toUpperCase()}${note.goes.slice(1)}`, go && over, note?.under].filter(Boolean).join('\n') || null);
+      const to = game?.lines[b.id]?.to;
+      setAttr(el, 'data-gone', to && to !== 'end' && to !== 'join' && (b.type === 'shot' || b.type === 'transition') && !live!.has(to) ? '1' : null);
+    } else if (was?.P.id === 'game') for (const a of ['data-deep', 'data-over', 'data-under', 'data-gone']) setAttr(el, a, null);
     setAttr(el, 'data-sung', isLyric(P, b) ? '1' : null);
     setAttr(el, 'data-omit', b.omitted ? '1' : null);
     setAttr(el, 'data-takes', b.takes?.length ? String(b.takes.length) : null);
@@ -114,6 +129,11 @@ function decorate(root: HTMLElement, marks: HTMLElement, blocks: Block[], layout
     const b = blocks[i], el = els[i] as HTMLElement;
     if (!b.revisionSetId || el.getAttribute('data-id') !== b.id) continue;
     html += `<div class="revmark" style="top:${el.offsetTop}px;color:${safeColor(colors.get(b.revisionSetId))}">*</div>`;
+  }
+  // Line ids, small, in the left margin, when the writer wants to see them (Look).
+  if (own && P.ids) {
+    const ids = lineIds(blocks, game);
+    for (let i = 0; i < n; i++) { const id = ids.get(blocks[i].id), el = els[i] as HTMLElement; if (id && el.getAttribute('data-id') === blocks[i].id) html += `<div class="lineid" style="top:${el.offsetTop + (blocks[i].type === 'shot' && el.hasAttribute('data-deep') ? parseFloat(getComputedStyle(el).paddingTop) : 0)}px">${id}</div>`; }
   }
   // Margin ink: a small picture of the hand-drawn note beside its line. Tap it to open the drawing.
   for (let i = 0; i < n && pins.size; i++) {
@@ -190,10 +210,13 @@ export function Editor({ hidden, zoom }: { hidden: boolean; zoom?: number }) {
   // Marks beside the text, after the page has been laid out.
   useEffect(() => {
     if (hidden || !layout) return;
-    const run = () => decorate(rootRef.current!, marksRef.current!, editor.peek(), layout, scenes, new Map((revisions?.sets ?? []).map((r) => [r.id, r.color])), pinPics);
+    const run = () => decorate(rootRef.current!, marksRef.current!, editor.peek(), layout, scenes, new Map((revisions?.sets ?? []).map((r) => [r.id, r.color])), pinPics, useApp.getState().script?.game);
     run();
-    const ro = new ResizeObserver(run);
-    ro.observe(rootRef.current!.parentElement!);
+    // The observer always calls once as it starts, at the size just worked with: that call has nothing to do.
+    const box = rootRef.current!.parentElement!, size = () => `${box.offsetWidth}x${box.offsetHeight}`;
+    let was: string | null = size();
+    const ro = new ResizeObserver(() => { const same = was === size(); was = null; if (!same) run(); });
+    ro.observe(box);
     return () => ro.disconnect();
   }, [layout, scenes, hidden, revisions, pinPics, zoom]);
 

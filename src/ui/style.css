@@ -142,6 +142,27 @@ button:disabled { opacity: .35; cursor: default; }
 .b[data-long]:not(.cur)::after { content: attr(data-long); display: block; margin-top: 2px; font: 500 calc(11.5px * var(--ts, 1)) "Inter", system-ui, sans-serif; color: var(--ink-3); }
 .script[data-fmt="comic"] .b[data-t="shot"]:first-child, .script[data-fmt="radio"] .b[data-t="shot"]:first-child { margin-top: 0; }
 
+/* Game script: choices in bold with what leads on under them; what belongs to a choice stands in, along a fine line. */
+.script[data-fmt="game"] .b { --in: calc(var(--deep, 0) * 3ch); margin-left: 0; width: auto; padding-left: calc(var(--in) + var(--set, 0ch)); }
+.script[data-fmt="game"] .b[data-t="scene"] { text-decoration: underline; }
+.script[data-fmt="game"] .b[data-t="shot"], .script[data-fmt="game"] .b[data-t="transition"] { margin-top: 1.25em; font-weight: 700; text-transform: none; text-align: left; }
+.script[data-fmt="game"] .b[data-t="character"] { --set: 5ch; }
+.script[data-fmt="game"] .b:is([data-t="paren"], [data-t="dialogue"]) { --set: 5ch; padding-right: 3ch; }
+.script[data-fmt="game"] .b[data-t="note"] { margin-left: var(--in); padding-left: 10px; }
+.script[data-fmt="game"] .b[data-deep="1"] { --deep: 1; } .script[data-fmt="game"] .b[data-deep="2"] { --deep: 2; } .script[data-fmt="game"] .b[data-deep="3"] { --deep: 3; }
+/* The gap above a line is inside it here, so the line down the side has no holes. */
+.script[data-fmt="game"] .b[data-deep]:is([data-t="action"], [data-t="character"], [data-t="shot"], [data-t="transition"]) { margin-top: 0; padding-top: 1.25em; }
+.script[data-fmt="game"] .b[data-deep]:not([data-t="note"]) { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--sage) 65%, transparent) 0 2px, transparent 2px 3ch) .9ch 0 / var(--in) 100% no-repeat; }
+/* Where it leads, and what has to be so: in the app's own voice, so it is never taken for the writer's words. */
+.b[data-over]:not(:empty)::before, .b[data-under]::after { white-space: pre-line; font: 500 calc(12.5px * var(--ts, 1))/1.45 "Inter", system-ui, sans-serif; color: var(--ink-2); text-transform: none; text-decoration: none; }
+.script[data-fmt="game"] .b[data-over]:not(:empty)::before { content: attr(data-over); display: block; }
+.b[data-over]:has(> br:only-child)::before { display: none !important; }
+.script[data-fmt="game"] .b[data-under]::after { content: attr(data-under); display: block; padding-top: 1px; }
+.script[data-fmt="game"] .b[data-t="shot"][data-under]::after { padding-left: 2ch; }
+.script[data-fmt="game"] .b[data-gone], .script[data-fmt="game"] .b[data-gone]::after { color: var(--accent); }
+.lineid { position: absolute; right: calc(8px + var(--safe-r)); transform: translateY(-100%); font: calc(10.5px * var(--ts, 1))/1.5 "Courier Prime", monospace; color: var(--ink-2); }
+.sheet-page .idmark { font-size: 12px; color: var(--ink-2); }
+
 /* Focus fade: everything but the line being written steps back. */
 .fade .script:focus .b { opacity: .32; }
 .fade .script:focus .b.cur { opacity: 1; }
@@ -237,6 +258,7 @@ button:disabled { opacity: .35; cursor: default; }
   .paper { margin-top: 20px; margin-bottom: 0; padding-left: 9ch; padding-right: 6ch; box-shadow: 0 1px 0 var(--line), 0 8px 28px rgb(0 0 0 / .08); min-height: calc(100% - 20px); }
   .theme-black .paper { outline: 1px solid var(--line); }
   .b[data-n]::before { font-size: calc(14px * var(--ts, 1)); margin-right: 2ch; }
+  .lineid { right: auto; left: 8px; transform: none; line-height: 20px; }
 }
 @media (max-width: 899px) { .only-wide { display: none !important; } }
 

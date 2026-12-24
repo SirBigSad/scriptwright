@@ -31,6 +31,7 @@ function Block({ title, act, onAct, actName, children }: { title: string; act?: 
 }
 
 const Aside = lazy(() => import('../comic/Aside'));
+const StoryAside = lazy(() => import('../game/Aside'));
 function Inspector() {
   const { script: open, blocks, scenes, layout, at } = useBeside(), script = open!;
   const [cat, setCat] = useState('props');
@@ -55,12 +56,13 @@ function Inspector() {
   return (
     <div className="ins-all" data-testid="inspector" data-scene={id}>
       <div className="ins-top">
-        <div><b>{row.n.includes('–') ? many.replace(/^./, (c) => c.toUpperCase()) : cap} {row.n}</b><small>{P.auto.shot ? '' : `Page ${page} · `}{eighths(lines, layout?.perPage)} {P.auto.shot ? 'script pages' : 'pages'}{omitted ? ' · Omitted' : ''}</small></div>
+        <div><b>{row.n.includes('–') ? many.replace(/^./, (c) => c.toUpperCase()) : cap} {row.n}</b><small>{P.id === 'comic' ? '' : `Page ${page} · `}{eighths(lines, layout?.perPage)} {P.id === 'comic' ? 'script pages' : 'pages'}{omitted ? ' · Omitted' : ''}</small></div>
         <button className="tiny" disabled={k <= 0} aria-label={`Previous ${one}`} title={`Previous ${one} (Alt+↑)`} onClick={() => goScene(scenes[k - 1].id)}><i className="chev up" /></button>
         <button className="tiny" disabled={k >= scenes.length - 1} aria-label={`Next ${one}`} title={`Next ${one} (Alt+↓)`} onClick={() => goScene(scenes[k + 1].id)}><i className="chev down" /></button>
       </div>
       {P.id === 'comic' && <Suspense fallback={null}><Aside /></Suspense>}
-      {!P.auto.scene && <Late key={`${id}h`} label="Heading" value={blocks[row.i]?.text ?? ''} placeholder={P.el.scene.hint} commit={(v) => renameUnit(id, v)} testid="ins-heading" />}
+      {(!P.auto.scene || P.id === 'game') && <Late key={`${id}h`} label={P.id === 'game' ? 'Name' : 'Heading'} value={blocks[row.i]?.text ?? ''} placeholder={P.el.scene.hint} commit={(v) => renameUnit(id, v)} testid="ins-heading" />}
+      {P.id === 'game' && <Suspense fallback={null}><StoryAside id={id} /></Suspense>}
       <Late key={`${id}s`} label="What happens" value={m?.synopsis ?? ''} placeholder={row.syn || 'One or two lines for the card.'} many commit={(v) => setSceneMeta(id, { synopsis: v })} testid="ins-synopsis" />
       <Block title="Colour"><Colors value={m?.color} set={(color) => setSceneMeta(id, { color })} /></Block>
       <Block title="How far along">

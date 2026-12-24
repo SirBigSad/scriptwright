@@ -106,14 +106,14 @@ export function drawSketch(pg: PDFPage, sk: Pick<Sketch, 'w' | 'h' | 'strokes'>,
 /** Makes the PDF. `layout` may be passed when it is already worked out; it must come from the same script. */
 export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<PdfOptions> = {}, layout?: PageLayout, sketches?: ReadonlyMap<string, Sketch>): Promise<PdfResult> {
   const opts = { ...DEFAULT_PDF, ...options };
-  const lay = layout ?? paginate(script.blocks, { paper: script.paper, lock: script.lockedPages, format: script.format, set: script.pageSet });
+  const lay = layout ?? paginate(script.blocks, { paper: script.paper, lock: script.lockedPages, format: script.format, set: script.pageSet, game: script.game });
   const P = lay.profile;
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   const regular = await doc.embedFont(fonts.regular, { subset: true });
   const bold = await doc.embedFont(fonts.bold, { subset: true });
   // The slanted faces go into the file only when the script has emphasis.
-  const marked = script.blocks.some((b) => /[*_]/.test(b.text)) || Object.values(P.el).some((e) => e.italic);
+  const marked = script.blocks.some((b) => /[*_]/.test(b.text)) || Object.values(P.el).some((e) => e.italic) || P.id === 'game';
   const italic = marked ? await doc.embedFont(fonts.italic, { subset: true }) : regular;
   const boldItalic = marked ? await doc.embedFont(fonts.boldItalic, { subset: true }) : bold;
   const W = PAPER[script.paper].w * IN, H = PAPER[script.paper].h * IN;
@@ -125,6 +125,13 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
   doc.setProducer('Scriptwright');
 
   const draw = (pg: PDFPage, text: string, x: number, y: number, font = regular, size = SIZE) => {
+    // The typeface has no arrow of its own: it is drawn, in the place of one letter.
+    if (text.startsWith('→')) {
+      const w = CH * (size / SIZE), mid = y + size * 0.27, end = x + w * 0.95, line = { thickness: 0.7, color: INK };
+      pg.drawLine({ start: { x, y: mid }, end: { x: end, y: mid }, ...line });
+      for (const d of [1, -1]) pg.drawLine({ start: { x: end - w * 0.42, y: mid + d * w * 0.36 }, end: { x: end, y: mid }, ...line });
+      x += w; text = text.slice(1);
+    }
     const t = safe(font, text);
     if (t.trim()) pg.drawText(t, { x, y, size, font, color: INK });
   };
@@ -253,7 +260,7 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
     if ((opts.revisedOnly && !revised) || (sides && !show.some(Boolean))) {
       for (const r of p.rows) {
         if (r.kind === 'dual') { if (r.l) pass(r.l.text, r.l.blockId, r.l.kind === 'character'); if (r.r) pass(r.r.text, r.r.blockId, r.r.kind === 'character'); }
-        else if (r.kind !== 'blank' && r.as !== 'who') pass(r.text, r.blockId, r.kind === 'character', r.lead);
+        else if (r.kind !== 'blank' && r.as !== 'who' && r.as !== 'note') pass(r.text, r.blockId, r.kind === 'character', r.lead);
       }
       return;
     }
@@ -293,7 +300,7 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
       if (!show[k]) {
         // Not part of these sides: left off the page, but still read so emphasis keeps its place.
         if (r.kind === 'dual') { if (r.l) pass(r.l.text, r.l.blockId, r.l.kind === 'character'); if (r.r) pass(r.r.text, r.r.blockId, r.r.kind === 'character'); }
-        else if (r.as !== 'who') pass(r.text, r.blockId, r.kind === 'character', r.lead);
+        else if (r.as !== 'who' && r.as !== 'note') pass(r.text, r.blockId, r.kind === 'character', r.lead);
         return;
       }
       if (rowRevs(r).length) draw(pg, '*', right + 0.25 * IN, y);
@@ -310,10 +317,11 @@ export async function makePdf(script: Script, fonts: PdfFonts, options: Partial<
       const text = safe(font, r.text);
       const x = lineLeft(r.center ? { ...el, align: 'center' } : el, text.length, right / IN) * IN;
       if (r.kind !== 'more') lit(r.blockId, r.tag ? P.el.character.left * IN : x, y, r.tag ? Math.round((x - P.el.character.left * IN) / CH) + text.length : text.length);
+      if (r.mark) draw(pg, r.mark, 0.45 * IN, y + 0.5, regular, 9);
       if (r.no) draw(pg, `${r.no}.`, numberLeft(P, r.no) * IN, y);
       if (r.tag) draw(pg, r.tag, P.el.character.left * IN, y);
       // Who is in the scene is worked out by the app: there is nothing in the heading to read it back from.
-      if (r.as === 'who') draw(pg, text, x, y, font);
+      if (r.as === 'who' || r.as === 'note') draw(pg, r.text, x, y, font);
       else styled(pg, text, x, y, font, r.blockId, r.kind === 'character', r.lead);
       for (const [a, z] of r.under ?? []) pg.drawLine({ start: { x: x + a * CH, y: y - 1.6 }, end: { x: x + z * CH, y: y - 1.6 }, thickness: 0.6, color: INK });
       if (el.underline && text.trim()) pg.drawLine({ start: { x, y: y - 1.6 }, end: { x: x + text.length * CH, y: y - 1.6 }, thickness: 0.6, color: INK });

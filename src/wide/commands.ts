@@ -1,10 +1,11 @@
 // What each command does. The names and keys are in commandList.ts; the compiler holds the two together.
 import { app as store } from '../ui/state';
-import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setPlan, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
+import { addNote, addSceneAfter, apply, dual, editor, flushAll, goToBlock, nudgeScene, omitScene, openSheet, pickAndImport, redo, setBoardTab, setElement, setGame, setPageChoice, setPlan, setSceneMeta, setSettings, setView, sing, toast, undo, keepLineTake } from '../ui/actions';
 import { lockNow } from '../ui/kit';
 import { addBookmark } from '../ui/studio';
 import { GUIDED, profileOf, suggestFor } from '../model/formats';
 import type { Profile } from '../model/formats';
+import { carryGame } from '../model/game';
 import { carryPlan, setPage } from '../model/planner';
 import { sceneOf } from '../model/rules';
 import type { BoardTab, Sheet, View } from '../ui/state';
@@ -14,6 +15,7 @@ import type { DockTab, Panel, SplitId } from './layout';
 import { duplicateLine, duplicateScene, emphasise } from './lines';
 import type { Mark } from './lines';
 import { planner } from '../comic/store';
+import type { GameFile } from '../game/exports';
 import { arranged, setPc, useWide } from './store';
 
 /** The scene the caret is in, by its heading's id. */
@@ -35,7 +37,7 @@ export function goScene(id: string): void {
   const st = store.getState(), view = st.settings.view;
   const i = editor.peek().findIndex((b) => b.id === id);
   if (i < 0) return;
-  if (view === 'pages' || view === 'planner') { editor.place(i); return; }
+  if (view === 'pages' || view === 'planner' || view === 'story') { editor.place(i); return; }
   if (view === 'board') {
     editor.place(i);
     const scene = st.scenes[sceneOf(st.scenes, i)]?.id ?? id;
@@ -87,6 +89,7 @@ export function zoom(dir: -1 | 0 | 1): void {
   const { view, pc } = store.getState().settings;
   if (view === 'pages') setPc({ pageZoom: dir === 0 ? 0 : stepZoom(pc.pageZoom || useWide.getState().fit.percent, dir) });
   else if (view === 'planner') planner.setState((s) => ({ zoom: dir === 0 ? 100 : Math.min(300, Math.max(50, s.zoom + dir * 25)) }));
+  else if (view === 'story') void import('../game/store').then(({ story }) => { const z = document.querySelector('[data-testid=map-zoom]')?.textContent; story.setState((s) => ({ zoom: dir === 0 ? 0 : Math.min(1.6, Math.max(0.15, (s.zoom || (parseInt(z ?? '100') / 100)) * (dir > 0 ? 1.25 : 0.8))) })); });
   else if (view === 'board') setPc({ card: dir === 0 ? 250 : Math.min(LIMITS.card[1], Math.max(LIMITS.card[0], pc.card + dir * 25)) });
   else if (view === 'write') {
     setPc({ zoom: dir === 0 ? 100 : stepZoom(pc.zoom, dir) });
@@ -110,7 +113,8 @@ export function copyScene(id: string): void {
   let next = carryPlan(plan, new Map(Array.from({ length: k - i }, (_, n) => [from[i + n].id, r.blocks[k + n].id] as const)), { from: id, to: r.id });
   // It is a new page: how far the other one has come, and its picture, stay with the other one.
   if (next?.pages[r.id]) next = setPage(next, r.id, { step: undefined, art: undefined }, next.pages[r.id].updatedAt);
-  if (next !== plan) setPlan(next, { blocks: r.blocks }); else apply(r.blocks);
+  const game = store.getState().script?.game, story = carryGame(game, from, new Map(Array.from({ length: k - i }, (_, n) => [from[i + n].id, r.blocks[k + n].id] as const)));
+  if (next !== plan) setPlan(next, { blocks: r.blocks }); else if (story !== game) setGame(story, { blocks: r.blocks }); else apply(r.blocks);
   if (m) setSceneMeta(r.id, { synopsis: m.synopsis, color: m.color, status: m.status, beatId: m.beatId, plots: m.plots?.slice() });
   toast('Copied. The copy is right after it.');
 }
@@ -131,6 +135,8 @@ function herePanel(): string | null {
   return null;
 }
 const plan = (f: (m: typeof import('../comic/acts')) => void) => import('../comic/acts').then(f);
+const gamePart = (f: (m: typeof import('../game/store')) => void) => () => void import('../game/store').then(f);
+const gameFile = (kind: GameFile) => () => void import('../game/exports').then((m) => m.exportGame(kind));
 const inScene = (f: (id: string) => void) => () => { const id = hereScene(); if (id) f(id); else toast('Put the caret in a scene first.'); };
 const inLine = (f: (id: string) => void) => () => { editor.flush(); const b = hereLine(); if (b) f(b.id); };
 const sheet = (name: Exclude<Sheet, null>, arg: string | null = null) => () => openSheet(name, arg);
@@ -155,6 +161,13 @@ export const RUN: Record<CommandId, () => void> = {
   'book-letters': () => void import('../comic/exports').then((m) => m.exportLetters('docx')), 'book-pdf': sheet('book', 'facing'), 'book-pack': sheet('book', 'pack'),
   'panel-new': () => void plan((m) => { const p = m.pageOfPanel(hereScene() ?? ''); if (p) m.addPanel(p, herePanel()); else toast('Put the caret in a page first.'); }),
   'panel-draw': () => { if (!herePanel()) { toast('Put the caret in a panel first.'); return; } planner.setState({ mode: 'page', draw: true, spot: null }); show('planner'); },
+  'view-story': () => show('story'), 'story-side': () => showSplit('story'), 'play-side': () => showSplit('play'),
+  'play-here': gamePart((m) => m.playFrom(hereScene())), 'play-start': gamePart((m) => m.playFrom()),
+  'story-to': inLine((id) => { const b = editor.peek().find((x) => x.id === id); openSheet('line', b?.type === 'shot' || b?.type === 'transition' ? `${id}|to` : id); }), 'story-line': inLine((id) => openSheet('line', id)),
+  'story-choice': inScene((id) => void import('../game/menu').then((m) => m.addChoice(id))),
+  'line-ids': () => setPageChoice('lineIds', !store.getState().script?.pageSet?.lineIds),
+  'game-voice': gameFile('voice-pdf'), 'game-voice-word': gameFile('voice-docx'), 'game-lines': gameFile('xlsx'), 'game-csv': gameFile('csv'), 'game-ink': gameFile('ink'), 'game-yarn': gameFile('yarn'),
+  'story-check': sheet('story'), 'story-things': sheet('things'),
   split: () => togglePanel('split'), nav: () => togglePanel('nav'), dock: () => togglePanel('dock'), ref: toggleReference,
   focus: toggleFocus, 'zoom-in': () => zoom(1), 'zoom-out': () => zoom(-1), 'zoom-reset': () => zoom(0),
   fade: () => setSettings({ focusFade: !store.getState().settings.focusFade }), typewriter: () => setSettings({ typewriter: !store.getState().settings.typewriter }),
@@ -173,11 +186,12 @@ export function offered(id: CommandId): boolean {
   if (id === 'dual') return P.dual && view === 'write';
   if (id === 'lyric') return !!P.lyric && view === 'write';
   if (/^(view-planner|planner-|panel-|book-)/.test(id)) return P.id === 'comic';
+  if (/^(story-|play-|game-)/.test(id) || id === 'view-story' || id === 'line-ids') return P.id === 'game';
   if (id === 'front') return P.id === 'stage';
   if (id === 'guide' || id === 'tour') return GUIDED.includes(P.id);
   if (id === 'lock') return st.hasPin;
   if (/^(el-|line-)/.test(id) || ['offer', 'bold', 'italic', 'underline', 'note', 'ink'].includes(id)) return view === 'write';
-  if (/^zoom-/.test(id)) return view !== 'series';
+  if (/^zoom-/.test(id)) return view !== 'series' && view !== 'play';
   return true;
 }
 /** A command's name in the words of the script's format: a graphic novel has pages where a film has scenes. */

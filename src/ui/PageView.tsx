@@ -65,6 +65,7 @@ export function PrintedPage({ page, w, h, right, numbers, showNumber, revs, P, m
         else if (r.center || el.align === 'center') { style.left = TEXT_LEFT * PX; style.width = (right - TEXT_LEFT) * PX; style.textAlign = 'center'; }
         else style.left = el.left * PX;
         if (r.no) out.push(<div key={`n${k}`} className="r" style={{ top: y, left: numberLeft(P, r.no) * PX }}>{r.no}.</div>);
+        if (r.mark) out.push(<div key={`m${k}`} className="r idmark" style={{ top: y, left: 0.45 * PX }}>{r.mark}</div>);
         if (r.tag) out.push(<div key={`t${k}`} className="r" data-id={r.blockId ?? undefined} style={{ top: y, left: P.el.character.left * PX }}>{r.tag}</div>);
         out.push(<div key={k} className={`r ${r.kind}${el.bold ? ' bd' : ''}${el.underline ? ' ul' : ''}${el.italic ? ' it' : ''}`} data-id={r.blockId ?? undefined} style={style}>{dressed(r.text, look?.get(r), r.under)}</div>);
         return out;

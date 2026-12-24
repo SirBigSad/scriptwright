@@ -21,7 +21,7 @@ import { plannerMenu } from './menu';
 import { PagePicture, Strokes } from './Picture';
 import { layOut } from './laid';
 import { Crowded, MarkBar, PageState, Pips, ProgressStrip } from './Progress';
-import { WAYS, bookSays, onward, turnSays } from './say';
+import { WAYS, bookSays, bookShort, onward, turnSays } from './say';
 import { Stage } from './Stage';
 import { planner, stepBack, usePlanner } from './store';
 import './comic.css';
@@ -135,7 +135,7 @@ function Book({ pages, page, comic, sketches, wide, small }: BookProps) {
   let chapter = '';
   return (
     <section className={`pl${small ? ' small' : ''}`} data-testid="planner" data-mode="book" aria-label="Page planner, the whole book">
-      <header className="pl-top"><Modes /><span className="pl-count" data-testid="book-count" title={wide ? bookSays(pages, way) : undefined}>{wide ? bookSays(pages, way) : bookSays(pages, way).split(',')[0]}</span><span className="gap" />
+      <header className="pl-top"><Modes /><span className="pl-count" data-testid="book-count" title={wide ? bookSays(pages, way) : undefined}>{wide ? bookShort(pages, way) : bookSays(pages, way).split(',')[0]}</span><span className="gap" />
         {!small && <div className="pl-booktools">
           <button className="tool word" onClick={() => openSheet('reader', page.id)} title={wide ? 'Read the rough book' : undefined} aria-label="Read the book" data-act="plan-read"><Ico d={READ} /><span>Read</span></button>
           <button className="tool word" onClick={() => openSheet('way')} title="Which way the book is read" aria-label={`Reading direction: ${WAYS[way].short}`} data-act="plan-way"><Ico d={TURN} /><span>{WAYS[way].short}</span></button>

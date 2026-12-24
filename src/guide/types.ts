@@ -20,10 +20,10 @@ export interface PagePart {
   type: PrintedType;
   nth?: number;
   /** Not the line itself but what the app puts beside or under it. */
-  what?: 'who' | 'number' | 'page' | 'lyric' | 'entrance';
+  what?: 'who' | 'number' | 'page' | 'lyric' | 'entrance' | 'leads' | 'sets' | 'if';
   name: string;
   says: string;
-  /** A graphic novel's: the same number stands on the drawn page, at the thing itself. */
+  /** A graphic novel's and a game script's: the same number stands on the drawn page, or on the map, at the thing itself. */
   art?: true;
 }
 export interface Slip { no: string; yes: string; why: string }
@@ -49,7 +49,9 @@ export type Done =
   /** One more line of this kind with words in it than when the step began. */
   | { made: PrintedType }
   | { sung: true }
-  | { view: 'pages' | 'write' | 'planner' }
+  | { view: 'pages' | 'write' | 'planner' | 'story' | 'play' }
+  /** One more choice, or go-to line, that leads somewhere than when the step began. */
+  | { linked: true }
   /** One more panel with a drawing than when the step began. */
   | { drawn: true }
   | { sheet: 'check' | 'files' | 'front' | 'look' };
@@ -73,5 +75,7 @@ export interface Guide {
   sample: () => Script;
   /** The practice script has layouts and drawings (comicart.ts), and the picture shows the drawn page too. */
   comic?: true;
+  /** The picture shows the first scene on the branch map too. */
+  game?: true;
 }
 export type Made = (type: Block['type'], text?: string) => Block;

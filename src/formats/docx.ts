@@ -12,7 +12,7 @@ import { emptyTitlePage, makeBlock, uid } from '../model/ast';
 import type { Block, BlockType, Script, TitlePage } from '../model/ast';
 import { frontParts } from '../features/front';
 import { comicHeader } from '../features/print';
-import { TEXT_LEFT, autoHeads, headJoin, headRest, isLyric, markSpread, profileOf, entrances, speakers, whoLine } from '../model/formats';
+import { STEP_IN, TEXT_LEFT, autoHeads, forFile, headJoin, headRest, isLyric, markSpread, profileOf, entrances, speakers, whoLine } from '../model/formats';
 import type { El, PrintedType } from '../model/formats';
 import { LAYOUT, PAPER } from '../pagination/paginate';
 import { fromRuns, joinRuns, toRuns } from './emphasis';
@@ -67,8 +67,8 @@ function styleXml(id: string, name: string, el: El, right: number): string {
 }
 
 /** The script as the bytes of a .docx file. Notes and synopses are left out, as they are in print. */
-export function writeDocx(script: Script): Uint8Array {
-  const P = profileOf(script.format, script.pageSet);
+export function writeDocx(whole: Script): Uint8Array {
+  const { script, P, deep } = forFile(whole, profileOf(whole.format, whole.pageSet));
   const paper = PAPER[script.paper];
   const right = Math.min(LAYOUT.right, paper.w - 1);
   const heads = autoHeads(script.blocks, P, true);
@@ -110,6 +110,8 @@ export function writeDocx(script: Script): Uint8Array {
   let who: Run[] | null = null;
   /** (HOW) waiting to run into the speech after it. */
   let how: Run[] | null = null;
+  /** Inside a choice, a line is set in. */
+  const inset = (b: Block) => { const d = deep(b), el = P.el[b.type as PrintedType]; return d && !el.align ? `<w:ind w:left="${tw(el.left - TEXT_LEFT + d * STEP_IN)}" w:right="0"/>` : ''; };
   const own = () => { if (how) { body.push(para(STYLE.paren[0], runsXml(how))); how = null; } };
   const alone = () => { if (who) { body.push(para(STYLE.character[0], runsXml(who))); who = null; } };
   for (let i = 0; i < blocks.length; i++) {
@@ -175,7 +177,7 @@ export function writeDocx(script: Script): Uint8Array {
     if (isLyric(P, b)) { body.push(para('SWLyric', runsXml(runs))); continue; }
     const hugged = b.type === 'action' && !!was && !!P.el[was].hug;
     was = b.type as PrintedType;
-    body.push(para(STYLE[b.type as PrintedType][0], runsXml(runs), hugged ? '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/>' : ''));
+    body.push(para(STYLE[b.type as PrintedType][0], runsXml(runs), (hugged ? '<w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="exact"/>' : '') + inset(b)));
     const w = b.type === 'scene' ? whoLine(P, blocks, i) : '';
     if (w) body.push(para('SWWho', runsXml([{ text: w }])));
   }
@@ -190,7 +192,7 @@ export function writeDocx(script: Script): Uint8Array {
 ${(Object.keys(STYLE) as PrintedType[]).map((t) => styleXml(STYLE[t][0], STYLE[t][1], P.el[t], right)).join('\n')}
 ${plainStyle('SWCentered', 'Centered', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')}
 ${plainStyle('SWCue', 'Cue', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>')}
-${plainStyle('SWBreak', 'Page Break', '')}${P.inlineParen ? '\n' + styleXml('SWSpoken', 'Dialogue with How', P.el.dialogue, right) + '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWHow"><w:name w:val="How"/><w:rPr><w:caps/></w:rPr></w:style>' : ''}${P.who ? '\n' + plainStyle('SWWho', 'Who Is Here', '<w:keepNext/>') : ''}${P.entrances ? '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWGo"><w:name w:val="Entrance"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>' : ''}${P.id === 'comic' ? ['SWNo', 'SWAuto', 'SWHow'].map((id, k) => `\n<w:style w:type="character" w:customStyle="1" w:styleId="${id}"><w:name w:val="${['Balloon Number', 'Counted Heading', 'How'][k]}"/></w:style>`).join('') : ''}${P.lyric ? '\n' + styleXml('SWLyric', 'Lyric', P.lyric, right) : ''}${front.length ? '\n' + plainStyle('SWFrontHead', 'Cast Page Heading', '<w:keepNext/><w:spacing w:before="480" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:u w:val="single"/>') + '\n' + plainStyle('SWFront', 'Cast Page', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>') : ''}
+${plainStyle('SWBreak', 'Page Break', '')}${P.inlineParen ? '\n' + styleXml('SWSpoken', 'Dialogue with How', P.el.dialogue, right) + '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWHow"><w:name w:val="How"/><w:rPr><w:caps/></w:rPr></w:style>' : ''}${P.who ? '\n' + plainStyle('SWWho', 'Who Is Here', '<w:keepNext/>') : ''}${P.entrances ? '\n<w:style w:type="character" w:customStyle="1" w:styleId="SWGo"><w:name w:val="Entrance"/><w:rPr><w:u w:val="single"/></w:rPr></w:style>' : ''}${P.id === 'comic' ? ['SWNo', 'SWAuto', 'SWHow'].map((id, k) => `\n<w:style w:type="character" w:customStyle="1" w:styleId="${id}"><w:name w:val="${['Balloon Number', 'Counted Heading', 'How'][k]}"/></w:style>`).join('') : ''}${P.id === 'game' ? '\n' + plainStyle('SWGame', 'Game Script', '') : ''}${P.lyric ? '\n' + styleXml('SWLyric', 'Lyric', P.lyric, right) : ''}${front.length ? '\n' + plainStyle('SWFrontHead', 'Cast Page Heading', '<w:keepNext/><w:spacing w:before="480" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:u w:val="single"/>') + '\n' + plainStyle('SWFront', 'Cast Page', '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/>') : ''}
 ${plainStyle('SWTitle', 'Script Title', '<w:spacing w:before="3600" w:after="240" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>', '<w:b/><w:caps/><w:u w:val="single"/>')}
 ${([...(tp.issue ? ['SWIssue'] : []), 'SWCredit', 'SWAuthor', 'SWSource']).map((id) => plainStyle(id, `Script ${id.slice(2)}`, '<w:spacing w:before="240" w:after="0" w:line="240" w:lineRule="exact"/><w:jc w:val="center"/>')).join('\n')}
 ${plainStyle('SWDraft', 'Script Draft', '<w:spacing w:before="2880" w:after="0" w:line="240" w:lineRule="exact"/>')}
@@ -235,6 +237,7 @@ interface ReadPara {
   cell?: { group: string; side: 'L' | 'R' };
 }
 
+const GAME_STYLE = 'SWGame';
 function readStyles(xml: string | undefined): Map<string, StyleInfo> {
   const out = new Map<string, StyleInfo>();
   if (!xml) return out;
@@ -345,7 +348,7 @@ export const DOCX_MAX_PARAS = 60000;
 const TOO_BIG = 'That Word file is too big to read here (over 30 MB once unpacked). Split it into smaller files in Word, or save it as a PDF and open that.';
 const TOO_LONG = 'That Word file has more than 60,000 paragraphs, which is too many to read here. Split it into smaller files in Word first.';
 
-export interface DocxRead { blocks: Block[]; titlePage: Partial<TitlePage>; /** True when the file was written by this app. */ own: boolean; /** A comic script this app wrote: its headings are counted, not typed. */ comic?: true }
+export interface DocxRead { blocks: Block[]; titlePage: Partial<TitlePage>; /** True when the file was written by this app. */ own: boolean; /** A comic script this app wrote: its headings are counted, not typed. */ comic?: true; /** A game script this app wrote: its numbers, links and conditions stand in the words. */ game?: true }
 
 /** Reads a .docx file's bytes into blocks. Throws with a plain message when it is not a Word file. */
 export function readDocx(bytes: Uint8Array): DocxRead {
@@ -489,7 +492,7 @@ export function readDocx(bytes: Uint8Array): DocxRead {
     add(type, p);
   }
   while (blocks.length && blocks[blocks.length - 1].type === 'pageBreak') blocks.pop();
-  return { blocks, titlePage, own, ...(own && paras.some((p) => p.auto) ? { comic: true as const } : {}) };
+  return { blocks, titlePage, own, ...(own && paras.some((p) => p.auto) ? { comic: true as const } : {}), ...(own && styles.has(GAME_STYLE) ? { game: true as const } : {}) };
 }
 
 /** A whole script from a Word file. */

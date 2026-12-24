@@ -6,11 +6,11 @@ import { GUIDED, profileOf, wordsOf } from '../model/formats';
 import { backupDue } from '../features/stats';
 import { useDragSort } from '../planning/useDragSort';
 import { addAct, addSceneAfter, moveScene, openScript, openSheet, pickAndImport, removeScript, setView } from '../ui/actions';
-import { IconBug, IconCast, IconCheck, IconClock, IconClose, IconCompare, IconDesk, IconDrawer, IconExport, IconFind, IconGoal, IconGoto, IconHelp, IconList, IconLock, IconLook, IconMic, IconNote, IconOpen, IconPlot, IconPlus, IconRadar, IconReport, IconScript, IconSeries, IconSettings, IconSnap, IconSync, IconTitle, IconTools, IconTrash, IconVoice } from '../ui/icons';
+import { IconBranch, IconPlay, IconBug, IconCast, IconCheck, IconClock, IconClose, IconCompare, IconDesk, IconDrawer, IconExport, IconFind, IconGoal, IconGoto, IconHelp, IconList, IconLock, IconLook, IconMic, IconNote, IconOpen, IconPlot, IconPlus, IconRadar, IconReport, IconScript, IconSeries, IconSettings, IconSnap, IconSync, IconTitle, IconTools, IconTrash, IconVoice } from '../ui/icons';
 import { openRelease, updateFound } from '../ui/kit';
 import { useApp } from '../ui/state';
 import type { Sheet } from '../ui/state';
-import { goScene, toggleReference } from './commands';
+import { RUN, goScene, show, toggleReference } from './commands';
 import type { CommandId } from './commandList';
 import type { NavTab } from './layout';
 import { sceneMenu, scriptMenu } from './menus';
@@ -53,7 +53,7 @@ const SceneRowView = memo(function SceneRowView({ r, m, on, panel, cls, auto, co
       </button>
       {on && r.panels.length > 0 && (
         <div className="nv-panels">
-          {r.panels.map((p) => <button key={p.id} className={`nv-panel${panel === p.id ? ' on' : ''}`} onClick={() => goScene(p.id)} data-nav={p.id}><span className="n">{p.n}</span><span className="grow">{p.text || 'Nothing described yet'}</span></button>)}
+          {r.panels.map((p) => <button key={p.id} className={`nv-panel${panel === p.id ? ' on' : ''}`} onClick={() => goScene(p.id)} data-nav={p.id}><span className="n">{p.n}</span><span className="grow">{p.text || (comic ? 'Nothing described yet' : 'No words yet')}</span></button>)}
         </div>
       )}
     </div>
@@ -91,7 +91,7 @@ function Scenes({ hidden }: { hidden: boolean }) {
         {rows.length > 0 && shown.length === 0 && <p className="nv-none">Nothing matches “{q}”.</p>}
         {shown.map((r) => (r.kind === 'act'
           ? <button key={r.id} className={`nv-act${drag.cls(r.id)}`} data-card-id={r.id} onClick={() => goScene(r.id)}>{r.title}</button>
-          : <SceneRowView key={r.id} r={r} m={script?.scenes[r.id]} on={here.scene === r.id} panel={here.scene === r.id ? here.panel : null} cls={drag.cls(r.id)} auto={!!P.auto.scene} comic={P.id === 'comic'} none={`Empty ${one}`} />))}
+          : <SceneRowView key={r.id} r={r} m={script?.scenes[r.id]} on={here.scene === r.id} panel={here.scene === r.id ? here.panel : null} cls={drag.cls(r.id)} auto={!!P.auto.scene && P.id !== 'game'} comic={P.id === 'comic'} none={`Empty ${one}`} />))}
       </div>
       <footer className="nv-foot"><button className="quiet" onClick={() => addAct(here.scene, '')} data-act="nav-act"><IconPlus />{wordsOf(P).Act} line before this {one}</button></footer>
     </section>
@@ -134,6 +134,7 @@ function Tools({ hidden }: { hidden: boolean }) {
   const P = profileOf(useApp((s) => s.script?.format));
   const cards = useApp((s) => Object.keys(s.script?.cast ?? {}).length);
   const plots = useApp((s) => s.script?.plots.length ?? 0);
+  const things = useApp((s) => s.script?.game?.vars.length ?? 0);
   const kept = useApp((s) => s.keptCount);
   const snags = useApp((s) => s.diaryCount);
   const settings = useApp((s) => s.settings);
@@ -155,7 +156,7 @@ function Tools({ hidden }: { hidden: boolean }) {
         <h3>This script</h3>
         {row('title', 'title-page', 'Title page', <IconTitle />, 'title', 'Title, author and contact.')}
         {P.id === 'stage' && row('front', 'front', 'Cast, place and time', <IconCast />, 'front', 'The page after the title page.')}
-        {row('export', 'export', 'Export', <IconExport />, 'files', 'PDF, Final Draft, Fountain, Word, web page.')}
+        {row('export', 'export', 'Export', <IconExport />, 'files', P.id === 'game' ? 'PDF, Word, recording script, Excel, Ink, Yarn Spinner.' : 'PDF, Final Draft, Fountain, Word, web page.')}
         {row('look', 'look', 'Look', <IconLook />, 'look', 'Paper, text size, format, focus fade, typewriter.')}
         {row('find', 'find', 'Find and replace', <IconFind />, 'find', 'Words, or a character’s name everywhere.')}
         {row('goto', 'marks', 'Go to, bookmarks, notes', <IconGoto />, 'marks', 'A scene, a page, a kept place, every note.')}
@@ -168,6 +169,13 @@ function Tools({ hidden }: { hidden: boolean }) {
         {row('radar', 'radar', 'Continuity', <IconRadar />, 'radar', 'First appearances, days, callbacks.')}
         {row('reports', 'reports', 'Reports', <IconReport />, 'reports', 'Who speaks, where, and a scene list.')}
         {row('check', 'check', 'Check the format', <IconCheck />, 'check', 'Slips a reader would trip on.')}
+        {P.id === 'game' && <>
+          <h3>The game</h3>
+          {row('view-story', 'map', 'Branch map', <IconBranch />, () => show('story'), 'Every scene, and the choices between them.')}
+          {row('play-start', 'play', 'Play the story', <IconPlay />, RUN['play-start'], 'Read it as the player will, choice by choice.')}
+          {row('story-things', 'things', 'What the game remembers', <IconGoto />, 'things', 'Has the key, coins, a name.', { says: things ? `${things}` : undefined })}
+          {row('story-check', 'story-check', 'Check the story', <IconCheck />, 'story', 'Dead ends, lost scenes, broken links.')}
+        </>}
         <h3>Making it</h3>
         {row('breakdown', 'breakdown', 'Breakdown', <IconList />, 'breakdown', 'Props, wardrobe, vehicles, by scene.')}
         {row('desk', 'desk', 'Pitch and production', <IconDesk />, 'desk', 'Pitch page, reader’s copy, sides, stripboard, call sheets.')}

@@ -1,5 +1,7 @@
 // The teaching scripts, one for each format, written for this app. Each one uses every kind of line
 // its guide explains, on one page, so the picture in the guide and the walkthrough show the same thing.
+import { emptyGame, setLine, setVar } from '../model/game';
+import type { Effect, GameLine, GameVar, Test } from '../model/game';
 import { makeBlock as B, newScript } from '../model/ast';
 import type { Script } from '../model/ast';
 import { comicPages, panelIds } from '../model/comic';
@@ -185,5 +187,84 @@ export function sampleComic(): Script {
   plan = setPanel(plan, ids[2][0], { says: { [cue(2, 0, 0)]: { x: 0.2, y: 0.18, tx: 0.36, ty: 0.42 }, [cue(2, 0, 1)]: { x: 0.86, y: 0.2, tx: 0.75, ty: 0.44 } } }, at);
   for (const p of pages) for (const id of panelIds(p)) plan = setPanel(plan, id, { sketchId: `art-${id}` }, at);
   s.comic = plan;
+  return s;
+}
+
+/** The practice game: five scenes, two things to remember, three endings, and a few barks. Every way through it is sound (guide.test.ts). */
+export function sampleGame(): Script {
+  const s = newScript('The Lamp at Merrow Point', []), at = s.updatedAt;
+  let game = emptyGame();
+  const key: GameVar = { id: 'merrow-key', name: 'Has the key', kind: 'flag', start: false, rev: 1, updatedAt: at };
+  const trust: GameVar = { id: 'merrow-trust', name: 'Trust', kind: 'number', start: 0, note: 'How much Tomas believes her', rev: 1, updatedAt: at };
+  game = setVar(setVar(game, key), trust);
+  const scene = (name: string) => B('scene', name), lamp = scene('The lamp room'), store = scene('The oil store'), gallery = scene('The gallery'), light = scene('One match'), wall = scene('The harbour wall');
+  const names = new Map([lamp, store, gallery, light, wall].map((x) => [x.id, x.text]));
+  const L = (type: Parameters<typeof B>[0], text: string, line: Partial<GameLine> = {}) => { const b = B(type, text); game = setLine(game, b.id, { ...line, ...(line.to && names.has(line.to) ? { name: names.get(line.to) } : {}) }, at); return b; };
+  const hasKey: Test = { var: key.id, op: 'is', value: true }, trusts: Test = { var: trust.id, op: 'least', value: 1 }, more: Effect = { var: trust.id, op: 'add', value: 1 };
+  s.blocks = [
+    lamp,
+    B('action', 'Night, and rain on the glass. The great lamp coughs and goes out. Far below, a small boat is coming in.'),
+    B('character', 'TOMAS'),
+    B('paren', '(over the radio)'),
+    B('dialogue', 'Merrow Point, I have lost your light. Is anybody there?'),
+    L('shot', 'Answer him', { set: [more] }),
+    B('character', 'INES'),
+    B('dialogue', 'I am here. Give me ten minutes.'),
+    B('character', 'TOMAS'),
+    B('dialogue', 'I have about six.'),
+    B('shot', 'Look at the lamp'),
+    B('action', 'The tank is dry. On the wall, a row of hooks, and one key.'),
+    L('transition', '', { to: 'join' }),
+    B('action', 'The boat’s small lamp dips behind a wave, and comes up again.'),
+    L('shot', 'Take the key and run down', { to: store.id, set: [{ var: key.id, op: 'set', value: true }] }),
+    L('shot', 'Run out with a lantern', { to: gallery.id }),
+    L('shot', 'Talk him in, rock by rock', { to: wall.id, if: [trusts] }),
+
+    store,
+    B('action', 'A tin door bangs in the wind. Behind a cage stands the last can of oil.'),
+    L('shot', 'Unlock the cage', { to: light.id, if: [hasKey] }),
+    L('shot', 'Kick the lock', { once: true }),
+    B('character', 'INES'),
+    B('paren', '(through her teeth)'),
+    B('dialogue', 'Stronger than it looks. So am I.'),
+    L('shot', 'Again', { deep: 2, to: light.id }),
+    L('shot', 'Leave it', { deep: 2, to: gallery.id }),
+    L('shot', 'Go out on the gallery', { to: gallery.id }),
+
+    gallery,
+    B('action', 'Wind. The lantern is a spark against all that black.'),
+    L('character', 'TOMAS', { if: [trusts] }),
+    B('paren', '(over the radio)'),
+    B('dialogue', 'Is that you? That little star?'),
+    L('shot', 'Swing the lantern', { to: wall.id }),
+    L('shot', 'Go down for the oil', { to: store.id, once: true }),
+
+    light,
+    B('action', 'Oil runs into the tank. There is one match left in the box.'),
+    B('shot', 'Strike it now'),
+    B('action', 'It flares, and the wick takes it. The whole sea turns white.'),
+    L('transition', 'The light holds', { to: 'end' }),
+    L('shot', 'Wait for the wind to drop', { to: wall.id }),
+
+    wall,
+    L('action', 'A rope comes out of the dark. Ines catches it. At the other end of it, somebody is laughing.', { if: [trusts] }),
+    L('transition', 'A small star was enough', { to: 'end', if: [trusts] }),
+    B('action', 'She listens until morning. The engine never comes.'),
+    L('transition', 'Dark water', { to: 'end' }),
+
+    B('scene', 'Barks: In the lamp room'),
+    B('action', 'When: the player stands still'),
+    B('character', 'INES'),
+    B('dialogue', 'The sea will not wait for me.'),
+    B('action', 'When: the player tries the wrong door'),
+    B('character', 'INES'),
+    B('paren', '(tired)'),
+    B('dialogue', 'Not that way.'),
+    L('character', 'INES', { if: [hasKey] }),
+    B('dialogue', 'This key is for the store.'),
+  ];
+  s.game = game;
+  s.format = 'game';
+  s.titlePage = { ...s.titlePage, credit: 'Written by', author: 'Your name', contact: 'you@example.com' };
   return s;
 }

@@ -1,5 +1,7 @@
 // The actions of Phase 4: sync with a private GitHub repo, the backup file, bringing in what the
 // first Scriptwright left on this device, and the kept copies. Builds on actions.ts.
+import { carryGame, emptyGame, orNoGame } from '../model/game';
+import type { GameData } from '../model/game';
 import { now, uid } from '../model/ast';
 import type { Beat, CharCard, Pin, PlaceCard, Plot, SceneMeta, Script } from '../model/ast';
 import type { BibleEntry, ScratchNote } from '../features/shows';
@@ -215,7 +217,9 @@ export async function restoreKept(k: Kept): Promise<void> {
   } else if (k.kind === 'scene' || k.kind === 'opening') {
     if (!script || !k.blocks?.length) { toast('The script this belonged to is no longer here.'); return; }
     const copies = k.blocks.map((b) => { const c = { ...b, id: uid(), rev: 1, updatedAt: at }; delete c.dualGroup; delete c.dualSide; delete c.sceneNumber; return c; });
-    await saveScript(bump(script, { blocks: [...script.blocks, ...copies] }));
+    // In a game script the links and conditions of these lines come along.
+    const game = carryGame(script.game, script.blocks, new Map(k.blocks.map((b, i) => [b.id, copies[i].id])));
+    await saveScript(bump(script, { blocks: [...script.blocks, ...copies], ...(game ? { game } : {}) }));
     said = `Added at the end of “${script.title}”.`;
   } else if (k.kind === 'beat' || k.kind === 'card' || k.kind === 'pin' || k.kind === 'details') {
     if (!script) { toast('The script this belonged to is no longer here.'); return; }
@@ -260,6 +264,13 @@ export async function restoreKept(k: Kept): Promise<void> {
         }
         if (Object.keys(was).length) await swap({ places: was }, Object.keys(was).join(', '));
         await saveScript(bump(script, { places }));
+      } else if (v.game) {
+        // Something remembered, or some parts of one line, laid over what is there now.
+        const back = v.game as GameData, now = script.game ?? emptyGame(), was: GameData = { vars: [], lines: {} }, next: GameData = { ...now, vars: now.vars.slice(), lines: { ...now.lines } };
+        for (const x of back.vars) { const i = next.vars.findIndex((y) => y.id === x.id), old = next.vars[i], put = { ...x, rev: Math.max(x.rev, old?.rev ?? 0) + 1, updatedAt: at }; if (old) { was.vars.push(old); next.vars[i] = put; } else next.vars.push(put); }
+        for (const [id, l] of Object.entries(back.lines)) { const o = now.lines[id]; if (o) was.lines[id] = o; const put = { ...o, ...l, rev: Math.max(l.rev, o?.rev ?? 0) + 1, updatedAt: at }; if (l.if && !l.any) delete put.any; next.lines[id] = put; }
+        if (orNoGame(was)) await swap({ game: was }, 'Story links');
+        await saveScript(bump(script, { game: next }));
       } else if (v.comic) {
         // One page's layout, or some parts of one panel, laid over what is there now.
         const back = v.comic as ComicPlan, now = script.comic ?? emptyPlan(), was = emptyPlan(), next: ComicPlan = { ...now, pages: { ...now.pages }, panels: { ...now.panels } };

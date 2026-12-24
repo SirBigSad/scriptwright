@@ -2,6 +2,7 @@
 // Safe to run twice. A new field gets its default here.
 import { BLOCK_TYPES, emptyTitlePage, makeBlock, newRevisions, now, uid, deviceId } from './ast';
 import { tidyFormat } from './formats';
+import { tidyGame } from './game';
 import { tidyPlan } from './planner';
 import type { Beat, Block, BlockType, CastLine, CharCard, Front, PageSet, Pin, Plot, Revisions, SceneMeta, SceneTake, Script, Shot, TitlePage, Voice, Bookmark, Pitch, PlaceCard, PrintSet, Schedule, Strip } from './ast';
 
@@ -239,7 +240,7 @@ export function tidyScript(raw: unknown): Script {
   }
   if (isObj(p.pageSet)) {
     const ps: PageSet = {};
-    for (const k of ['plainHeads', 'actPages', 'sceneStyle', 'noWho', 'noEntrances', 'noNumbers', 'noHeader', 'namesBeside'] as const) if (p.pageSet[k] === true) ps[k] = true;
+    for (const k of ['plainHeads', 'actPages', 'sceneStyle', 'noWho', 'noEntrances', 'noNumbers', 'noHeader', 'namesBeside', 'lineIds'] as const) if (p.pageSet[k] === true) ps[k] = true;
     if (Object.keys(ps).length) s.pageSet = ps;
   }
   if (isObj(p.front)) {
@@ -255,6 +256,8 @@ export function tidyScript(raw: unknown): Script {
   }
   const plan = tidyPlan(p.comic, safeId, t);
   if (plan) s.comic = plan;
+  const game = tidyGame(p.game, safeId, t);
+  if (game) s.game = game;
   if (str(p.orderAt)) s.orderAt = str(p.orderAt);
   if (str(p.beatTemplate)) s.beatTemplate = str(p.beatTemplate);
   if (Array.isArray(p.lockedPages)) s.lockedPages = p.lockedPages.map((x) => (typeof x === 'string' ? safeId(x) : null));

@@ -1,12 +1,14 @@
 // The thumb-zone pill: switch the element you are writing, dual dialogue, undo, redo, a quick note.
 // Above it, suggestions for names, places and times. Its buttons never take the caret from the page.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { isLyric, profileOf, suggestFor } from '../model/formats';
 import { sceneOf } from '../model/rules';
 import { addNote, dual, editor, openSheet, redo, setElement, sing, undo } from '../ui/actions';
-import { IconDual, IconInk, IconMore, IconNote, IconRedo, IconTakes, IconUndo } from '../ui/icons';
+import { IconBranch, IconDual, IconInk, IconMore, IconNote, IconRedo, IconTakes, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
 import { platform } from '../platform';
+
+const StoryBar = lazy(() => import('../game/StoryBar'));
 
 // The seven kinds of line, in the order of Ctrl+1 to Ctrl+7. What each is called comes from the script's format.
 const ELEMENTS: ('scene' | 'action' | 'character' | 'paren' | 'dialogue' | 'transition' | 'shot')[] = ['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'];
@@ -97,6 +99,7 @@ export function Pill({ wide = false }: { wide?: boolean }) {
     null,
     { key: 'undo', name: 'Undo', title: 'Undo (Ctrl+Z)', icon: <IconUndo />, off: !canUndo, run: undo },
     { key: 'redo', name: 'Redo', title: 'Redo (Ctrl+Y)', icon: <IconRedo />, off: !canRedo, run: redo },
+    ...(P.id === 'game' ? [{ key: 'story-line', name: 'This line in the story', title: 'This line in the story: when it is there, what it changes, where it leads (Alt+L)', icon: <IconBranch />, run: () => { if (cur) openSheet('line', cur.id); } }] : []),
     { key: 'note', name: 'Add a note', title: wide ? 'Add a note under this line (Ctrl+M)' : 'Add a note', icon: <IconNote />, run: addNote },
     { key: 'takes', name: 'Takes', title: 'Takes: other versions of this line or scene', icon: <IconTakes />, run: () => openSheet('takes', scenes[sceneOf(scenes, caret.i)]?.id ?? null) },
     { key: 'ink', name: 'Ink', title: 'Ink: a hand-drawn note on this line', icon: <IconInk />, run: () => { if (cur) openSheet('ink', `pin|${cur.id}`); } },
@@ -127,6 +130,7 @@ export function Pill({ wide = false }: { wide?: boolean }) {
           ))}
         </div>
       )}
+      {P.id === 'game' && <Suspense fallback={null}><StoryBar /></Suspense>}
       <div className="pill" ref={pillRef} role="toolbar" aria-label="Elements" data-testid="pill">
         {tools.map((t) => (!t ? (inRow(real[ELEMENTS.length + (P.dual ? 1 : 0) + (P.lyric ? 1 : 0)]) && <span key="sep" className="sep" />) : inRow(t) && (
           <button key={t.key} className={t.on ? 'on' : ''} title={t.title} aria-label={t.el ? undefined : t.name} aria-pressed={t.on} disabled={t.off}

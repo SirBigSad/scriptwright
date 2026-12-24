@@ -6,7 +6,7 @@ import { clock } from '../features/sprint';
 import { dayOf, wordCount } from '../features/stats';
 import { profileOf } from '../model/formats';
 import { openSheet, redo, undo } from '../ui/actions';
-import { IconPlanner, IconCards, IconDrawer, IconFind, IconFocus, IconPages, IconPen, IconRedo, IconSeries, IconSide, IconSplit, IconUndo } from '../ui/icons';
+import { IconBranch, IconPlay, IconPlanner, IconCards, IconDrawer, IconFind, IconFocus, IconPages, IconPen, IconRedo, IconSeries, IconSide, IconSplit, IconUndo } from '../ui/icons';
 import { useApp } from '../ui/state';
 import type { View } from '../ui/state';
 import type { CommandId } from './commandList';
@@ -18,7 +18,7 @@ import { setPc, useArranged, useWide } from './store';
 
 const VIEWS: { id: View; label: string; act: string; by: CommandId; icon: React.ReactNode }[] = [
   { id: 'write', label: 'Write', act: 'write', by: 'view-write', icon: <IconPen /> }, { id: 'pages', label: 'Pages', act: 'pages', by: 'view-pages', icon: <IconPages /> },
-  { id: 'board', label: 'Board', act: 'board', by: 'view-cards', icon: <IconCards /> }, { id: 'planner', label: 'Planner', act: 'planner', by: 'view-planner', icon: <IconPlanner /> }, { id: 'series', label: 'Series', act: 'view-series', by: 'view-series', icon: <IconSeries /> },
+  { id: 'board', label: 'Board', act: 'board', by: 'view-cards', icon: <IconCards /> }, { id: 'planner', label: 'Planner', act: 'planner', by: 'view-planner', icon: <IconPlanner /> }, { id: 'story', label: 'Branches', act: 'story', by: 'view-story', icon: <IconBranch /> }, { id: 'play', label: 'Play', act: 'view-play', by: 'play-here', icon: <IconPlay /> }, { id: 'series', label: 'Series', act: 'view-series', by: 'view-series', icon: <IconSeries /> },
 ];
 
 export function Bar() {
@@ -37,7 +37,7 @@ export function Bar() {
         <div className="title"><b data-testid="title" title={script?.title}>{script?.title ?? ''}</b><small>{profileOf(script?.format).name}</small></div>
       </div>
       <div className="views" role="group" aria-label="Views">
-        {VIEWS.filter((v) => v.id !== 'planner' || script?.format === 'comic').map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} aria-pressed={view === v.id} title={tip(v.by, v.id === 'write' ? 'Write' : v.id === 'pages' ? 'The pages as they print' : v.id === 'board' ? 'Cards, beats, outline and map' : v.id === 'planner' ? 'Page planner: each page as its panels' : 'Series')} onClick={() => show(v.id)} data-act={v.act}>{v.icon}<span>{v.label}</span></button>)}
+        {VIEWS.filter((v) => (v.id === 'planner' ? script?.format === 'comic' : v.id === 'story' || v.id === 'play' ? script?.format === 'game' : true)).map((v) => <button key={v.id} className={view === v.id ? 'on' : ''} aria-pressed={view === v.id} title={tip(v.by, v.id === 'write' ? 'Write' : v.id === 'pages' ? 'The pages as they print' : v.id === 'board' ? 'Cards, beats, outline and map' : v.id === 'planner' ? 'Page planner: each page as its panels' : v.id === 'story' ? 'Branch map: every scene and the ways between them' : v.id === 'play' ? 'Play the story from this scene' : 'Series')} onClick={() => { if (v.id === 'play') { if (view !== 'play') RUN['play-here'](); } else show(v.id); }} data-act={v.act}>{v.icon}<span>{v.label}</span></button>)}
       </div>
       <div className="tb-right">
         {left !== null && <button className="sprint-chip" aria-label={`Writing sprint: ${clock(left)} left. Opens the sprint.`} onClick={() => openSheet('sprint')} data-act="sprint-chip">{clock(left)}</button>}
@@ -63,7 +63,7 @@ export function Foot() {
   const plan = usePlanner((s) => s.zoom);
   const tip = useTip();
   const settled = useDeferredValue(blocks), words = useMemo(() => wordCount(settled), [settled]);
-  const P = profileOf(format), [one, many] = P.unit;
+  const P = profileOf(format), [one, many] = P.unit, comic = P.id === 'comic', game = P.id === 'game';
   if (focus) return null;
   let page = 1;
   if (layout) for (let i = Math.min(at, blocks.length - 1); i >= 0; i--) { const p = layout.start.get(blocks[i].id); if (p) { page = p; break; } }
@@ -76,7 +76,7 @@ export function Foot() {
   return (
     <footer className="foot">
       <span className="status" data-testid="status"><span className="pg"><span className="pw">Page </span>{layout?.pages[page - 1]?.label ?? '1'} of {layout?.pages.length ?? 1}</span><span className="sv">{saveState === 'failed' ? ' · not saved' : saveState === 'dirty' || writing > 0 ? ' · saving…' : ' · saved'}</span></span>
-      {scenes.length > 0 && <button onClick={RUN.goto} title={tip('goto')} data-testid="foot-scene">{k < 0 ? `${scenes.length} ${scenes.length === 1 ? one : many}` : `${P.auto.shot ? 'Comic page' : one.replace(/^./, (c) => c.toUpperCase())} ${P.auto.shot ? scenes[k].n : k + 1} of ${P.auto.shot ? scenes[scenes.length - 1].n.split('–').pop() : scenes.length}`}</button>}
+      {scenes.length > 0 && <button onClick={RUN.goto} title={tip('goto')} data-testid="foot-scene">{k < 0 ? `${scenes.length} ${scenes.length === 1 ? one : many}` : game && !scenes[k].n ? 'Barks' : `${comic ? 'Comic page' : one.replace(/^./, (c) => c.toUpperCase())} ${comic ? scenes[k].n : k + 1} of ${comic ? scenes[scenes.length - 1].n.split('–').pop() : game ? scenes.filter((s) => s.n).length : scenes.length}`}</button>}
       {view === 'write' && <span className="soft" data-testid="foot-kind">{kind}</span>}
       <span className="gap" />
       <span className="soft" data-testid="foot-words">{words.toLocaleString()} {words === 1 ? 'word' : 'words'}</span>
@@ -87,7 +87,7 @@ export function Foot() {
           <button aria-pressed={spreadOn === 'two'} className={spreadOn === 'two' ? 'on' : ''} onClick={() => setPc({ spread: 'two' })} data-act="spread-two">Two pages</button>
         </span>
       )}
-      {view !== 'series' && (
+      {view !== 'series' && view !== 'story' && view !== 'play' && (
         <span className="zoom" role="group" aria-label="Zoom">
           <button aria-label="Smaller" title={tip('zoom-out')} onClick={() => zoom(-1)} data-act="zoom-out">−</button>
           <button className="pc-num" title={`${view === 'planner' ? 'Fit the page to the window' : view === 'pages' ? 'Fit the pages to the window' : 'Back to the usual size'} (Ctrl+0)`} disabled={usual} onClick={() => { zoom(0); if (view === 'pages') setPc({ spread: 'auto' }); }} data-act="zoom-reset" data-testid="zoom">{percent}%</button>

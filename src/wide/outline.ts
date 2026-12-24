@@ -1,4 +1,4 @@
-// The left sidebar's list: acts, scenes, and in a graphic novel the panels under each page. Pure.
+// The left sidebar's list: acts, scenes, and in a graphic novel the panels under each page, in a game script the choices of each scene. Pure.
 import type { Block } from '../model/ast';
 import { autoHeads } from '../model/formats';
 import type { Profile } from '../model/formats';
@@ -27,7 +27,7 @@ export function navRows(blocks: readonly Block[], scenes: readonly SceneRow[], l
       if (b.type !== 'shot') continue;
       // A panel is known by what it shows: what is typed on its own line, or else the description under it.
       let text = b.text.trim();
-      for (let k = i + 1; !text && k < u.to && blocks[k].type !== 'shot'; k++) if (blocks[k].type === 'action') text = blocks[k].text.trim();
+      for (let k = i + 1; !text && P.id === 'comic' && k < u.to && blocks[k].type !== 'shot'; k++) if (blocks[k].type === 'action') text = blocks[k].text.trim();
       panels.push({ id: b.id, i, n: /\d+$/.exec(heads.get(b.id) ?? '')?.[0] ?? String(panels.length + 1), text });
     }
     let lines = 0;
@@ -35,7 +35,7 @@ export function navRows(blocks: readonly Block[], scenes: readonly SceneRow[], l
     out.push({
       kind: 'scene', id: s.id, i: s.i, n: s.n, head: s.head, who: s.who, syn: s.syn, omitted: !!blocks[s.i]?.omitted, panels,
       page: layout ? String(layout.pages[(layout.start.get(s.id) ?? 1) - 1]?.label ?? 1) : '',
-      length: P.auto.shot ? `${panels.length} ${panels.length === 1 ? 'panel' : 'panels'}` : eighths(lines, layout?.perPage),
+      length: P.auto.shot ? (panels.length || P.id === 'comic' ? `${panels.length} ${P.id === 'comic' ? (panels.length === 1 ? 'panel' : 'panels') : panels.length === 1 ? 'choice' : 'choices'}` : '') : eighths(lines, layout?.perPage),
     });
   }
   return out;

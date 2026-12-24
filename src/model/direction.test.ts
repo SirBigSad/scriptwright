@@ -2,7 +2,7 @@
 // were arranged by hand when the direction is changed.
 import { describe, expect, it } from 'vitest';
 import { layOut } from '../comic/laid';
-import { onward, bookSays, turnSays } from '../comic/say';
+import { onward, bookSays, bookShort, turnSays } from '../comic/say';
 import { sampleComic } from '../guide/samples';
 import { beforeTurn, comicPages, habits, panelIds, sideOf } from './comic';
 import { EDGE, PAGE_H, PAGE_W, STEPS, STRIP, artIds, autoCells, inOrder, openings, pageWay, planPage, readyLayouts, setPage, setPanel, stepOf, tidyPlan, turnBook, turnPage, wayOf, workedOn } from './planner';
@@ -48,6 +48,7 @@ describe('the reading direction', () => {
     expect(habits(odd, 'down').some((h) => h.kind === 'spread')).toBe(false);
     expect(turnSays(spread, 'down')).toMatch(/no facing pages/);
     expect(bookSays(comicPages(sampleComic().blocks), 'ltr')).toBe('5 pages, 2 and 3 as a spread');
+    expect([bookShort(comicPages(sampleComic().blocks), 'ltr'), bookShort(comicPages(sampleComic().blocks), 'down')]).toEqual(['5 pages, 1 spread', '4 pages']);
     expect(bookSays(comicPages(sampleComic().blocks), 'down')).toBe('4 pages');
   });
   it('balloons begin at the top right, and their tails follow', () => {

@@ -31,7 +31,7 @@ const count = (t: string) => (t.trim() ? t.trim().split(/\s+/).length : 0);
 
 export function report(blocks: readonly Block[], layout: PageLayout | null, P: Profile = SCREENPLAY): Report {
   const rows = scenesFor(blocks, P);
-  const comic = !!P.auto.shot;
+  const comic = P.id === 'comic';
   let panelsAll = 0, mostPanels = 0;
   const chars = new Map<string, CharacterRow & { in: Set<string> }>();
   const places = new Map<string, PlaceRow>();
@@ -92,7 +92,7 @@ export function report(blocks: readonly Block[], layout: PageLayout | null, P: P
     characters: [...chars.values()].map(({ in: set, ...c }) => ({ ...c, scenes: set.size })).sort((a, b) => b.words - a.words || b.speeches - a.speeches || a.name.localeCompare(b.name)),
     places: [...places.values()].sort((a, b) => b.scenes - a.scenes || a.place.localeCompare(b.place)),
     sceneList,
-    totals: { pages: layout?.pages.length ?? 0, scenes: rows.length, words, dialogue, action, ...(comic ? { panels: panelsAll, mostPanels } : {}) },
+    totals: { pages: layout?.pages.length ?? 0, scenes: P.id === 'game' ? rows.filter((r) => r.n).length : rows.length, words, dialogue, action, ...(comic ? { panels: panelsAll, mostPanels } : {}) },
     ...(P.id === 'screenplay' ? {} : { unit: P.unit }),
   };
 }

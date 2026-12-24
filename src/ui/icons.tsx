@@ -19,6 +19,8 @@ export const IconMenu = () => <I><path d="M4 7h16M4 12h16M4 17h10" /></I>;
 export const IconUndo = () => <I><path d="M9 7 4 12l5 5" /><path d="M4 12h10a6 6 0 0 1 0 12h-1" transform="translate(0 -5)" /></I>;
 export const IconRedo = () => <I><path d="m15 7 5 5-5 5" /><path d="M20 12H10a6 6 0 0 0 0 12h1" transform="translate(0 -5)" /></I>;
 export const IconPlanner = () => <I><rect x="4" y="3" width="16" height="18" rx="1.5" /><path d="M4 10h16M12 10v6M4 16h16" /></I>;
+export const IconBranch = () => <I><rect x="3" y="9" width="6" height="6" rx="1.5" /><rect x="15" y="3.5" width="6" height="6" rx="1.5" /><rect x="15" y="14.5" width="6" height="6" rx="1.5" /><path d="M9 12c4 0 2-5.5 6-5.5M9 12c4 0 2 5.5 6 5.5" /></I>;
+export const IconPlay = () => <I><path d="M8 5.5v13l10-6.5z" /></I>;
 export const IconPages = () => <I><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h3" /></I>;
 export const IconPen = () => <I><path d="M4 20l1-4L16.5 4.5a2.1 2.1 0 0 1 3 3L8 19l-4 1z" /></I>;
 export const IconNote = () => <I><path d="M5 4h14v11l-5 5H5z" /><path d="M14 20v-5h5" /></I>;

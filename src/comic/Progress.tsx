@@ -44,7 +44,7 @@ export function MarkBar({ pages }: { pages: readonly ComicPage[] }) {
   const n = marking.length, all = pages.filter((p) => !p.omitted).map((p) => p.id);
   return (
     <div className="pl-mark" role="toolbar" aria-label="Mark the chosen pages" data-testid="mark-bar">
-      <div><b>{n ? `${plural(n, 'page')} chosen` : 'Choose the pages'}</b><button className="btn sm" onClick={() => planner.setState({ marking: n === all.length ? [] : all })} data-act="mark-all">{n === all.length ? 'None' : 'All'}</button><button className="btn sm primary" onClick={() => planner.setState({ marking: null })} data-act="mark-done">Done</button></div>
+      <div><b>{n ? `${plural(n, 'page')} chosen` : 'Choose the pages'}</b><button className="btn sm" onClick={() => planner.setState({ marking: n === all.length ? [] : all })} data-act="mark-all">{n === all.length ? 'None' : 'All'}</button><button className="btn sm primary" onClick={() => planner.setState({ marking: null })} data-act="mark-done">Stop marking</button></div>
       <div className="steps">{STEPS.map((s) => <button key={s} disabled={!n} onClick={() => setSteps(marking, s)} data-mark={s}><Pips step={s} />{STEP_NAMES[s]}</button>)}</div>
     </div>
   );

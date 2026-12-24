@@ -23,3 +23,8 @@ export function bookSays(pages: readonly Pick<ComicPage, 'n' | 'spread'>[], way:
   const print = way === 'down' ? pages.length : pages.reduce((n, p) => n + (p.spread ? 2 : 1), 0), wide = way === 'down' ? [] : pages.filter((p) => p.spread);
   return `${print} ${print === 1 ? 'page' : 'pages'}${wide.length === 1 ? `, ${wide[0].n} and ${wide[0].n + 1} as a spread` : wide.length ? `, with ${wide.length} spreads` : ''}`;
 }
+/** The same in the bar over the book, where there is little room: "5 pages, 1 spread". */
+export function bookShort(pages: readonly Pick<ComicPage, 'n' | 'spread'>[], way: Way): string {
+  const wide = way === 'down' ? 0 : pages.filter((p) => p.spread).length, print = pages.length + wide;
+  return `${print} ${print === 1 ? 'page' : 'pages'}${wide ? `, ${wide} ${wide === 1 ? 'spread' : 'spreads'}` : ''}`;
+}

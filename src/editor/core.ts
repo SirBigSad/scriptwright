@@ -24,6 +24,7 @@ const makeBlock: typeof plainBlock = (type, text = '', extra = {}) => {
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** For a value inside a quoted attribute: an id read from a file or from sync is never trusted as markup. */
 const escAttr = (s: string) => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
 const isSpeechType = (t: BlockType) => t === 'character' || t === 'paren' || t === 'dialogue';
 
 function html(b: Block): string {
@@ -61,6 +62,15 @@ export class EditorCore {
    */
   side: unknown = undefined;
   onSide: (side: unknown) => void = () => {};
+  /**
+   * Set for a game script (src/ui/story.ts). `next`: the kind of line Enter makes after this one, where
+   * it depends on the story and not only on the kind; `on` says to go on even from an empty line.
+   * `step`: Tab on a choice puts it inside the one above, or out again; false where Tab does what it always does.
+   * `carry`: lines were cut or copied and put in elsewhere; what stands beside them goes with them (old id → new id).
+   */
+  story: { next: (i: number) => { type: BlockType; on?: boolean } | null; step: (i: number, back: boolean) => boolean; carry: (ids: ReadonlyMap<string, string>) => void } | null = null;
+  /** The whole lines last copied or cut here, to know them again when they are put back in. */
+  private held: { text: string; blocks: Block[] } | null = null;
   private sideJoin = '';
   /** Set by the screen: keeps the caret in sight above the bars. */
   revealer: (jump?: boolean) => void = () => {};
@@ -295,7 +305,7 @@ export class EditorCore {
   private enter(): void {
     const c = this.at();
     const i = c.i, b = this.blocks[i], x = b.text, o = Math.min(c.o, x.length);
-    const stepBack = this.profile.emptyEnter[b.type];
+    const own = this.story?.next(i) ?? null, stepBack = own?.on ? undefined : own && !x.trim() ? own.type : this.profile.emptyEnter[b.type];
     // A sung line goes on to the next one; Enter on one with no words ends the song.
     const sung = isLyric(this.profile, b);
     if (sung && !x.replace('~', '').trim()) { this.blocks[i] = editBlock(b, { text: '' }); this.replaceEl(i); this.setCaret(i, 0); this.done('set'); return; }
@@ -313,7 +323,7 @@ export class EditorCore {
     let left = x.slice(0, o).replace(/[ \u00a0]+$/, ''), right = x.slice(o).replace(/^[ \u00a0]+/, '');
     // Enter just before a parenthetical's closing bracket ends the parenthetical, bracket and all.
     if (b.type === 'paren' && /^\)?\s*$/.test(right)) { left = x.replace(/\s+$/, ''); right = ''; }
-    const nt = right || sung ? b.type : this.profile.enter[b.type];
+    const nt = right || sung ? b.type : own?.type ?? this.profile.enter[b.type];
     if (sung) right = `~${right}`;
     if (!right && !isSpeechType(nt) && b.dualSide === 'L') {
       // The left speech of a dual is finished: go on in the right one.
@@ -365,6 +375,7 @@ export class EditorCore {
 
   tab(back: boolean): void {
     const c = this.at(), b = this.blocks[c.i];
+    if (this.story?.step(c.i, back)) return;
     const r = tabRule(b.type, !b.text.trim(), back);
     if ('set' in r) { this.setTypeAt(c.i, r.set); return; }
     const dual = b.dualGroup && b.dualSide ? { dualGroup: b.dualGroup, dualSide: b.dualSide } : {};
@@ -438,6 +449,7 @@ export class EditorCore {
 
   private paste(text: string): void {
     text = text.replace(/\r\n?/g, '\n');
+    if (this.pasteHeld(text)) return;
     if (!/\n/.test(text.trim())) { document.execCommand('insertText', false, text.replace(/\n/g, ' ')); return; }
     const rev = activeRevision();
     const got = parseFountain(text).blocks.map((b) => (rev ? { ...b, revisionSetId: rev } : b));
@@ -455,6 +467,57 @@ export class EditorCore {
     const end = c.i + list.length - (right ? 2 : 1);
     this.setCaret(end, this.blocks[end].text.length);
     this.done('paste', true);
+  }
+
+  /**
+   * Lines of a game script that were copied or cut here come back as what they were: their kinds, and
+   * what stands beside them. A line that was cut keeps its id, so it is the same line in another place.
+   */
+  private pasteHeld(text: string): boolean {
+    const h = this.held;
+    if (!h || !this.story || norm(h.text) !== norm(text)) return false;
+    const c = this.at(), there = new Set(this.blocks.map((b) => b.id)), ids = new Map<string, string>(), rev = activeRevision();
+    const list = h.blocks.map((b) => {
+      const id = there.has(b.id) ? uid() : b.id, n: Block = editBlock({ ...b, id }, { text: b.text });
+      if (id !== b.id) { ids.set(b.id, id); delete n.takes; delete n.sceneNumber; }
+      if (rev) n.revisionSetId = rev;
+      return n;
+    });
+    const here = this.blocks[c.i], empty = !here.text.trim(), at = empty ? c.i : c.i + 1;
+    this.blocks.splice(at, empty ? 1 : 0, ...list);
+    this.blocks = normalizeDual(this.blocks);
+    this.render();
+    const end = at + list.length - 1;
+    this.setCaret(end, this.blocks[end].text.length);
+    if (ids.size) this.story.carry(ids);
+    this.done('paste', true);
+    return true;
+  }
+  /** Keeps the whole lines that are chosen. `cut`: takes them out, as whole lines. True when the lines were taken out here. */
+  private hold(text: string, cut: boolean): boolean {
+    this.held = null;
+    if (!this.story) return false;
+    this.flush();
+    const r = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0) : null, a = r && this.blockEl(r.startContainer), z = r && this.blockEl(r.endContainer);
+    if (!r || !a || !z) return false;
+    const from = this.indexOf(a), pre = document.createRange();
+    let to = this.indexOf(z);
+    pre.selectNodeContents(a); pre.setEnd(r.startContainer, r.startOffset);
+    if (pre.toString()) return false;
+    pre.selectNodeContents(z); pre.setEnd(r.endContainer, r.endOffset);
+    const last = pre.toString().length;
+    // Chosen up to the start of a line: that line is not part of it.
+    if (last === 0 && to > from && this.blocks[to].text) to--;
+    else if (last < this.blocks[to].text.length) return false;
+    this.held = { text, blocks: this.blocks.slice(from, to + 1) };
+    if (!cut) return false;
+    this.blocks.splice(from, to - from + 1);
+    if (!this.blocks.length) this.blocks.push(makeBlock('action', ''));
+    this.render();
+    const i = Math.min(from, this.blocks.length - 1);
+    this.setCaret(i, 0);
+    this.done('join');
+    return true;
   }
 
   // ---------- the PC's menus and shortcuts ----------
@@ -578,7 +641,7 @@ export class EditorCore {
         }
         this.changed('enter');
       } else {
-        this.autoKind();
+        this.autoKind((e as InputEvent).isComposing);
         this.changed('type');
         // Only for a character that was typed: never for a delete, a paste or a word the keyboard is still composing.
         const ie = e as InputEvent;
@@ -617,10 +680,15 @@ export class EditorCore {
   }
 
   /** Typing "INT. " at the start of an action block makes it a scene heading. */
-  private autoKind(): void {
+  private autoKind(composing: boolean): void {
     const c = this.getCaret();
     if (!c) return;
     const b = this.blocks[c.i];
+    if (b && this.story && !composing && (b.type === 'action' || b.type === 'shot' || b.type === 'transition') && b.text.length <= 4) {
+      // "? " begins a choice and "→ " (or "-> ") a line that says where the story goes.
+      const t: BlockType | null = /^\?\s$/.test(b.text) ? 'shot' : /^(→|->|=>)\s$/.test(b.text) ? 'transition' : null;
+      if (t && (t !== b.type || t === 'transition')) { this.blocks[c.i] = editBlock(b, { type: t, text: '' }); this.replaceEl(c.i); this.setCaret(c.i, 0); return; }
+    }
     if (b && this.profile.intExt && b.type === 'action' && b.text.length <= 12 && /^(INT|EXT|EST|I\/E|INT\.?\/EXT)\.\s$/i.test(b.text)) {
       this.blocks[c.i] = editBlock(b, { type: 'scene' });
       c.el.setAttribute('data-t', 'scene');
@@ -680,6 +748,13 @@ export class EditorCore {
       if (!s || s.isCollapsed || !e.clipboardData) return;
       e.preventDefault();
       e.clipboardData.setData('text/plain', s.toString());
+      this.hold(s.toString(), false);
+    });
+    on('cut', (e) => {
+      const s = window.getSelection();
+      if (!this.story || !s || s.isCollapsed || !e.clipboardData) return;
+      const text = s.toString();
+      if (this.hold(text, true)) { e.preventDefault(); e.clipboardData.setData('text/plain', text); }
     });
     document.addEventListener('selectionchange', this.onSelection);
     this.offs.push(() => document.removeEventListener('selectionchange', this.onSelection));

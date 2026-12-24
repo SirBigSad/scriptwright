@@ -1,7 +1,7 @@
 // The script as a word-processor file (RTF) and as a web page (HTML): Courier, the screenplay's
 // margins, bold, italic and underline. For sending to someone who has no screenwriting app. Pure.
 import type { Script } from '../model/ast';
-import { SCREENPLAY, TEXT_LEFT, autoHeads, headJoin, headRest, isLyric, profileOf, scenesFor, speakers, whoLine, withEntrances } from '../model/formats';
+import { SCREENPLAY, TEXT_LEFT, autoHeads, headJoin, headRest, isLyric, profileOf, STEP_IN, forFile, scenesFor, speakers, whoLine, withEntrances } from '../model/formats';
 import type { El, PrintedType, Profile } from '../model/formats';
 import { frontParts } from '../features/front';
 import { comicHeader } from '../features/print';
@@ -17,11 +17,14 @@ export interface Line {
   who?: string; no?: string;
   /** A name with nothing said under it, in such a format. */
   alone?: boolean;
+  /** Game script: how many choices deep, for the indent. */
+  deep?: number;
 }
 
 const CENTERED = /^>\s*([\s\S]*?)\s*<$/;
 /** What is printed, line by line, with its emphasis. Notes, synopses and page breaks are left out. */
-export function printable(script: Script, P: Profile = SCREENPLAY): Line[] {
+export function printable(whole: Script, format: Profile = SCREENPLAY): Line[] {
+  const { script, P, deep } = forFile(whole, format);
   const numbers = new Map(P.sceneNumbers ? scenesFor(script.blocks, P).map((s) => [s.id, s.n]) : []);
   const heads = autoHeads(script.blocks, P, true);
   const out: Line[] = [];
@@ -64,6 +67,8 @@ export function printable(script: Script, P: Profile = SCREENPLAY): Line[] {
     if (P.inlineParen && b.type === 'paren') { how = runs; continue; }
     if (how) { runs = [...how, { text: ' ' }, ...runs]; how = null; }
     const line: Line = { kind: sung ? 'lyric' : centered ? 'centered' : (b.type as Kind), runs, number: b.type === 'scene' ? numbers.get(b.id) : undefined };
+    const d = deep(b);
+    if (d) line.deep = d;
     // Balloons numbered down each comic page, with the number just before the name.
     if (!P.beside && P.number === 'scene' && b.type === 'character') line.no = String(++cue);
     if (who !== null) { line.who = who; who = null; if (P.number === 'scene') line.no = String(++cue); }
@@ -99,11 +104,11 @@ export const rtfRuns = (runs: Run[], bold = false): string => runs.map((r) => {
 const tw = (inches: number) => Math.round(inches * 1440);
 
 /** The paragraph settings of one kind of line in a format other than the screenplay. */
-function rtfPara(P: Profile, kind: Kind, right: number, hugged = false): string {
+function rtfPara(P: Profile, kind: Kind, right: number, hugged = false, deep = 0): string {
   if (kind === 'centered') return `\\sb240\\li0\\ri0\\qc`;
   if (kind === 'who') return `\\sb0\\li0\\ri0\\keepn`;
   const el = kind === 'lyric' ? P.lyric! : P.el[kind];
-  const li = el.align ? 0 : tw(el.left - TEXT_LEFT);
+  const li = el.align ? 0 : tw(el.left - TEXT_LEFT + deep * STEP_IN);
   const ri = el.align ? 0 : Math.max(0, tw(right - el.left - el.width / 10));
   return `\\sb${hugged ? 0 : el.before * 240}${el.after ? `\\sa${el.after * 240}` : ''}\\li${li}\\ri${ri}${el.align === 'center' ? '\\qc' : el.align === 'right' ? '\\qr' : ''}`
     + `${kind === 'scene' || kind === 'section' || kind === 'character' || (kind === 'shot' && el.hug) ? '\\keepn' : ''}${el.newPage ? '\\pagebb' : ''}${el.double ? '\\sl-480\\slmult0' : ''}`;
@@ -154,7 +159,7 @@ export function writeRtf(script: Script): string {
         // The number hangs before the name, so names and words start at the same place: an indent, never a tab.
         const hang = tw((l.no.length + 2) / 10);
         out.push(`\\pard${rtfPara(P, l.kind, right)}\\fi-${hang} ${rtfText(l.no)}. ${words}\\par`);
-      } else out.push(`\\pard${rtfPara(P, l.kind, right, l.kind === 'action' && !!was && was !== 'centered' && was !== 'who' && was !== 'lyric' && !!P.el[was].hug)} ${words}\\par`);
+      } else out.push(`\\pard${rtfPara(P, l.kind, right, l.kind === 'action' && !!was && was !== 'centered' && was !== 'who' && was !== 'lyric' && !!P.el[was].hug, l.deep)} ${words}\\par`);
       was = l.kind;
     }
     out.push('}');
@@ -189,6 +194,7 @@ function formatCss(P: Profile): string {
   for (const k of kinds) { const a = P.el[k as PrintedType].after; if (a) rules.push(`.${k} + .dialogue, .${k} + .paren { margin-top: ${a * 12}pt; }`); }
   for (const k of kinds) if (P.el[k as PrintedType].hug) rules.push(`.${k} + .action { margin-top: 0; }`);
   if (P.number === 'scene' && !P.beside) rules.push('.character .n { display: inline-block; margin-left: calc(-1ch * (var(--digits, 1) + 2)); width: calc(1ch * (var(--digits, 1) + 2)); }');
+  if (P.id === 'game') for (const d of [1, 2, 3]) rules.push(`main .in${d} { padding-left: calc(var(--in) * ${+(d * STEP_IN).toFixed(2)}); }`);
   if (P.who) rules.push('.who-in { margin: 0; page-break-before: avoid; }');
   if (P.lyric) rules.push(`.lyric { margin: 0 0 0 calc(var(--in) * ${+(P.lyric.left - TEXT_LEFT).toFixed(2)}); max-width: ${P.lyric.width / 10}in; }`);
   const name = +(P.el.character.left - TEXT_LEFT).toFixed(2), speech = +(P.el.dialogue.left - TEXT_LEFT).toFixed(2);
@@ -206,7 +212,7 @@ export function writeHtml(script: Script): string {
     ? printable(script).map((l) => `<p class="${l.kind}">${l.number ? `<span class="no">${esc(l.number)}</span>` : ''}${htmlRuns(l.runs)}</p>`).join('\n')
     : printable(script, P).map((l) => (l.who !== undefined
       ? `<p class="cue">${l.no ? `<span class="n">${esc(l.no)}.</span>` : ''}<span class="who">${esc(l.who)}</span> ${l.kind === 'paren' ? `<i>${htmlRuns(l.runs)}</i>` : htmlRuns(l.runs)}</p>`
-      : `<p class="${l.kind === 'who' ? 'who-in' : l.kind}">${l.no ? `<span class="n"${l.no.length > 1 ? ` style="--digits: ${l.no.length}"` : ''}>${esc(l.no)}. </span>` : ''}${htmlRuns(l.runs)}</p>`)).join('\n');
+      : `<p class="${l.kind === 'who' ? 'who-in' : l.kind}${l.deep ? ` in${l.deep}` : ''}">${l.no ? `<span class="n"${l.no.length > 1 ? ` style="--digits: ${l.no.length}"` : ''}>${esc(l.no)}. </span>` : ''}${htmlRuns(l.runs)}</p>`)).join('\n');
   const head = script.titlePage.title || script.titlePage.author
     ? `<header><h1>${esc((title[0] ?? '').toUpperCase())}</h1>${title.slice(1).map((l) => `<p>${esc(l)}</p>`).join('')}${foot.length ? `<address>${foot.map(esc).join('<br>')}</address>` : ''}</header>\n`
     : '';

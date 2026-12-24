@@ -15,6 +15,8 @@ import { Splitter, useHere } from './parts';
 import { setPc, useArranged, useWide } from './store';
 
 const Planner = lazy(() => import('../comic/Planner'));
+const StoryMap = lazy(() => import('../game/Map'));
+const Play = lazy(() => import('../game/Play'));
 
 const choose = (cardSel: string[]) => app.setState({ cardSel });
 /** The things on the board that can be chosen, in the order they stand. */
@@ -113,14 +115,17 @@ export function PlannerArea() {
   return <Planner wide={wide} />;
 }
 
+const STORY = { onMenu: openMenu };
+export const StoryArea = () => <StoryMap wide={STORY} />;
+
 /** The other half of a split view. It follows the caret, and pressing a card, a row or a line there takes the caret to it. */
 export function SidePane() {
   const { split } = useArranged();
-  const kind = useApp((s) => s.settings.pc.splitId), comic = useApp((s) => s.script?.format === 'comic'), tab = kind === 'planner' && !comic ? 'cards' : kind;
+  const kind = useApp((s) => s.settings.pc.splitId), splits = splitsFor(useApp((s) => s.script?.format)), tab = splits.some((s) => s.id === kind) ? kind : 'cards';
   const at = useWide((s) => s.drag?.splitAt), kept = useApp((s) => s.settings.pc.splitAt);
   const line = useApp((s) => s.blocks[Math.min(s.caret.i, s.blocks.length - 1)]?.id ?? null);
   const here = useHere().id;
-  const splits = splitsFor(useApp((s) => s.script?.format)), small = useMemo(() => ({ ...PLANNER, aside: true }), []);
+  const small = useMemo(() => ({ ...PLANNER, aside: true }), []);
   const box = useRef<HTMLDivElement>(null);
   const value = useMemo(() => ({ here }), [here]);
   useEffect(() => { if (split) box.current?.querySelector('.here, .map-scene.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [here, tab, split]);
@@ -129,7 +134,7 @@ export function SidePane() {
   const toCaret = (e: React.MouseEvent) => {
     const t = e.target as HTMLElement, id = idOf(t)?.dataset.cardId ?? idOf(t)?.dataset.unit;
     // One press goes there; a second one opens the card, as the board itself does.
-    if (!id || tab === 'planner' || tab === 'beats' || e.detail > 1 || !t.closest('.head, .text, .grow')) return;
+    if (!id || tab === 'planner' || tab === 'story' || tab === 'play' || tab === 'beats' || e.detail > 1 || !t.closest('.head, .text, .grow')) return;
     e.preventDefault(); e.stopPropagation();
     goScene(id);
   };
@@ -142,9 +147,9 @@ export function SidePane() {
           <button className="tiny" aria-label="Close the split view" title="Close (Alt+S)" onClick={() => { setPc({ split: false }); editor.refocus(); }}><IconClose /></button>
         </header>
         <div className="half-body" onClickCapture={toCaret} onDoubleClick={(e) => { const id = idOf(e.target)?.dataset.cardId; if (id && tab === 'cards') openSheet('scene', id); }}
-          onContextMenu={(e) => { if (tab === 'planner') return; const c = idOf(e.target), id = c?.dataset.cardId ?? c?.dataset.unit; if (id) openMenu(e, tab === 'beats' ? beatMenu(id) : sceneMenu([id])); }}>
+          onContextMenu={(e) => { if (tab === 'planner' || tab === 'story' || tab === 'play') return; const c = idOf(e.target), id = c?.dataset.cardId ?? c?.dataset.unit; if (id) openMenu(e, tab === 'beats' ? beatMenu(id) : sceneMenu([id])); }}>
           <WideBoardContext.Provider value={value}>
-            {tab === 'pages' ? <PageView wide={{ zoom: 0, spread: 'one', follow: line, near: true }} /> : tab === 'planner' ? <Suspense fallback={null}><Planner wide={small} small /></Suspense> : <Board only={tab} />}
+            {tab === 'pages' ? <PageView wide={{ zoom: 0, spread: 'one', follow: line, near: true }} /> : tab === 'planner' ? <Suspense fallback={null}><Planner wide={small} small /></Suspense> : tab === 'story' ? <Suspense fallback={null}><StoryMap wide={STORY} small /></Suspense> : tab === 'play' ? <Suspense fallback={null}><Play small /></Suspense> : <Board only={tab} />}
           </WideBoardContext.Provider>
         </div>
       </section>

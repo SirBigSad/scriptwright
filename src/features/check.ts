@@ -31,6 +31,8 @@ export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY, w
     const text = b.text.trim();
     // A heading the app counts (PAGE ONE, PANEL 2, SCENE 3) is complete with nothing typed.
     const counted = (b.type === 'scene' || b.type === 'shot') && !!P.auto[b.type];
+    // Where a game's go-to line leads stands beside its words; Check the story looks after it.
+    if (P.id === 'game' && !text && (b.type === 'transition' || b.type === 'shot')) { if (b.type === 'shot') say(i, 'choice', 'A choice with no words: the player would see an empty button'); return; }
     if (!text && !counted) { if (b.type !== 'action' || (prev && next)) say(i, 'empty', b.type === 'scene' ? 'A scene heading with nothing written' : `An empty ${called(b)} line`); return; }
     if (b.type === 'scene') {
       const h = heading(text);
@@ -41,8 +43,9 @@ export function checkFormat(blocks: readonly Block[], P: Profile = SCREENPLAY, w
         else if (!h.time) say(i, 'heading', 'A scene heading with no time of day (as in “- DAY”)');
         else if (!TIMES.test(h.time)) say(i, 'heading', `An unusual time of day: “${h.time}”`);
         if (!next || next.type === 'scene') say(i, 'empty-scene', one === 'page' ? 'A page with nothing on it' : 'A scene with nothing in it');
+        else if (P.id === 'game' && !text) say(i, 'heading', 'A scene with no name. A name makes it easy to find in the map and the lists');
       }
-    } else if (b.type === 'shot' && P.auto.shot) {
+    } else if (b.type === 'shot' && P.id === 'comic') {
       if (!next || next.type === 'shot' || next.type === 'scene') say(i, 'empty-panel', 'A panel with nothing in it');
     } else if (b.type === 'shot' && P.beside && VAGUE.test(text)) {
       say(i, 'vague', 'A sound nobody could make from this. Say what makes it: “a kettle boils dry”, not “kitchen noises”');

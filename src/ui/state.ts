@@ -18,7 +18,7 @@ import { DEFAULT_PC } from '../wide/layout';
 import type { Pc } from '../wide/layout';
 
 export type Theme = 'linen' | 'sepia' | 'black' | 'contrast';
-export type View = 'write' | 'pages' | 'board' | 'planner' | 'series';
+export type View = 'write' | 'pages' | 'board' | 'planner' | 'story' | 'play' | 'series';
 export type RefTab = 'bible' | 'beats' | 'takes' | 'scratch' | 'cast';
 export type SeriesTab = 'episodes' | 'bible' | 'ledger' | 'search';
 export type BoardTab = 'cards' | 'beats' | 'outline' | 'map';
@@ -31,6 +31,7 @@ export type Sheet = null | 'look' | 'files' | 'title' | 'help' | 'new' | 'scene'
   | 'keys'
   | 'guide' | 'front'
   | 'reader' | 'way' | 'book'
+  | 'line' | 'things' | 'story'
   | 'desk' | 'pitch' | 'readers' | 'sides' | 'strips' | 'days' | 'places' | 'place' | 'print' | 'research';
 
 export interface Settings {

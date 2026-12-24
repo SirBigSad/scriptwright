@@ -60,7 +60,7 @@ export function lookOf(pages: readonly Page[], blocks: readonly Block[], P: Prof
   };
   for (const p of pages) for (const r of p.rows) {
     if (r.kind === 'dual') { if (r.l) one(r.l, r.l.text, r.l.blockId, r.l.kind === 'character'); if (r.r) one(r.r, r.r.text, r.r.blockId, r.r.kind === 'character'); }
-    else if (r.kind !== 'blank' && r.as !== 'who') one(r, r.text, r.blockId, r.kind === 'character', r.lead);
+    else if (r.kind !== 'blank' && r.as !== 'who' && r.as !== 'note') one(r, r.text, r.blockId, r.kind === 'character', r.lead);
   }
   return out;
 }

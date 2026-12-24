@@ -1,6 +1,6 @@
 // The sheets for snapshots, find and replace, reports, goals, character cards, plotlines,
 // What's new and the crash diary.
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { CARD_FIELDS } from '../model/ast';
 import { profileOf } from '../model/formats';
 import type { Script } from '../model/ast';
@@ -20,6 +20,8 @@ import { findAll } from './find';
 import { report } from './reports';
 import { traitShares } from './notes';
 import { dayOf, lastDays, streak, wordCount } from './stats';
+
+const StoryReport = lazy(() => import('../game/Parts').then((m) => ({ default: m.StoryReport })));
 
 const when = (iso: string): string => {
   const d = new Date(iso);
@@ -125,7 +127,7 @@ function Find() {
 function Reports() {
   const blocks = useApp((s) => s.blocks);
   const layout = useApp((s) => s.layout);
-  const [tab, setTab] = useState<'who' | 'where' | 'scenes' | 'groups'>('who');
+  const [tab, setTab] = useState<'who' | 'where' | 'scenes' | 'groups' | 'story'>('who');
   const cast = useApp((s) => s.script?.cast ?? {});
   const P = profileOf(useApp((s) => s.script?.format));
   const groups = useMemo(() => traitShares(report(blocks, layout, P).characters, cast), [blocks, layout, cast, P]);
@@ -143,6 +145,7 @@ function Reports() {
         {P.intExt && <button className={tab === 'where' ? 'on' : ''} onClick={() => setTab('where')} data-tab="report-where">Places</button>}
         <button className={tab === 'scenes' ? 'on' : ''} onClick={() => setTab('scenes')} data-tab="report-scenes">{many.replace(/^./, (c) => c.toUpperCase())}</button>
         <button className={tab === 'groups' ? 'on' : ''} onClick={() => setTab('groups')} data-tab="report-groups">Groups</button>
+        {P.id === 'game' && <button className={tab === 'story' ? 'on' : ''} onClick={() => setTab('story')} data-tab="report-story">Story</button>}
       </div>
       <div className="report" data-testid="report">
         {tab === 'who' && (r.characters.length ? r.characters.map((c) => (
@@ -160,6 +163,7 @@ function Reports() {
             ? <div key={k} className="entry flat"><b>{s.head}</b><small>{s.panels} {s.panels === 1 ? 'panel' : 'panels'} · {s.balloons} {s.balloons === 1 ? 'balloon' : 'balloons'} · {s.lettered} words{s.who.length ? ` · ${s.who.join(', ')}` : ''}</small></div>
             : <div key={k} className="entry flat"><b>{P.auto.scene ? '' : `${s.n}. `}{s.head}</b><small>p.{s.page} · {s.length}{s.who.length ? ` · ${s.who.join(', ')}` : ''}</small></div>
         )) : <p className="hint">No {many} yet.</p>)}
+        {tab === 'story' && <Suspense fallback={null}><StoryReport /></Suspense>}
         {tab === 'groups' && (
           <>
             <p className="hint">Who gets the talk, by the groups you wrote on the character cards (any words you like: woman, man, 60s, local). A character in two groups counts in both.</p>

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const FORMATS = ['screenplay', 'stage', 'sitcom', 'radio', 'comic'];
+const FORMATS = ['screenplay', 'stage', 'sitcom', 'radio', 'comic', 'game'];
 
 export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, errors }) {
   console.log('The guides');
@@ -140,10 +140,35 @@ export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, erro
   await g.click('[data-act=coach-stop]'); await at(8); await g.click('[data-act=coach-keep]');
   ok(!(await g.$('[data-testid=coach]')) && (await g.textContent('[data-testid=title]')) === 'The Repair Shop (practice)', 'the tour can be stopped at any time, and its script kept');
 
+  // ----- the tour of a game script: a choice, a link, the map, and playing it -----
+  await row('new'); await g.selectOption('[data-testid=new-format]', 'game'); await g.waitForTimeout(80); await g.click('[data-act=new-guide]'); await g.waitForSelector('[data-guide=game]');
+  await g.waitForSelector('[data-testid=guide-drawn]');
+  const twice = await g.$$eval('[data-art-pin]', (els) => els.map((e) => e.dataset.artPin));
+  ok(twice.length >= 5 && (await g.$$eval('[data-pin]', (els) => els.map((e) => e.dataset.pin))).filter((x) => twice.includes(x)).length === twice.length, `the page and its little map share ${twice.length} numbers`);
+  await g.click('[data-art-pin="8"]'); ok(await g.$eval('[data-part="8"]', (e) => e.getAttribute('aria-pressed') === 'true'), 'and pressing one on the map lights its explanation');
+  await g.$eval('[data-testid=guide-drawn]', (e) => e.scrollIntoView({ block: 'center' })); await g.waitForTimeout(250); await shot('g05-game-map');
+  await g.click('[data-act=guide-tour]'); await titleIs('The Lamp at Merrow Point (practice)'); await at(0);
+  await g.click('[data-act=coach-next]'); await at(1); await g.waitForTimeout(400);
+  await g.click('[data-testid=pill] [data-el=shot]'); await g.keyboard.type('Call down to the boat'); await at(2); await g.waitForTimeout(250); await shot('g18-tour-choice');
+  await g.click('[data-act=story-to]'); await g.click('[data-testid=where] .row:has-text("The gallery")'); await at(3);
+  ok(true, 'the tour goes on when the choice leads somewhere');
+  await g.keyboard.press('Enter'); await g.click('[data-testid=pill] [data-el=action]'); await g.keyboard.type('The wind takes her voice.'); await at(4);
+  await g.keyboard.press('Enter'); await g.click('[data-testid=pill] [data-el=character]'); await g.keyboard.type('Ines'); await at(5);
+  await g.keyboard.press('Enter'); await g.keyboard.type('He cannot hear me.'); await at(6);
+  await g.click('[data-act=story]'); await g.waitForSelector('[data-testid=story-map]'); await at(7); await g.waitForTimeout(300); await shot('g19-tour-map');
+  ok(/Call down to the boat/.test(await g.textContent('[data-testid=story-map]')), 'the new choice is on the map');
+  await g.click('[data-act=map-play]'); await g.waitForSelector('[data-testid=play]'); await at(8);
+  for (const t of ['Look at the lamp', 'Take the key and run down', 'Call down to the boat']) await g.click(`.gp-choices button:has-text("${t}")`);
+  ok(/The wind takes her voice/.test(await g.textContent('[data-testid=play]')) && /That little star|Swing the lantern/.test(await g.textContent('[data-testid=play]')), 'and it can be played: what was written under it, then the scene it leads to');
+  await g.click('[data-act=coach-next]'); await at(9); await g.click('[data-act=coach-throw]'); await g.waitForFunction(() => !/Merrow/.test(document.querySelector('[data-testid=title]')?.textContent));
+  await g.click('[data-act=write]');
+
   // ----- everything the guides name is there (this script is a stage play; each choice is looked for in its own format) -----
   await menu();
   const rows = await g.$$eval(`${scope} button.row b`, (els) => els.map((e) => e.textContent));
-  eq([...named.menu].filter((m) => !rows.includes(m)), [], `every menu row the guides name is in the menu (${[...named.menu].join(', ')})`);
+  // Two rows are only there while a game script is open: they are looked for below, in one.
+  const games = ['What the game remembers', 'Check the story'];
+  eq([...named.menu].filter((m) => !rows.includes(m) && !games.includes(m)), [], `every menu row the guides name is in the menu (${[...named.menu].join(', ')})`);
   await shut();
   const places = [...named.in].map((x) => { const [format, where] = x.split(' '), [sheet, act] = where.split('/'); return { format, sheet, act }; });
   const missing = [];
@@ -162,7 +187,16 @@ export async function checkGuides({ browser, W, H, wide, PORT, DIR, ok, eq, erro
     const seen = new Set(), look = async () => { for (const x of await g.$$eval('[data-act]', (els) => els.map((e) => e.dataset.act))) seen.add(x); };
     await look();
     if (format === 'comic') { await g.click('[data-act=plan-book]'); await look(); await g.click('[data-act=plan-read]'); await g.waitForSelector('[data-testid=reader]'); await look(); await g.click('[data-act=read-close]'); await g.click('[data-act=plan-page]'); }
-    for (const t of named.top) if (!(t === 'lyric' && format !== 'stage') && !(/^(plan|read)/.test(t) && format !== 'comic') && !seen.has(t)) missing.push({ format, t });
+    // A game script's are over the line buttons when the caret is in a choice, and on its map.
+    if (format === 'game') {
+      await menu(); const now = await g.$$eval(`${scope} button.row b`, (els) => els.map((e) => e.textContent)); await shut();
+      eq(games.filter((m) => !now.includes(m)), [], 'and in a game script its own rows are there too');
+      await g.click('[data-testid=script] > .b:last-child'); await g.keyboard.press('End');
+      for (const t of ['Knock', 'Wait']) { await g.keyboard.press('Enter'); await g.click('[data-testid=pill] [data-el=shot]'); await g.keyboard.type(t); }
+      await g.waitForSelector('[data-act=story-in]'); await look();
+      await g.click('[data-act=story]'); await g.waitForSelector('[data-testid=story-map]'); await look(); await g.click('[data-act=write]');
+    }
+    for (const t of named.top) if (!(t === 'lyric' && format !== 'stage') && !(/^(plan|read)/.test(t) && format !== 'comic') && !(/^(story|map)/.test(t) && format !== 'game') && !seen.has(t)) missing.push({ format, t });
     if (format === 'comic') await g.click('[data-act=write]');
   }
   eq(missing, [], `every button the guides name is where they say (${places.length} places)`);

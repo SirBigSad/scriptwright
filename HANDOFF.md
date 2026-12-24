@@ -120,9 +120,23 @@
   - Left out: single-panel pictures (a picture is for a whole page), pictures through sync, Chinese, Japanese and Korean letters in the PDFs (a question mark is printed, and the app says so), bleed and crop marks for a printer.
   - Not tried: a real phone, S Pen or PC; the files in Word itself (looked at in LibreOffice); a PDF of a long book full of pictures on a phone, which will be large.
 
+- **The game script** (stage 5): a format for a story the player walks through.
+  - The page: numbered scenes, what happens, speaker, how it is said, line, choices. Under a choice stands in plain words where it leads, when it is offered and what the game then remembers. What belongs to a choice stands in, three deep at most; paths can meet again; endings have names; short reactive lines (barks) stand in scenes of their own with what sets them off. Nothing is typed as code: everything is picked from the chips over the line buttons or from a sheet.
+  - Links hold on to the scene itself, through renaming, moving and sync. A deleted scene leaves the link visibly broken, with its name. Every spoken line and choice has an id that never changes; Look shows or hides them.
+  - The branch map: laid out by itself, scenes can be moved, a dot dragged to a scene links, to an empty place makes one. A list on small phones. On the PC a view (Alt+9), beside the script, with keys, right-button menu and inspector.
+  - Playing it (Alt+P on the PC): from the start or any scene, back one, what is remembered, what was seen, and to the script at any line. "Seen" lasts until the app is closed.
+  - Check the story: only what is certain, each with a way to its place.
+  - Files: recording script per actor (PDF, Word), every line (Excel, CSV), Ink, Yarn Spinner. The Ink file is compiled and played by `inkjs` in the tests and agrees with the app over many made-up stories. The Yarn file is played by a third-party runner, not by Yarn Spinner itself.
+  - Also: the button that ends marking pages in a comic says Stop marking (it said Done, like the step Done); the book's count is short enough to fit ("5 pages, 1 spread").
+  - Less work while typing, in every format: marks beside the lines were worked out twice after every pause, and a hidden copy of the scene list was drawn anew for every letter on the phone.
+  - Typing, old build and new one after the other with the processor slowed four times: the long screenplay and comic about the same. A game of 300 scenes (226 pages) takes 93 to 118 ms a letter there, around the limit of 100 in `tests/long.mjs`, which it does not always pass; at full speed 13 to 23 ms.
+  - Left out: words the game remembers printed inside a line ("Hello, NAME"), numbers with decimals, a character limit per line, pictures and sound, opening Ink or Yarn files. In a Final Draft or Fountain file links, only-once and depth come back; conditions and what is remembered stay in it only as words to read. Lines pasted into another script leave their links behind.
+  - Update both devices before writing a game script: an older build shows it as a screenplay.
+  - Not tried: a real phone or PC, Yarn Spinner, Unity, Excel and Word themselves (looked at in LibreOffice).
+
 ## Next
 
-The game script and books. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
+Books. Before that, the owner asked what Final Draft has that this does not; the answer given (not started, ask first): real-time collaboration, track changes, comparing two drafts, production tagging and breakdown reports, a format checker, more templates and custom page layouts, collated revision sets, PDF import, RTF and HTML export, images in a script, a built-in thesaurus, bookmarks, typed script notes.
 
 ## Key files
 

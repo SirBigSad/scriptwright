@@ -20,6 +20,7 @@ import { exportReadersCopy } from './desk';
 import { exportRich } from './studio';
 import { KitSheets } from '../features/KitSheets';
 import { exportDocx } from './kit';
+import type { GameFile } from '../game/exports';
 import type { Theme } from './state';
 
 /**
@@ -82,6 +83,7 @@ const CHOICES: { k: keyof PageSet; label: string; hint: string; off?: true }[] =
   { k: 'sceneStyle', label: 'Plain scenes, no cue numbers', hint: 'The quieter layout many British radio plays use. Off: every speech and sound is numbered, starting again on each page, so a studio can say “go from page 4, cue 7”.' },
   { k: 'noNumbers', label: 'Number the balloons', hint: 'Every balloon, caption and sound effect has a number, starting again on each comic page, so an artist or a letterer can say “page 4, balloon 2”.', off: true },
   { k: 'noHeader', label: 'Title and writer on every sheet', hint: 'At the top, with the issue if you set one on the title page. Sheets get separated; this says where each one belongs. A header of your own takes its place.', off: true },
+  { k: 'lineIds', label: 'Show the line ids', hint: 'A short id beside every spoken line and choice, on the page and in print. It names the voice file and the translation, and never changes, whatever you edit or move. Off: they are still there, only not shown.' },
   { k: 'namesBeside', label: 'Names beside the balloons', hint: 'The layout this app used for comics at first: names at the left, the words next to them, and no panel count. Off: the full-script layout most publishers know, where the words are easy to copy into the lettering.' },
 ];
 
@@ -132,6 +134,7 @@ function Look() {
   );
 }
 
+const game = (kind: GameFile) => import('../game/exports').then((m) => m.exportGame(kind));
 const letters = (kind: 'docx' | 'rtf') => import('../comic/exports').then((m) => m.exportLetters(kind));
 function Files() {
   const blocks = useApp((s) => s.blocks);
@@ -184,6 +187,18 @@ function Files() {
           <button className="row wrap" onClick={() => openSheet('book', 'facing')} data-act="export-book"><span className="grow"><b>The rough book (PDF)</b><small>Your layouts, sketches and balloons: facing pages, single pages, or the whole book in small.</small></span></button>
           <button className="row wrap" onClick={() => void letters('docx')} data-act="export-letters"><span className="grow"><b>Lettering script for Word (.docx)</b><small>Only what gets lettered, numbered as on the page. Set in with real indents, so the words copy cleanly.</small></span></button>
           <button className="row wrap" onClick={() => void letters('rtf')} data-act="export-letters-rtf"><span className="grow"><b>Lettering script (.rtf)</b><small>The same, for other word processors.</small></span></button>
+        </>
+      )}
+      {P.id === 'game' && (
+        <>
+          <div className="lbl">For the actors</div>
+          <button className="row wrap" onClick={() => void game('voice-pdf')} data-act="export-voice"><span className="grow"><b>Recording script (PDF)</b><small>One part for each actor, scene by scene: every line with its id, how it is said, the line before it, and room to tick the takes.</small></span></button>
+          <button className="row wrap" onClick={() => void game('voice-docx')} data-act="export-voice-word"><span className="grow"><b>Recording script for Word (.docx)</b><small>The same, to change or add to.</small></span></button>
+          <div className="lbl">For the people who build the game</div>
+          <button className="row wrap" onClick={() => void game('xlsx')} data-act="export-lines"><span className="grow"><b>Every line, for Excel (.xlsx)</b><small>A row for each line and choice: id, scene, speaker, words, how it is said, what comes before, condition, file name, and an empty column for a translation.</small></span></button>
+          <button className="row wrap" onClick={() => void game('csv')} data-act="export-lines-csv"><span className="grow"><b>Every line, for any spreadsheet (.csv)</b><small>The same list as plain text. Words that begin with =, +, - or @ get a ’ in front, so no spreadsheet runs them as a sum.</small></span></button>
+          <button className="row wrap" onClick={() => void game('ink')} data-act="export-ink"><span className="grow"><b>Ink (.ink)</b><small>The whole story with its choices and conditions, for games made with Ink (Unity, Unreal, Godot and the web).</small></span></button>
+          <button className="row wrap" onClick={() => void game('yarn')} data-act="export-yarn"><span className="grow"><b>Yarn Spinner (.yarn)</b><small>The same, for games made with Yarn Spinner.</small></span></button>
         </>
       )}
       <div className="lbl">The plan, to print</div>
@@ -326,6 +341,14 @@ function Help() {
           <tr><td>Opening a PDF</td><td>A typed PDF script is read line by line, and each line's place on the page says whether it is a heading, a name or a speech. Look it over afterwards. A scanned script is pictures of pages and cannot be read. Two speeches side by side come back as dual dialogue, and bold and italic words come back marked, when the PDF names its fonts in the usual way. Underlining is drawn as a line in a PDF, not kept with the words, so it does not come back.</td></tr>
           <tr><td>Word files</td><td>Export, Word (.docx) saves the script as a Word file in Courier, with each kind of line as a named style, dual dialogue side by side, and bold, italic and underline kept. Open a file reads a .docx: one this app wrote comes back line for line; any other Word file is read by its style names, then by how far in each line starts, so look it over afterwards. Notes and one-line summaries are not put in a Word file. A stage play, sitcom, radio show or graphic novel comes back as a screenplay with its counted headings typed in; set the format again in Look. Old .doc files cannot be read: save them as .docx in Word first.</td></tr>
           <tr><td>Compare drafts</td><td>In the menu. Pick a snapshot, an earlier save or a file, and see every line changed, added or removed since, scene by scene. Each one can be put back on its own; that is one step of undo.</td></tr>
+          <tr><td>Game script</td><td>A story the player walks through. Write scenes, and give the player choices: <b>Choice</b> is one of the kinds of line. What stands under a choice, a little further in, happens only if it is picked. The scenes and the choices number themselves. Small buttons by the kinds of line say what can be said about a choice: <b>Leads to…</b>, <b>New scene for it</b>, <b>Only if…</b>, <b>Only once</b>, <b>Remember…</b>, <b>Move in</b> and <b>Move out</b>. A <b>Where It Goes</b> line sends the story to a scene, says that it ends, or brings the paths together again. A link holds on to the scene itself, so renaming or moving a scene never breaks it; if the scene is deleted, the choice says so.</td></tr>
+          <tr><td>Game script: what the game remembers</td><td>A key, a number of coins, how far somebody trusts you. Each has a plain name and is a yes or no, a number, or words. <b>Remember…</b> changes one when a choice is picked. <b>Only if…</b> makes a choice or a line wait for one. All of them are in the menu, under What the game remembers, with the places that use them.</td></tr>
+          <tr><td>Game script: the branch map</td><td>The branches button at the top, or <kbd>Alt+9</kbd> on a PC. Every scene is a card with its choices on it, and lines show where each leads. Drag the dot of a choice to a scene to link it, or to an empty place for a new scene. Drag a card to move it (on a phone, hold it first), and <b>Tidy up</b> puts every card back. The buttons, two fingers, or <kbd>Ctrl</kbd> with the wheel make it larger and smaller. <b>List</b> shows the same story as a list. On a PC it can stand beside the script.</td></tr>
+          <tr><td>Game script: play the story</td><td>Play on the map, in the menu, or <kbd>Alt+P</kbd> on a PC to begin at the scene you are in. Pick choices as a player would. <b>Back one</b> takes the last choice back. <b>Remembers</b> shows what the game keeps in mind, and before the first choice you can change it there. The button that counts the endings opens <b>Seen so far</b>: what you have met since you opened the app. Press a line to find the way to it in the script. Playing never changes the script.</td></tr>
+          <tr><td>Game script: check the story</td><td>In the menu. It lists only what is certain: choices that lead nowhere, places where the story stops and no ending is marked, scenes nobody can reach, links to a scene that is gone, conditions that can never be so, things that are asked for and never set or set and never asked for, and circles with no way out. Press one to go to it.</td></tr>
+          <tr><td>Game script: line ids and voices</td><td>Every spoken line and every choice has a short id that never changes and is never used again, whatever you edit or move. Voice files and translations are named after it. Show the line ids, in Look, puts them beside the lines and in the margin in print. Export has a recording script with a part for each actor, and a list of every line for Excel or any spreadsheet with a column for a translation.</td></tr>
+          <tr><td>Game script: barks</td><td>Short lines people say while the player does something else. Name a scene <kbd>Barks:</kbd> and a place. In it, say when on a What Happens line (<kbd>When: the player stands still</kbd>), then the speaker and the line. Barks stand apart on the map and are not part of the play-through.</td></tr>
+          <tr><td>Game script: for the people who build it</td><td>Export has Ink and Yarn Spinner files with the scenes, choices, conditions and endings in them. Words that mean something to those tools are written so that they stay your words. A Final Draft or Fountain file keeps where choices lead, but the conditions only as words you can read.</td></tr>
           <tr><td>Check the format</td><td>In the menu. First, what to put right before you send the script: a missing name or contact, no cast page in a play, a script much longer than usual. Then it lists slips a reader would trip on: a heading without INT. or EXT. or a time of day, a name with nothing said, a speech with no name, an empty scene, a transition that does not end like CUT TO:. Tap one to go to it. It never changes anything itself. It goes by the script’s format: only a screenplay or a sitcom is asked for INT. or EXT., a radio show is told about a sound line that says only “noises” or “effects”, and a comic is checked for empty pages and panels.</td></tr>
           <tr><td>Breakdown</td><td>In the menu, or Needs on a scene's card. Write down what each scene needs (props, wardrobe, vehicles, extras, effects, sound and more). The speaking cast is read from the script. The whole list saves as text or a PDF.</td></tr>
           <tr><td>Go to, bookmarks, notes</td><td>In the menu. Type a scene number, or “page 30”, to go there. A bookmark keeps a named place on the line you are on. Every note in the script is listed, and each can be filed as Fix, Research, Idea, Question or Cut?</td></tr>
@@ -368,6 +391,9 @@ function Help() {
 const GuideSheet = lazy(() => import('../guide/GuideSheet'));
 const FrontSheet = lazy(() => import('../guide/FrontSheet'));
 
+// A game script's: the line in the story, what the game remembers, and what is wrong with it.
+const GameSheets = lazy(() => import('../game/LineSheet'));
+const StoryCheck = lazy(() => import('../game/CheckSheet'));
 const Reader = lazy(() => import('../comic/Reader'));
 const WaySheet = lazy(() => import('../comic/BookSheets').then((m) => ({ default: m.WaySheet })));
 const BookSheet = lazy(() => import('../comic/BookSheets').then((m) => ({ default: m.BookSheet })));
@@ -380,6 +406,8 @@ export function Sheets() {
   if (sheet === 'new') return <NewScript />;
   if (sheet === 'help') return <Help />;
   if (sheet === 'guide') return <Suspense fallback={null}><GuideSheet /></Suspense>;
+  if (sheet === 'line' || sheet === 'things') return <Suspense fallback={null}><GameSheets /></Suspense>;
+  if (sheet === 'story') return <Suspense fallback={null}><StoryCheck /></Suspense>;
   if (sheet === 'reader') return <Suspense fallback={null}><Reader from={arg} /></Suspense>;
   if (sheet === 'way') return <Suspense fallback={null}><WaySheet /></Suspense>;
   if (sheet === 'book') return <Suspense fallback={null}><BookSheet kind={arg} /></Suspense>;

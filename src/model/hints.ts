@@ -32,6 +32,12 @@ const TIPS: Record<FormatId, Tips> = {
     section: 'Chapter One', scene: 'Counted for you, or type Spread', shot: 'Counted for you: go on below',
     action: 'What the artist draws: one moment', character: 'NAME, CAPTION or SFX', paren: '(thought), (whisper), (off)', dialogue: 'The lettering: keep it short', transition: 'TO BE CONTINUED.',
   },
+  game: {
+    section: 'Chapter One', scene: { first: 'Where the story starts: The harbour', then: 'A name you will know it by' },
+    action: { first: 'What the player sees and hears', then: 'What happens. Enter again: a choice' },
+    character: 'Who speaks', paren: '(how it is said)', dialogue: 'What they say, short',
+    shot: { first: 'What the player can do: Knock', then: 'Another thing the player can do' }, transition: 'Press Leads to, and pick the scene',
+  },
 };
 
 /** The tip for block i, or null when it is not empty or has nothing to say. */

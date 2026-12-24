@@ -1,5 +1,5 @@
 // Long scripts for the long-script check (src/pagination/long.test.ts and tests/long.mjs): a
-// screenplay of about 120 pages and a graphic novel of 200. The words are made here, the same
+// screenplay of about 120 pages, a graphic novel of 200 and a game of 300 scenes. The words are made here, the same
 // every time; nothing is copied from anywhere.
 const AT = '2026-01-01T10:00:00.000Z';
 const PLACES = ['KITCHEN', 'HARBOUR OFFICE', 'LIGHTHOUSE STAIRS', 'BUS SHELTER', 'CELLAR', 'ROOF GARDEN', 'FERRY DECK', 'PRINT SHOP'];
@@ -47,6 +47,26 @@ export function longComic(pages = 200) {
     }
   }
   return script('long-comic', 'The Long Comic', blocks, 'comic');
+}
+
+/** A game script of `scenes` scenes: four choices in each, most of them on to other scenes, some on a condition, and an ending in every tenth. */
+export function longGame(scenes = 300) {
+  n = 0;
+  const blocks = [], lines = {}, heads = Array.from({ length: scenes }, (_, s) => block('scene', `The ${PLACES[s % PLACES.length].toLowerCase()} ${s + 1}`));
+  const add = (type, text, line) => { const b = block(type, text); blocks.push(b); if (line) lines[b.id] = { ...line, rev: 1, updatedAt: AT }; };
+  for (let s = 0; s < scenes; s++) {
+    blocks.push(heads[s]);
+    add('action', `${NAMES[s % NAMES.length][0]}${NAMES[s % NAMES.length].slice(1).toLowerCase()} ${DOES[s % DOES.length]}.`);
+    for (let k = 0; k < 3; k++) { add('character', NAMES[(s + k) % NAMES.length]); add('dialogue', SAYS[(s + k) % SAYS.length], k === 2 ? { if: [{ var: 'long-key', op: 'is', value: s % 2 === 0 }] } : undefined); }
+    if (s % 10 === 9) { add('transition', `The end of road ${s + 1}`, { to: 'end' }); continue; }
+    for (let k = 0; k < 4; k++) {
+      const to = heads[k === 3 ? Math.max(0, s - 3) : Math.min(scenes - 1, s + 1 + k * 2)].id;
+      add('shot', `${DOES[(s + k) % DOES.length][0].toUpperCase()}${DOES[(s + k) % DOES.length].slice(1).split(' and ')[0]}`, { to, ...(k === 1 ? { if: [{ var: 'long-coins', op: 'least', value: 2 }] } : {}), ...(k === 2 ? { once: true, set: [{ var: 'long-coins', op: 'add', value: 1 }, { var: 'long-key', op: 'set', value: true }] } : {}) });
+      if (k < 2) { add('character', NAMES[(s + k + 3) % NAMES.length]); add('dialogue', SAYS[(s + k + 1) % SAYS.length]); }
+    }
+  }
+  const kept = { rev: 1, updatedAt: AT }, vars = [{ id: 'long-key', name: 'Has the key', kind: 'flag', start: false, ...kept }, { id: 'long-coins', name: 'Coins', kind: 'number', start: 0, ...kept }];
+  return { ...script('long-game', 'The Long Game', blocks, 'game'), game: { vars, lines } };
 }
 
 /** The scripts as a backup file the app opens with Open a file. */

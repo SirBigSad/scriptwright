@@ -61,7 +61,7 @@ hooks.notesFile = async (text) => {
   }
   const s = app.getState().script;
   if (!s || s.id !== file.scriptId) return true;
-  const r = addReaderNotes(editor.getBlocks(), file, profileOf(s.format), (t) => makeBlock('note', t));
+  const r = addReaderNotes(editor.getBlocks(), file, profileOf(s.format), (t) => makeBlock('note', t), s.game);
   if (r.placed + r.byText + r.lost + r.whole > 0) { apply(r.blocks); platform().buzz('confirm'); }
   closeSheet();
   toast(notesSaid(file, r));

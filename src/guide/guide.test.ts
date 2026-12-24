@@ -16,7 +16,7 @@ import type { Guide } from './types';
 
 const src = (f: string) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
 const menu = src('ui/Panel.tsx'), pcMenu = src('wide/Navigator.tsx'), sheets = src('ui/Sheets.tsx');
-const tools = ['ui/App.tsx', 'wide/Bars.tsx', 'comic/Planner.tsx', 'comic/Reader.tsx'].map(src);
+const tools = ['ui/App.tsx', 'wide/Bars.tsx', 'comic/Planner.tsx', 'comic/Reader.tsx', 'game/Map.tsx', 'game/Play.tsx'].map(src);
 const PAGE_KEYS = ['Enter', 'Tab', 'Shift+Tab'];
 const KINDS: PrintedType[] = ['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'];
 const guides = Object.values(GUIDES) as Guide[];
@@ -36,7 +36,7 @@ describe('the guides', () => {
           if (m.k === 'menu') { expect(menu, m.t).toContain(`<b>${m.t}</b>`); expect(pcMenu.includes(`'${m.t}'`) || pcMenu.includes(`>${m.t}</b>`), `${m.t} on a PC`).toBe(true); }
           if (m.k === 'in') { expect(sheets.includes(`data-act="${m.act}"`) || sheets.includes(` act="${m.act}"`) || (m.act.startsWith('page-') && sheets.includes(`k: '${m.act.slice(5)}'`)), m.act).toBe(true); expect(sheets, m.t).toContain(m.t); }
         }
-        for (const m of marks) if (m.k === 'top') { expect(COMMANDS.some((c) => c.id === m.act) || tools.some((s) => s.includes(`data-act="${m.act}"`) || s.includes(`'${m.act}'`) || s.includes(`act: '${m.act}'`)), m.act).toBe(true); }
+        for (const m of marks) if (m.k === 'top') { expect(COMMANDS.some((c) => c.id === m.act) || tools.some((s) => s.includes(`data-act="${m.act}"`) || s.includes(`'${m.act}'`) || s.includes(`act: '${m.act}'`)) || (g.format === 'game' && src('game/StoryBar.tsx').includes(`act: '${m.act}'`) && src('game/StoryBar.tsx').includes(`'${m.t}'`)), m.act).toBe(true); }
         // A mark that was mistyped would be shown as it stands.
         for (const s of marks.filter((m) => m.k === 'text')) expect(s.t).not.toMatch(/[[\]`]|\bclick/i);
       });

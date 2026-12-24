@@ -114,6 +114,8 @@
 .pc .half-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pc .ds-head { flex: none; display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 8px 0 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .pc .tabs { flex: 1; min-width: 0; display: flex; align-self: stretch; gap: 2px; }
+.pc .half .tabs { overflow-x: auto; scrollbar-width: none; overscroll-behavior: contain; } .pc .half .tabs button { flex: none; }
+@media (max-width: 1100px) { .pc .half .tabs { gap: 0; } .pc .half .tabs button { padding: 0 7px; } .pc .half .tabs button.on::after { left: 7px; right: 7px; } }
 .pc .tabs button { position: relative; padding: 0 9px; border: 0; background: none; font-weight: 600; color: var(--ink-2); transition: color .12s; }
 .pc .tabs button:hover { color: var(--ink); }
 .pc .tabs button.on { color: var(--ink); }

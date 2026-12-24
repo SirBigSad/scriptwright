@@ -10,19 +10,22 @@ import { LINE, PX, PrintedPage } from '../ui/PageView';
 import type { Guide, PagePart } from './types';
 
 const Drawn = lazy(() => import('./ComicSheet').then((m) => ({ default: m.Drawn })));
+const StoryDrawn = lazy(() => import('./GameSheet').then((m) => ({ default: m.StoryDrawn })));
 const RIGHT = 7.5, W = PAPER.letter.w * PX, H = PAPER.letter.h * PX;
+/** The app's own lines under a choice, told apart by how they begin. */
+const NOTE: Partial<Record<NonNullable<PagePart['what']>, RegExp>> = { leads: /^→/, sets: /^Then /, if: /^Only if / };
 const NONE = new Map<string, string>();
 export interface Spot { part: PagePart; /** The printed rows it covers. */ from: number; to: number; /** Its left and right edge in inches. */ left: number; right: number }
 
 /** Where each named part stands on the first page. A part that is not there is left out (guide.test.ts makes sure none is). */
 export function spotsOf(g: Guide): { page: Page; spots: Spot[]; P: Profile; numbers: Map<string, string>; header: ReturnType<typeof pageMargins> } {
   const s = g.sample(), P = profileOf(s.format, s.pageSet);
-  const layout = paginate(s.blocks, { paper: s.paper, format: s.format, set: s.pageSet });
+  const layout = paginate(s.blocks, { paper: s.paper, format: s.format, set: s.pageSet, game: s.game });
   const page = layout.pages[0], spots: Spot[] = [];
   for (const part of g.parts) {
     const b = s.blocks.filter((x) => x.type === part.type)[part.nth ?? 0];
     const mine = (r: Page['rows'][number]) => (r.blockId === b?.id || r.l?.blockId === b?.id || r.r?.blockId === b?.id);
-    let from = page.rows.findIndex((r) => mine(r) && (part.what === 'who' ? r.as === 'who' : part.what === 'entrance' ? !!r.under : true));
+    let from = page.rows.findIndex((r) => mine(r) && (part.what === 'who' ? r.as === 'who' : part.what === 'entrance' ? !!r.under : part.what && NOTE[part.what] ? r.as === 'note' && NOTE[part.what]!.test(r.text) : true));
     // A name beside its speech, or a bracket run into it, has no row of its own: it is on the next one.
     if (from < 0 && b) { const next = s.blocks[s.blocks.indexOf(b) + 1]; from = page.rows.findIndex((r) => r.blockId === next?.id); }
     // A kind of balloon stands in its speaker's own line.
@@ -30,7 +33,7 @@ export function spotsOf(g: Guide): { page: Page; spots: Spot[]; P: Profile; numb
     if (from < 0) continue;
     const r = page.rows[from];
     let to = from;
-    if (part.what !== 'who' && part.what !== 'number' && part.what !== 'entrance') while (page.rows[to + 1] && page.rows[to + 1].kind !== 'blank' && page.rows[to + 1].blockId === r.blockId && page.rows[to + 1].as === r.as) to++;
+    if (part.what !== 'who' && part.what !== 'number' && part.what !== 'entrance' && !(part.what && NOTE[part.what])) while (page.rows[to + 1] && page.rows[to + 1].kind !== 'blank' && page.rows[to + 1].blockId === r.blockId && page.rows[to + 1].as === r.as) to++;
     const widest = Math.max(...page.rows.slice(from, to + 1).map((x) => x.text.length));
     let left = lineLeft(rowEl(P, r), widest, RIGHT), right = left + widest / 10;
     if (part.what === 'number') { left = r.no ? TEXT_LEFT : 0.75; right = left + 0.2; }
@@ -83,7 +86,7 @@ export function Picture({ guide }: { guide: Guide }) {
     if (from === 'pin') list.current?.children[k]?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   };
   return (
-    <div className={`g-picture${guide.comic ? ' both' : ''}`} data-testid="guide-picture">
+    <div className={`g-picture${guide.comic || guide.game ? ' both' : ''}`} data-testid="guide-picture">
       <div className="g-page" ref={box} style={{ height: tall * scale }}>
         <div className="g-paper" aria-hidden="true" style={{ transform: `scale(${scale})`, width: W, height: H }}>
           {on !== null && <div className="g-band" style={{ top: PX + spots[on].from * LINE - 3, height: (spots[on].to - spots[on].from + 1) * LINE + 6, left: spots[on].left * PX - 8, width: (spots[on].right - spots[on].left) * PX + 16 }} />}
@@ -96,6 +99,7 @@ export function Picture({ guide }: { guide: Guide }) {
         ))}
       </div>
       {guide.comic && <Suspense fallback={null}><Drawn guide={guide} on={on} pick={(k) => pick(k, 'pin')} /></Suspense>}
+      {guide.game && <Suspense fallback={null}><StoryDrawn guide={guide} on={on} pick={(k) => pick(k, 'pin')} /></Suspense>}
       <ol className="g-parts" ref={list}>
         {spots.map((s, k) => (
           <li key={k} className={on === k ? 'on' : ''}>

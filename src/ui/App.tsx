@@ -9,7 +9,7 @@ import { RefDrawer } from '../features/RefDrawer';
 import { clock } from '../features/sprint';
 import { Series } from '../features/Series';
 import { Board } from '../planning/Board';
-import { IconPlanner, IconCards, IconDrawer, IconMenu, IconPages, IconPen, IconRedo, IconUndo } from './icons';
+import { IconBranch, IconPlanner, IconCards, IconDrawer, IconMenu, IconPages, IconPen, IconRedo, IconUndo } from './icons';
 import { PageView } from './PageView';
 import { Panel } from './Panel';
 import { Sheets } from './Sheets';
@@ -19,6 +19,9 @@ import { pauseRead, resumeRead, stopRead, toggleRef } from './tools';
 // The guides are fetched only when one is asked for or offered.
 // The page planner of a graphic novel, too: nobody else ever loads it.
 const Planner = lazy(() => import('../comic/Planner'));
+// The branch map and the play-through of a game script, and the row of chips over its line buttons.
+const StoryMap = lazy(() => import('../game/Map'));
+const Play = lazy(() => import('../game/Play'));
 const Coach = lazy(() => import('../guide/Coach'));
 
 function TopBar() {
@@ -56,6 +59,7 @@ function TopBar() {
       <button className={`icon-btn${view === 'pages' ? ' on' : ''}`} aria-label="Page view" title="Page view" aria-pressed={view === 'pages'} onClick={() => setView('pages')} data-act="pages"><IconPages /></button>
       <button className={`icon-btn${view === 'board' ? ' on' : ''}`} aria-label="Cards, beats and outline" title="Cards, beats and outline" aria-pressed={view === 'board'} onClick={() => setView('board')} data-act="board"><IconCards /></button>
       {script?.format === 'comic' && <button className={`icon-btn${view === 'planner' ? ' on' : ''}`} aria-label="Page planner" title="Page planner" aria-pressed={view === 'planner'} onClick={() => setView('planner')} data-act="planner"><IconPlanner /></button>}
+      {script?.format === 'game' && <button className={`icon-btn${view === 'story' || view === 'play' ? ' on' : ''}`} aria-label="Branch map" title="Branch map" aria-pressed={view === 'story'} onClick={() => setView('story')} data-act="story"><IconBranch /></button>}
       <button className={`icon-btn only-wide${refOpen ? ' on' : ''}`} aria-label="Reference drawer" title="Reference drawer" aria-pressed={refOpen} onClick={toggleRef} data-act="ref"><IconDrawer /></button>
     </div>
   );
@@ -141,6 +145,8 @@ function Shell() {
               {view === 'pages' && (wide ? <wide.PagesArea /> : <PageView />)}
               {view === 'board' && (wide ? <wide.BoardArea /> : <Board />)}
               {view === 'planner' && <Suspense fallback={null}>{wide ? <wide.PlannerArea /> : <Planner />}</Suspense>}
+              {view === 'story' && <Suspense fallback={null}>{wide ? <wide.StoryArea /> : <StoryMap />}</Suspense>}
+              {view === 'play' && <Suspense fallback={null}><Play /></Suspense>}
               {view === 'series' && <Series />}
               {view === 'write' && (readState === 'off' ? <Pill wide={!!wide} /> : <ReadBar />)}
             </div>

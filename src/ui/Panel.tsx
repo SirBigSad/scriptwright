@@ -3,7 +3,7 @@
 import { goToBlock, openScript, openSheet, pickAndImport, removeScript, setDrawer, setView } from './actions';
 import { openRelease, updateFound } from './kit';
 import { toggleRef } from './tools';
-import { IconDesk, IconCheck, IconCompare, IconGoto, IconList, IconCast, IconFind, IconGoal, IconPlot, IconReport, IconSnap, IconBug, IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
+import { IconBranch, IconPlay, IconDesk, IconCheck, IconCompare, IconGoto, IconList, IconCast, IconFind, IconGoal, IconPlot, IconReport, IconSnap, IconBug, IconClock, IconDrawer, IconExport, IconHelp, IconLock, IconLook, IconMic, IconNote, IconOpen, IconRadar, IconSync, IconSeries, IconVoice, IconPlus, IconTitle, IconTrash } from './icons';
 import { useApp } from './state';
 import { GUIDED, profileOf, wordsOf } from '../model/formats';
 import { backupDue } from '../features/stats';
@@ -18,8 +18,9 @@ export function Panel() {
   const script = useApp((s) => s.script);
   const scenes = useApp((s) => s.scenes);
   const P = profileOf(script?.format);
-  const W = wordsOf(P), comic = P.id === 'comic';
-  const caret = useApp((s) => s.caret);
+  const W = wordsOf(P), comic = P.id === 'comic', game = P.id === 'game', things = useApp((s) => s.script?.game?.vars.length ?? 0);
+  // Only which scene the caret is in, not the caret itself: the list is long, and is not drawn anew for every letter.
+  const here = useApp((s) => { let at = -1; for (let k = 0; k < s.scenes.length && s.scenes[k].i <= s.caret.i; k++) at = k; return at; });
   const layout = useApp((s) => s.layout);
   const kept = useApp((s) => s.keptCount);
   const snags = useApp((s) => s.diaryCount);
@@ -31,8 +32,6 @@ export function Panel() {
   const sprinting = useApp((s) => !!s.sprint);
   const found = updateFound();
   const stale = backupDue({ ...settings, backupAsked: null }, Date.now());
-  let here = -1;
-  scenes.forEach((s, k) => { if (s.i <= caret.i) here = k; });
 
   return (
     <>
@@ -51,7 +50,13 @@ export function Panel() {
       <div className="lbl" style={{ marginLeft: 12 }}>This script</div>
       <button className="row" onClick={() => openSheet('title')}><IconTitle /><span className="grow"><b>Title page</b></span></button>
       {P.id === 'stage' && <button className="row" onClick={() => openSheet('front')} data-act="front"><IconCast /><span className="grow"><b>Cast, place and time</b><small>The page after the title page</small></span></button>}
-      <button className="row" onClick={() => openSheet('files')}><IconExport /><span className="grow"><b>Export</b><small>PDF, Final Draft, Fountain, Word, web page</small></span></button>
+      {game && <>
+        <button className="row" onClick={() => { setDrawer(false); setView('story'); }} data-act="map"><IconBranch /><span className="grow"><b>Branch map</b><small>Every scene, and the choices between them</small></span></button>
+        <button className="row" onClick={() => { setDrawer(false); void import('../game/store').then((m) => m.playFrom()); }} data-act="play"><IconPlay /><span className="grow"><b>Play the story</b><small>Read it as the player will, choice by choice</small></span></button>
+        <button className="row" onClick={() => openSheet('things')} data-act="things"><IconGoto /><span className="grow"><b>What the game remembers</b><small>{things ? `${things} ${things === 1 ? 'thing' : 'things'}` : 'Has the key, coins, a name'}</small></span></button>
+        <button className="row" onClick={() => openSheet('story')} data-act="story-check"><IconCheck /><span className="grow"><b>Check the story</b><small>Dead ends, lost scenes, broken links</small></span></button>
+      </>}
+      <button className="row" onClick={() => openSheet('files')}><IconExport /><span className="grow"><b>Export</b><small>{game ? 'PDF, Word, recording script, Excel, Ink, Yarn' : 'PDF, Final Draft, Fountain, Word, web page'}</small></span></button>
       <button className="row" onClick={() => openSheet('production')} data-act="production"><IconLock /><span className="grow"><b>Revisions and locks</b><small>Colours, * marks, locked numbers and pages</small></span></button>
       <button className="row" onClick={() => openSheet('snapshots')} data-act="snapshots"><IconSnap /><span className="grow"><b>Snapshots</b><small>Keep a copy, go back to an earlier one</small></span></button>
       <button className="row" onClick={() => openSheet('find')} data-act="find"><IconFind /><span className="grow"><b>Find and replace</b><small>Words, or a character’s name everywhere</small></span></button>

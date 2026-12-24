@@ -1,5 +1,6 @@
 // The script as typed blocks. This is the one source of truth: the page on screen, the PDF and every
 // file format are made from it, and never the other way round.
+import type { GameData } from './game';
 import type { ComicPlan } from './planner';
 
 export type BlockType =
@@ -133,6 +134,8 @@ export interface PageSet {
   noHeader?: true;
   /** Graphic novel: names at the left with the balloon beside them, as this app first printed a comic script. */
   namesBeside?: true;
+  /** Game script: the id of every spoken line and choice in the left margin. */
+  lineIds?: true;
 }
 
 /** A line of the cast list of a stage play. */
@@ -232,10 +235,10 @@ export interface Script {
   scenes: Record<string, SceneMeta>;
   paper: Paper;
   /**
-   * What kind of script this is: 'stage', 'sitcom', 'radio' or 'comic' (see model/formats.ts). Left
+   * What kind of script this is: 'stage', 'sitcom', 'radio', 'comic' or 'game' (see model/formats.ts). Left
    * out, it is a screenplay, so scripts from before formats read as they always did.
    */
-  format?: 'stage' | 'sitcom' | 'radio' | 'comic';
+  format?: 'stage' | 'sitcom' | 'radio' | 'comic' | 'game';
   /** Locked page starts: the id of the first block of each page (null where a page began inside a block). */
   lockedPages?: (string | null)[];
   beats: Beat[];
@@ -264,6 +267,8 @@ export interface Script {
   front?: Front;
   /** The page planner of a graphic novel: how each page is shared out, and what is drawn in each panel (src/model/planner.ts). Left out until something is planned. */
   comic?: ComicPlan;
+  /** What a game script holds beside its words: where choices lead, conditions, what the game remembers, the map (src/model/game.ts). Left out until there is some. */
+  game?: GameData;
   fdx?: FdxDocKeep;
   /** When the scenes were last put in another order (for sync). */
   orderAt?: string;

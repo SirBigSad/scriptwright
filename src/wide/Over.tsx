@@ -28,7 +28,7 @@ function Palette() {
     const who = new Set<string>([...Object.keys(st?.cast ?? {}), ...scenes.flatMap((s) => s.who)]);
     return [
       ...COMMANDS.filter((c) => c.id !== 'palette' && offered(c.id)).map((c) => ({ key: `c-${c.id}`, name: nameFor(c, P), words: `${c.words ?? ''} ${c.group}`, about: c.group, keys: c.keys?.[0], run: RUN[c.id] })),
-      ...scenes.map((s) => ({ key: `s-${s.id}`, name: `${s.n}. ${P.auto.scene ? st?.scenes[s.id]?.synopsis || s.syn || s.head : s.head || 'Untitled scene'}`, words: `${s.head} ${st?.scenes[s.id]?.synopsis ?? ''} ${one} ${one}${s.n}`, about: one, run: () => goScene(s.id) })),
+      ...scenes.map((s) => ({ key: `s-${s.id}`, name: `${s.n ? `${s.n}. ` : ''}${P.auto.scene && P.id !== 'game' ? st?.scenes[s.id]?.synopsis || s.syn || s.head : s.head || 'Untitled scene'}`, words: `${s.head} ${st?.scenes[s.id]?.synopsis ?? ''} ${one} ${one}${s.n}`, about: one, run: () => goScene(s.id) })),
       ...list.map((m) => ({ key: `f-${m.id}`, name: m.title, words: 'script open', about: m.id === st?.id ? 'Open now' : 'Script', run: () => void openScript(m.id) })),
       ...[...who].sort().map((n) => ({ key: `p-${n}`, name: n, words: 'character', about: 'Character', run: () => openSheet('char', n) })),
     ];
@@ -132,6 +132,9 @@ function KeysSheet() {
         </section>
         {P.id === 'comic' && <section><h3>In the page planner, and reading the book</h3>
           {([['Arrows', 'The next panel or page, the way the book is read'], ['D', 'Draw in the panel'], ['W', 'Write its line; in the reader, words on or off'], ['N', 'New panel'], ['L', 'Layouts'], ['R', 'Read the book'], ['P', 'In the reader: panel by panel'], ['Space', 'In the reader: go on'], ['Ctrl+press', 'In the book: choose a page, to mark several']] as const).map(([k, w]) => <div key={k}><span>{w}</span><span className="kk"><kbd>{k}</kbd></span></div>)}
+        </section>}
+        {P.id === 'game' && <section><h3>On the branch map, and playing the story</h3>
+          {([['Arrows', 'The nearest scene that way'], ['Shift+Arrows', 'Move the scene'], ['Enter', 'Write the scene'], ['P', 'Play from the scene'], ['N', 'New choice in the scene'], ['F', 'Fit it all in'], ['Ctrl+wheel', 'Larger or smaller'], ['1 to 9', 'In the play-through: pick a choice'], ['Backspace', 'In the play-through: one choice back']] as const).map(([k, w]) => <div key={k}><span>{w}</span><span className="kk"><kbd>{k}</kbd></span></div>)}
         </section>}
       </div>
     </Sheet>

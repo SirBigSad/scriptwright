@@ -68,5 +68,11 @@ export const NEWS: { id: string; title: string; items: string[]; /** Steps for t
     { id: 'book-steps', text: 'In the book choose Mark pages, choose three, and mark them Inks. Press the inks part of the line at the top: only those three should be shown.' },
     { id: 'book-pack', text: 'In Export choose Artist’s pack, and then the lettering script for Word. Open both. In the Word file copy a balloon: only its words should come along.' },
     { id: 'planner-side', text: 'Make the window wide, press Alt+S and choose Planner. Go through the script with the arrow keys: the comic page beside it should follow, and typing should not feel slower.', only: ['windows'] },
+    { id: 'game-tour', text: 'New script, choose Game script, then How it works and the short tour. It writes a choice, links it to a scene, opens the branch map and plays the story. Say where you got stuck, if anywhere.' },
+    { id: 'game-write', text: 'In a game script write two choices. Press Leads to… over the line buttons and pick a scene, or make a new one. Give that scene another name: the choice should follow. Delete the scene: the choice should say it is gone. Then undo.' },
+    { id: 'game-map', text: 'Open the branch map (the button with three joined dots at the top). Hold a scene and move it. Drag the dot beside a choice to another scene. Pinch or use the buttons to come closer.' },
+    { id: 'game-play', text: 'On the branch map press Play. Pick a few choices, press Back one, open Remembers, then press a line and go to it in the script.' },
+    { id: 'game-files', text: 'With a game script open, Export, Every line for Excel: open it. Every line should have its id and an empty column for a translation. Then save the Recording script and look at one actor’s part.' },
+    { id: 'game-side', text: 'Make the window wide, press Alt+S and choose Branches. Go through the script with the arrow keys: the map beside it should follow.', only: ['windows'] },
   ],
 };

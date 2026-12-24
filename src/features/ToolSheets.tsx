@@ -195,8 +195,8 @@ function Timing() {
   }, [watch?.startedAt]);
   const P = profileOf(script.format);
   const r = useMemo(() => runtime(blocks, P), [blocks, P]);
-  const comic = !!P.auto.shot;
-  const where = P.id === 'stage' ? 'on stage' : P.id === 'radio' ? 'on air' : comic ? 'read aloud' : 'on screen';
+  const comic = P.id === 'comic', game = P.id === 'game', aloud = comic || game;
+  const where = P.id === 'stage' ? 'on stage' : P.id === 'radio' ? 'on air' : aloud ? 'read aloud' : 'on screen';
   let here = -1;
   scenes.forEach((s, k) => { if (s.i <= caret.i) here = k; });
   const sceneId = watch?.sceneId ?? scenes[Math.max(0, here)]?.id;
@@ -207,8 +207,8 @@ function Timing() {
   const k = scenes.findIndex((s) => s.id === sceneId);
   return (
     <Sheet title="Timing">
-      <div className="big" data-testid="runtime"><b>{clock(r.total)}</b><span>about {inWords(r.total)} {where}{comic ? '' : ` · ${Math.round(r.talkShare * 100)}% talk`}</span></div>
-      <p className="hint">{comic ? 'A comic is read, not played, so it has no running time. This is how long the words in its balloons take to read aloud. Pages and panels are counted in Reports.' : P.id === 'screenplay' ? 'The estimate reads the page: talk runs faster than action. A page is still about a minute.' : 'The estimate reads the words: talk runs faster than what is done or heard between the speeches.'}</p>
+      <div className="big" data-testid="runtime"><b>{clock(r.total)}</b><span>about {inWords(r.total)} {where}{aloud ? '' : ` · ${Math.round(r.talkShare * 100)}% talk`}</span></div>
+      <p className="hint">{comic ? 'A comic is read, not played, so it has no running time. This is how long the words in its balloons take to read aloud. Pages and panels are counted in Reports.' : game ? 'How long every spoken line takes, on every path together. A player hears only some of it: Reports has the shortest and the longest way through.' : P.id === 'screenplay' ? 'The estimate reads the page: talk runs faster than action. A page is still about a minute.' : 'The estimate reads the words: talk runs faster than what is done or heard between the speeches.'}</p>
       {row && (
         <>
           <div className="lbl">Stopwatch · {P.unit[0]} {row.n}</div>
@@ -233,7 +233,7 @@ function Timing() {
             <span className="n">{s.n}</span>
             <button className="grow" onClick={() => { closeSheet(); goToBlock(s.id); }}><b>{s.head || 'Untitled scene'}</b>{t ? <small>timed {clock(t)} · <u role="button" onClick={(e) => { e.stopPropagation(); clearTimed(s.id); }}>forget</u></small> : null}</button>
             <span className="t">{clock(s.seconds)}</span>
-            <button className="btn sm" onClick={() => watchStart(s.id)} aria-label={`Time scene ${s.n}`}>Time</button>
+            <button className="btn sm" onClick={() => watchStart(s.id)} aria-label={s.n ? `Time scene ${s.n}` : `Time ${s.head}`}>Time</button>
           </div>
         );
       })}

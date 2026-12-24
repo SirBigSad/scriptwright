@@ -1,4 +1,4 @@
-// The long-script check in a real browser: a 120-page screenplay and a 200-page graphic novel are
+// The long-script check in a real browser: a 120-page screenplay, a 200-page graphic novel and a game of 300 scenes are
 // opened in the built app, and it measures opening, typing a letter in the middle, the page view,
 // the PDF and saving. Run it by hand after a change to the editor or the page view:
 //   pnpm build && node tests/long.mjs            (412x915; SLOW=4 makes the processor 4 times slower, like a phone)
@@ -9,7 +9,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asBackup, longComic, longScreenplay } from './longscript.mjs';
+import { asBackup, longComic, longGame, longScreenplay } from './longscript.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -30,7 +30,7 @@ let failed = 0;
 const run = async () => {
   for (let i = 0; i < 60; i++) { try { if ((await fetch(`http://localhost:${PORT}/`)).ok) break; } catch { /* not up yet */ } await new Promise((r) => setTimeout(r, 250)); }
   const dir = mkdtempSync(join(tmpdir(), 'sw-long-'));
-  const scripts = [longScreenplay(), longComic()];
+  const scripts = [longScreenplay(), longComic(), longGame()];
   const file = join(dir, 'long.scriptwright-backup.json');
   writeFileSync(file, asBackup(scripts));
 
@@ -53,7 +53,7 @@ const run = async () => {
   await tab('scripts');
   const [ch] = await Promise.all([page.waitForEvent('filechooser'), page.click(`${scope} [data-act=import]`)]);
   await ch.setFiles(file);
-  await page.waitForFunction(() => document.querySelectorAll('[data-testid=script-list] b').length >= 3);
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=script-list] b').length >= 4);
   console.log(`Long scripts at ${W}x${H}; "slowed" means the processor ${SLOW} times slower, about a phone.`);
 
   // The time from a key going down to the letter being painted, measured inside the page.
@@ -70,7 +70,8 @@ const run = async () => {
     }, true);
   });
 
-  for (const s of scripts) {
+  const only = process.env.ONLY ?? '';   // ONLY=Game measures that one alone
+  for (const s of scripts.filter((x) => x.title.includes(only))) {
     for (const rate of [1, SLOW]) {
       await speed(rate);
       const tag = rate === 1 ? 'this machine' : 'slowed';
@@ -115,6 +116,20 @@ const run = async () => {
         return { ms: performance.now() - t, sheets: document.querySelectorAll('.sheet-page').length, rows: document.querySelectorAll('.sheet-page .r').length };
       });
       const status = await page.textContent('[data-testid=status]');
+      // ----- the branch map of a game, and going from one scene to the next on it -----
+      let map = '';
+      if (s.format === 'game') {
+        const opened = await page.evaluate(async () => {
+          const soon = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))), t = performance.now();
+          document.querySelector('[data-act=story]').click();
+          for (let i = 0; i < 4000 && !document.querySelector('.sm-card, .sl-card, [data-testid=story-list] > *'); i++) await new Promise((r) => setTimeout(r, 5));
+          await soon();
+          const first = performance.now() - t, picks = [];
+          for (const c of [...document.querySelectorAll('.sm-card')].slice(0, 6)) { const at = performance.now(); c.click(); await soon(); picks.push(performance.now() - at); }
+          return { first, picks, cards: document.querySelectorAll('.sm-card').length };
+        });
+        map = ` · branch map ${ms(opened.first)} (${opened.cards} cards), choosing a scene on it ${ms(median(opened.picks))}`;
+      }
       await page.click('[data-act=write]');
       // ----- the PDF -----
       await speed(1); await menu(); await tab('tools'); await page.click(`${scope} .row:has-text("Export")`); await speed(rate);
@@ -124,7 +139,7 @@ const run = async () => {
       await dl.path();
       await page.waitForSelector('[data-testid=sheet]', { state: 'detached' });
       console.log(`  ${s.title} (${s.blocks.length} lines; ${status.replace(/ ·.*/, '')}), ${tag}:`);
-      console.log(`    open ${ms(open)} · a letter in the middle: ${ms(median(work))} of work (worst ${ms(Math.max(...work))}), on the page after ${ms(median(shown))} (worst ${ms(Math.max(...shown))}) · saved ${ms(saved)} after the last letter · page view ${ms(view.ms)} (${view.sheets} pages drawn, ${view.rows} lines) · PDF ${ms(pdf)}`);
+      console.log(`    open ${ms(open)} · a letter in the middle: ${ms(median(work))} of work (worst ${ms(Math.max(...work))}), on the page after ${ms(median(shown))} (worst ${ms(Math.max(...shown))}) · saved ${ms(saved)} after the last letter · page view ${ms(view.ms)} (${view.sheets} pages drawn, ${view.rows} lines) · PDF ${ms(pdf)}${map}`);
       if (rate !== 1 && median(shown) > LIMIT) { failed++; console.log(`  FAIL a letter takes more than ${LIMIT} ms to show (${ms(median(shown))})`); }
     }
   }

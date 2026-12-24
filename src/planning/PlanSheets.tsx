@@ -58,7 +58,7 @@ function SceneCard({ id }: { id: string }) {
   const blocks = useApp((s) => s.blocks);
   const scenes = useApp((s) => s.scenes);
   const head = blocks.find((b) => b.id === id);
-  const P = profileOf(script.format), W = wordsOf(P), comic = P.id === 'comic';
+  const P = profileOf(script.format), W = wordsOf(P), comic = P.id === 'comic', game = P.id === 'game';
   if (!head) return <Sheet title={W.One}><p className="hint">This {W.one} is no longer in the script.</p></Sheet>;
   if (head.type === 'section') {
     return (
@@ -75,7 +75,7 @@ function SceneCard({ id }: { id: string }) {
   const k = scenes.findIndex((s) => s.id === id);
   return (
     <Sheet title={`${W.One} ${row?.n ?? ''}`}>
-      <Late key={id + 'h'} label={comic ? 'Added to the heading' : 'Heading'} value={head.text} placeholder={comic ? 'Spread, or a name of your own' : 'INT. PLACE - DAY'} commit={(v) => renameUnit(id, v)} testid="scene-heading" />
+      <Late key={id + 'h'} label={comic ? 'Added to the heading' : game ? 'Name of the scene' : 'Heading'} value={head.text} placeholder={comic ? 'Spread, or a name of your own' : game ? 'The lamp room' : 'INT. PLACE - DAY'} commit={(v) => renameUnit(id, v)} testid="scene-heading" />
       <Late key={id + 's'} label="What happens" value={m?.synopsis ?? ''} placeholder={row?.syn || 'One or two lines for the card.'} many commit={(v) => set({ synopsis: v })} testid="scene-synopsis" />
       <div className="lbl">Colour</div>
       <Colors value={m?.color} set={(color) => set({ color })} />

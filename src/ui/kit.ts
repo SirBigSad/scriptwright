@@ -2,6 +2,7 @@
 // shortcuts, the update notice and the tester's checklist. Builds on actions.ts (never the other
 // way round). The pure parts are in src/features/ (autobackup, bin, lock, sprint, shortcuts,
 // update, tryout) and src/formats/docx.ts.
+import { asGame } from '../model/game';
 import { autoDue, autoFiles, backupPassword, libraryMark, writeAuto } from '../features/autobackup';
 import { expired } from '../features/bin';
 import type { Binned } from '../features/bin';
@@ -366,6 +367,8 @@ hooks.docxFile = async (file) => {
   s.titlePage = read.own ? titlePage : emptyTitlePage(title);
   // A comic script's pages and panels are counted, not typed, so it opens as the comic it was.
   if (read.comic) s.format = 'comic';
+  // A game script's links are read back out of the words.
+  if (read.game) return asGame(s);
   return s;
 };
 export async function exportDocx(): Promise<void> {

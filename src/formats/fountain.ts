@@ -115,7 +115,7 @@ export function parseFountain(text: string): FountainDoc {
   return { titlePage: tp, blocks };
 }
 
-export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'>): string {
+export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'> & Partial<Pick<Script, 'format'>>): string {
   const out: string[] = [];
   const tp = script.titlePage;
   const rows: [string, string][] = [['Title', tp.title], ['Credit', tp.credit], ['Author', tp.author], ['Source', tp.source], ['Draft date', tp.draft], ['Contact', tp.contact]];
@@ -141,7 +141,7 @@ export function writeFountain(script: Pick<Script, 'titlePage' | 'blocks'>): str
         out.push((SCENE_RE.test(u + ' ') ? u : '.' + u) + (b.sceneNumber ? ` #${b.sceneNumber}#` : ''));
         break;
       }
-      case 'shot': out.push('!' + x.toUpperCase()); break;
+      case 'shot': out.push('!' + (script.format === 'game' ? x : x.toUpperCase())); break;
       case 'action': {
         const centered = /^>\s*(.*?)\s*<$/.exec(x);
         if (centered) { out.push(`> ${centered[1]} <`); break; }

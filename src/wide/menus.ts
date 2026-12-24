@@ -24,6 +24,7 @@ const tidy = (items: (MenuItem | false | null | undefined)[]): MenuItem[] => {
   return real.filter((x, i) => x.kind !== 'line' || (i > 0 && i < real.length - 1 && real[i - 1].kind !== 'line'));
 };
 
+const playScene = (id: string): void => void import('../game/store').then((m) => m.playFrom(id));
 const COLORS: { name: string; value?: string }[] = [{ name: 'No colour' }, { name: 'Terracotta', value: '#C2664A' }, { name: 'Sage', value: '#7C9A82' }, { name: 'Slate', value: '#5E7285' }, { name: 'Ochre', value: '#C9A24B' }, { name: 'Plum', value: '#8E6C8A' }];
 const STATUSES: { id: SceneStatus | ''; label: string }[] = [{ id: '', label: 'Not set' }, { id: 'idea', label: 'Idea' }, { id: 'draft', label: 'Draft' }, { id: 'done', label: 'Done' }];
 
@@ -59,6 +60,10 @@ export function lineMenu(id: string): Omit<OpenMenu, 'x' | 'y'> | null {
         options: (['scene', 'action', 'character', 'paren', 'dialogue', 'transition', 'shot'] as const).map((t) => ({ id: t, label: P.el[t].short, on: b.type === t, run: here(() => setElement(t)) })),
       },
       LINE,
+      ...(P.id === 'game' && ['scene', 'action', 'character', 'dialogue', 'paren', 'shot', 'transition'].includes(b.type) ? [
+        b.type === 'shot' && item('Where it leads…', () => openSheet('line', `${id}|to`), { by: 'story-to' }), item(b.type === 'shot' || b.type === 'transition' ? 'Conditions and changes…' : 'This line in the story…', () => openSheet('line', id)),
+        isHead && item('Play from here', () => playScene(id), { by: 'play-here' }), LINE,
+      ] : []),
       item('Add a note under it', here(addNote), { by: 'note' }), item('Bookmark it', here(() => addBookmark('')), { by: 'bookmark' }),
       !isHead && !!b.text.trim() && item('Keep this wording as a take', () => keepLineTake(id), { by: 'line-take' }),
       item(st.script?.pins.some((p) => p.blockId === id) ? 'Open the margin drawing' : 'Draw in the margin', () => openSheet('ink', `pin|${id}`)),
@@ -93,9 +98,9 @@ export function sceneMenu(ids: string[]): Omit<OpenMenu, 'x' | 'y'> | null {
   const row = st.scenes.find((s) => s.id === id), k = st.scenes.findIndex((s) => s.id === id);
   const out = found.every((b) => b.omitted);
   return {
-    title: n > 1 ? `${n} ${many}` : P.auto.scene ? row?.head ?? '' : `${one.replace(/^./, (c) => c.toUpperCase())} ${row?.n ?? ''}`,
+    title: n > 1 ? `${n} ${many}` : P.id === 'game' ? `Scene ${row?.n ?? ''}: ${row?.head || 'no name yet'}` : P.auto.scene ? row?.head ?? '' : `${one.replace(/^./, (c) => c.toUpperCase())} ${row?.n ?? ''}`,
     items: tidy([
-      n === 1 && item('Open the card', () => openSheet('scene', id), { by: 'scene-card' }), n === 1 && item(`Write this ${one}`, () => goToBlock(id)),
+      n === 1 && item('Open the card', () => openSheet('scene', id), { by: 'scene-card' }), n === 1 && item(`Write this ${one}`, () => goToBlock(id)), n === 1 && P.id === 'game' && item('Play from here', () => playScene(id)),
       LINE,
       { kind: 'choices', label: 'Colour', dots: true, options: COLORS.map((c) => ({ id: c.name, label: c.name, color: c.value, on: color === (c.value ?? ''), run: () => setScenesMeta(ids, { color: c.value }) })) },
       { kind: 'choices', label: 'How far along', options: STATUSES.map((s) => ({ id: s.id || 'none', label: s.label, on: status === s.id, run: () => setScenesMeta(ids, { status: s.id || undefined }) })) },
